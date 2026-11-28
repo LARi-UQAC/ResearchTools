@@ -756,6 +756,20 @@ class TestNoteCarrier(unittest.TestCase):
         self.assertEqual(len(contents), 2)
         self.assertTrue(any("Note of I01." in c for c in contents) and any("Note of I02." in c for c in contents))
 
+    def test_the_other_quotes_of_an_item_get_no_annotation_at_all(self):
+        # Owner, 2026-11-28: R01 showed 13 highlights with an empty note; the other quotes of an item are not drawn.
+        evidence = [{"page": 1, "quote": "Fictive page"}, {"page": 1, "quote": "page text."}]
+        result, contents = self.annotate([self.item("I01", evidence)])
+        self.assertEqual(result["placed"], 1)
+        self.assertEqual(len(contents), 1)
+        self.assertIn("Note of I01.", contents[0])
+
+    def test_no_annotation_of_the_pdf_has_an_empty_content(self):
+        evidence = [{"page": 1, "quote": "Fictive"}, {"page": 1, "quote": "page"}, {"page": 1, "quote": "text."}]
+        _, contents = self.annotate([self.item("I01", evidence), self.item("I02", evidence[1:])])
+        self.assertTrue(contents)
+        self.assertTrue(all(content.strip() for content in contents), contents)
+
     def test_an_item_with_no_placeable_quote_gets_a_note_on_the_first_evidence_page(self):
         evidence = [{"page": 1, "quote": "Absent words not on page"}]
         result, contents = self.annotate([self.item("I03", evidence)])

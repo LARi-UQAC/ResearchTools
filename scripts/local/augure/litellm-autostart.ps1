@@ -359,6 +359,9 @@ function New-LitellmChildEnvironment {
         }
         $childEnv[$name] = [string]$value
     }
+    # The proxy's stdout goes to a log file, so Python would fall back to the console code page
+    # (cp1252) and die on the banner's Unicode; the value is read from settings, never written here.
+    $childEnv['PYTHONIOENCODING'] = [string](Get-LitellmSettingValue -Doc $Settings -Key 'child_python_io_encoding')
     return $childEnv
 }
 

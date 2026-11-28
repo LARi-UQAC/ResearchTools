@@ -213,6 +213,29 @@ try {
     Check 'missing key variable refused, name given' ($msg -match 'AUGUREAI_API_KEY') "message: $msg"
 } catch { Check 'missing key variable refused, name given' $false $_.Exception.Message }
 
+try {
+    $script:Store = @{ 'AUGUREAI_API_KEY' = 'user-scope-value-52-characters-long-xxxxxxxxxxxx'; 'LITELLM_MASTER_KEY' = 'sk-user-master' }
+    $childEnv = New-LitellmChildEnvironment -Settings $Settings -Profiles $Profiles -ReadUserVar $ReadUser
+    $want = [string]$Settings.child_python_io_encoding.value
+    Check 'child env holds PYTHONIOENCODING from settings' ($childEnv['PYTHONIOENCODING'] -eq $want) "got '$($childEnv['PYTHONIOENCODING'])', want '$want'"
+} catch { Check 'child env holds PYTHONIOENCODING from settings' $false $_.Exception.Message }
+
+try {
+    $script:Store = @{ 'AUGUREAI_API_KEY' = 'user-scope-value-52-characters-long-xxxxxxxxxxxx'; 'LITELLM_MASTER_KEY' = 'sk-user-master' }
+    $alt = $Settings | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $alt.child_python_io_encoding.value = 'latin-1'
+    $childEnv = New-LitellmChildEnvironment -Settings $alt -Profiles $Profiles -ReadUserVar $ReadUser
+    Check 'PYTHONIOENCODING is read from settings, not hardcoded' ($childEnv['PYTHONIOENCODING'] -eq 'latin-1') "got '$($childEnv['PYTHONIOENCODING'])'"
+} catch { Check 'PYTHONIOENCODING is read from settings, not hardcoded' $false $_.Exception.Message }
+
+try {
+    $script:Store = @{ 'AUGUREAI_API_KEY' = 'user-scope-value-52-characters-long-xxxxxxxxxxxx'; 'LITELLM_MASTER_KEY' = 'sk-user-master' }
+    $noEnc = $Settings | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $noEnc.PSObject.Properties.Remove('child_python_io_encoding')
+    $msg = Get-ThrownMessage { New-LitellmChildEnvironment -Settings $noEnc -Profiles $Profiles -ReadUserVar $ReadUser }
+    Check 'missing child_python_io_encoding refused, name given' ($msg -match 'child_python_io_encoding') "message: $msg"
+} catch { Check 'missing child_python_io_encoding refused, name given' $false $_.Exception.Message }
+
 # ---- 7: -DryRun -------------------------------------------------------------------------
 try {
     $script:Store = @{}

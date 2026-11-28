@@ -14,5 +14,6 @@
   "log_path": {"value": "~/.claude/litellm/litellm.log", "provenance": "spec 2026-11-27, same folder as the rendered config"},
   "log_max_bytes": {"unit": "bytes", "value": 5242880, "provenance": "proposal of the session 2026-11-27: 5 MiB, rotated once, like vault-daemon-autostart.ps1"},
   "litellm_provider": {"value": "hosted_vllm", "provenance": "measured 2026-11-27 with litellm 1.111.0: the 'openai' provider sent /v1/messages through the OpenAI Responses API and failed on Augure's event stream (JSONDecodeError, HTTP 500); 'hosted_vllm' uses chat/completions and returned 200, streaming and tool_use included"},
+  "child_python_io_encoding": {"value": "utf-8", "provenance": "measured 2026-11-28: without PYTHONIOENCODING the proxy, its output redirected to the log, died at startup on its Unicode banner (UnicodeEncodeError, 'charmap' codec, cp1252); with utf-8 it started (spike 2026-11-27)"},
   "model_prefix": {"value": "augure-", "provenance": "spec 2026-11-27: LiteLLM model_name is <prefix><profile>/<model id>"}
 }

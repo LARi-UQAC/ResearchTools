@@ -972,7 +972,7 @@ class AutoCommandTests(unittest.TestCase):
 
     def auto(self, extra=(), model=None):
         return self.drv(["auto", "--reports", str(self.reports), "--rubric", str(self.rubric_file),
-                         "--type", "lab_report", *extra], model=model)
+                         "--type", "lab_report", "--json", *extra], model=model)
 
     def test_a_new_folder_is_prepared_graded_and_summarised(self):
         self.add_reports(IN_BAND)
@@ -1005,14 +1005,14 @@ class AutoCommandTests(unittest.TestCase):
 
     def test_a_new_folder_without_type_is_refused_and_nothing_is_written(self):
         self.add_reports([9])
-        code, _, text = self.drv(["auto", "--reports", str(self.reports), "--rubric", str(self.rubric_file)])
+        code, _, text = self.drv(["auto", "--reports", str(self.reports), "--rubric", str(self.rubric_file), "--json"])
         self.assertEqual(code, 2)
         self.assertIn("--type", text)
         self.assertFalse(self.work.exists())
 
     def test_a_missing_default_rubric_is_refused_naming_the_file(self):
         self.add_reports([9])
-        code, _, text = self.drv(["auto", "--reports", str(self.reports), "--type", "lab_report"])
+        code, _, text = self.drv(["auto", "--reports", str(self.reports), "--type", "lab_report", "--json"])
         self.assertEqual(code, 2)
         self.assertIn(ugs_driver._load_config()["auto.rubric_name"], text)
 
@@ -1026,6 +1026,40 @@ class AutoCommandTests(unittest.TestCase):
         self.assertFalse(self.work.exists())
         code, _, _ = self.auto(extra=["--ignore-gpu"])
         self.assertEqual(code, 0)
+
+    def human(self, extra=(), model=None):
+        """auto without --json: plain progress lines on stdout, no JSON (owner, 2026-11-28)."""
+        buffer, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(errors):
+            code = ugs_driver.main(["auto", "--reports", str(self.reports), "--rubric", str(self.rubric_file),
+                                    "--type", "lab_report", *extra], call=model or self.model, fetch=None,
+                                   window=100000, count=lambda text: len(text.split()))
+        return code, buffer.getvalue()
+
+    def test_without_json_every_stage_is_printed_as_plain_text(self):
+        self.add_reports(IN_BAND)
+        code, out = self.human()
+        self.assertEqual(code, 0)
+        lines = [line for line in out.splitlines() if line.strip()]
+        self.assertFalse(any(line.lstrip().startswith("{") for line in lines))
+        for expected in ("graphics card", "Preparing", "R01", "grade", "I01", "audit", "assemble", "Calibration",
+                         "Summary", "R08"):
+            self.assertIn(expected, out)
+
+    def test_a_stop_says_how_to_resume(self):
+        self.add_reports(IN_BAND)
+        code, out = self.human(model=FlakyModel(failures=20))
+        self.assertEqual(code, 1)
+        self.assertIn("retry", out)
+        self.assertIn("run the same command again", out)
+
+    def test_a_refusal_is_printed_as_plain_text(self):
+        self.add_reports([9])
+        self.gpu.return_value = ["python.exe"]
+        code, out = self.human()
+        self.assertEqual(code, 2)
+        self.assertIn("python.exe", out)
+        self.assertFalse(out.lstrip().startswith("{"))
 
     def test_dry_run_writes_nothing(self):
         self.add_reports([9])
@@ -1070,8 +1104,15 @@ class LauncherTests(unittest.TestCase):
             self.skipTest("no .venv-skills in this clone or its main clone")
         done = self.launch(str(reports), "--rubric", str(rubric), "--type", "lab_report", "--ignore-gpu", "--dry-run")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn('"step": "auto"', done.stdout)
+        self.assertIn("Dry run", done.stdout)
         self.assertFalse((reports / ugs_driver.WORK_FOLDER_NAME).exists())
+
+    def test_a_question_mark_prints_the_help_and_runs_nothing(self):
+        for flag in ("?", "/?", "-h", "--help"):
+            done = self.launch(flag)
+            self.assertEqual(done.returncode, 0, flag)
+            for expected in ("Usage", "--work", "--type", "--ignore-gpu", "--dry-run", "again"):
+                self.assertIn(expected, done.stdout, flag)
 
     def test_the_launcher_holds_no_logic_and_never_uses_path(self):
         text = self.BAT.read_text(encoding="utf-8")

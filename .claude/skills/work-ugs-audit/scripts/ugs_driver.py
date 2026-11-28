@@ -69,8 +69,29 @@ class DriverError(Exception):
     """A refusal: the message names a key or a rule, never a file name or text of a report."""
 
 
+# auto without --json prints plain progress lines for a person instead of the JSON lines (owner, 2026-11-28).
+_PLAIN = {"on": False, "last": None}
+
+
 def _emit(record: Dict[str, Any]) -> None:
+    """Print one JSON line, except in the plain-text mode of auto, where the person reads _say lines instead."""
+    if _PLAIN["on"]:
+        return
     print(json.dumps(record, ensure_ascii=False))
+
+
+def _say(text: str) -> None:
+    """
+    Purpose: Print one progress line for a person, stamped with the local time, in the plain-text mode of auto only.
+    Details: A line equal to the previous one is not printed again (a model call is recorded before and after).
+        The stamp is for the reader only and never reaches a file (R19).
+    Inputs: text (str) - ids, step labels and numbers only, never text of a report.
+    Outputs: None. Writes to stdout and flushes, so a long step shows where the run is.
+    """
+    if not _PLAIN["on"] or text == _PLAIN["last"]:
+        return
+    _PLAIN["last"] = text
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] {text}", flush=True)
 
 
 def _read_json(path: Path, what: str) -> Any:
@@ -749,6 +770,14 @@ def cmd_run(args, call, fetch, window, count) -> int:
     active: Dict[str, Optional[str]] = {"step": None}  # the step running now, set by on_step; None before any
     emitter = _action_emitter(OllamaDeps(config["driver.count_timeout_s"]) if call is None else None,
                               lambda: _step_role(config, active["step"]), _stamp)
+    if _PLAIN["on"]:  # auto: each model call is also a progress line (the item, the figure or the page it judges)
+        base_emitter = emitter
+
+        def emitter(action, target, report_id=None, detail=None):
+            if base_emitter is not None:
+                base_emitter(action, target, report_id, detail)
+            if action == "call":
+                _say(f"{report_id}  {active['step']}  {target}")
     ctx = _context(config, model_window, model_count, emitter)
     services = _services(config, work, rubric)
     note = _calibration_note(work, current, ctx.prompts)
@@ -764,13 +793,17 @@ def cmd_run(args, call, fetch, window, count) -> int:
               "blocked_steps": 0, "stopped_at": None, "unreachable_retries": 0,
               "continued_from": getattr(args, "continued_from", None), **record_probe}
     try:
-        for report_id in wanted:
+        for position, report_id in enumerate(wanted, start=1):
+            _say(f"{report_id}  report {position} of {len(wanted)}")
+
+            def on_step(name, report_id=report_id):
+                active.update(step=name)
+                _say(f"{report_id}  step {name}")
             try:
                 while True:  # Plan 30: an unreachable model is retried a bounded number of times, from the ledger
                     try:
                         result = run_report(work, report_id, current, reports / ids[report_id], calls, ctx, services,
-                                            note, fetch, on_step=lambda name: active.update(step=name),
-                                            only_steps=only_steps)
+                                            note, fetch, on_step=on_step, only_steps=only_steps)
                         break
                     except NotRun as error:
                         if (error.kind == "unreachable"
@@ -778,12 +811,15 @@ def cmd_run(args, call, fetch, window, count) -> int:
                             # Recorded in the completion marker (unreachable_retries), not as a line: the step lines of a
                             # run keep their exact form.
                             record["unreachable_retries"] += 1
+                            _say(f"{report_id}  model server unreachable: retry {record['unreachable_retries']} of "
+                                 f"{config['driver.unreachable_retries']} in {config['driver.unreachable_pause_s']} s")
                             time.sleep(config["driver.unreachable_pause_s"])
                             continue
                         raise
             except NotRun as error:
                 step = _stopped_step(work / "ledger.md", report_id, active["step"])
                 _emit({"report_id": report_id, "step": step, "status": "not_run", "kind": error.kind})
+                _say(f"{report_id}  stopped at {step}: {error.kind}")
                 record.update(exit_code=EXIT_NOT_RUN, stopped_at={"report": report_id, "step": step, "kind": error.kind})
                 break
             states = list(result["steps"].values())
@@ -792,6 +828,8 @@ def cmd_run(args, call, fetch, window, count) -> int:
             if "reason" in result:  # a report refused by its own pages or language: named, the batch goes on
                 line["reason"] = result["reason"]
             _emit(line)
+            _say(f"{report_id}  {result['status']}: {line['done']} steps done, {line['blocked']} blocked"
+                 + (f" ({line['reason']})" if "reason" in line else ""))
     except Exception as error:  # the marker records the code main returns; its own failure never masks the error
         record["exit_code"] = EXIT_REFUSAL if isinstance(error, DriverError) else EXIT_NOT_RUN
         try:
@@ -954,34 +992,60 @@ def cmd_auto(args, call, fetch, window, count) -> int:
             raise DriverError(f"no rubric: put {config['auto.rubric_name']} in the reports folder or pass --rubric")
         if not args.type:
             raise DriverError("a new work folder needs --type (" + ", ".join(_assessment_types()) + ")")
-    if not args.ignore_gpu:
+    _say(f"Work folder: {work.name} ({'new, to prepare' if not prepared else 'prepared, resuming from its ledger'})")
+    if args.ignore_gpu:
+        _say("Checking the graphics card: skipped (--ignore-gpu)")
+    else:
+        _say("Checking the graphics card...")
         busy = gpu_busy(allowed=config["auto.gpu_allowed_processes"], timeout=config["auto.gpu_check_timeout_s"])
         if busy is None:
             _emit({"step": "gpu_check", "status": "skipped", "reason": "nvidia-smi did not answer"})
+            _say("Checking the graphics card: nvidia-smi did not answer, going on")
         elif busy:
             raise DriverError("the graphics card is used by another program: " + ", ".join(busy)
                               + " (close it, or pass --ignore-gpu)")
+        else:
+            _say("Checking the graphics card: free")
     if args.dry_run:
         _emit({"dry_run": True, "step": "auto", "prepare": not prepared, "work_folder": work.name})
+        _say("Dry run: nothing was prepared, graded or written")
         return EXIT_OK
     if not prepared:
+        _say("Preparing the reports (text, pages, figures, tables); this can take several minutes...")
         code = cmd_prepare(argparse.Namespace(reports=str(reports), rubric=str(rubric), type=args.type,
                                               work=str(work), dry_run=False), call, window, count)
         if code != EXIT_OK:
             return code
+        ids = _read_json(work / report_prepare.IDS_FILE_NAME, "id map")
+        _say(f"Prepared: {len(ids)} reports")
     loop = _current_loop(_work_dir(work))
     previous = _previous_stop(work)
     (work / RUN_DONE_NAME).unlink(missing_ok=True)
+    _say(f"Grading, loop {loop} (each line names the report, the step and the item being judged)")
     code = cmd_run(argparse.Namespace(work=str(work), reports=str(reports), loop=loop, only=None, steps=None,
                                       continue_run=False, dry_run=False, continued_from=previous),
                    call, fetch, window, count)
     if code != EXIT_OK:
         _emit({"step": "auto", "status": "stopped", "exit_code": code,
                "next": "run the same command again to resume where it stopped"})
+        _say("Stopped. Nothing is lost: run the same command again to resume where it stopped.")
         return code
+    _say("Calibration of the batch...")
     code = cmd_batch(argparse.Namespace(work=str(work), loop=loop, allow_third=False, dry_run=False))
-    for record in _report_totals(work, loop):
+    if code == EXIT_OUT_OF_BAND:
+        _say(f"Calibration: out of band, loop {loop + 1} opened; run the same command again to grade it")
+    elif code == EXIT_OK:
+        _say("Calibration: in band")
+    else:
+        _say("Calibration: refused (the loop limit is reached)")
+    records = _report_totals(work, loop)
+    _say(f"Summary, loop {loop}:")
+    for record in records:
         _emit(record)
+        total = "not complete" if record["total"] is None else f"{record['total']} / {record['max']}"
+        percent = "" if record["percent"] is None else f" ({record['percent']} %)"
+        missing = f", not graded: {', '.join(record['not_run'])}" if record["not_run"] else ""
+        _say(f"  {record['report_id']}  {total}{percent}{missing}")
     return code
 
 
@@ -1068,6 +1132,8 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
         except OSError as error:
             _emit({"status": "refused", "error": f"cannot remove the previous completion marker ({type(error).__name__})"})
             return EXIT_REFUSAL
+    # auto without --json speaks to a person: plain progress lines, no JSON (owner, 2026-11-28).
+    _PLAIN.update(on=args.command == "auto" and not args.json, last=None)
     try:
         if args.command == "prepare":
             return cmd_prepare(args, call, window, count)
@@ -1078,13 +1144,18 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
         return cmd_batch(args) if args.command == "batch" else cmd_status(args)
     except DriverError as error:
         _emit({"status": "refused", "error": str(error)})
+        _say(f"Refused: {error}")
         return EXIT_REFUSAL
     except NotRun as error:
         _emit({"status": "not_run", "kind": error.kind})
+        _say(f"Stopped: a model step could not run ({error.kind}); run the same command again to resume")
         return EXIT_NOT_RUN
     except Exception as error:  # noqa: BLE001 - only the type is printed, never a message that could hold a path
         _emit({"status": "failed", "error": type(error).__name__})
+        _say(f"Failed: {type(error).__name__}; run the same command again to resume")
         return EXIT_NOT_RUN
+    finally:
+        _PLAIN.update(on=False, last=None)
 
 
 if __name__ == "__main__":

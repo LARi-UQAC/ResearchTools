@@ -124,10 +124,12 @@ def _usable_rect(rect, page: "fitz.Page"):
 def annotate(src: Path, items: List[Dict], dst: Path, colors: Dict[str, str], author: str) -> Dict:
     """
     Purpose: Annotate a PDF copy with quotes and rectangles.
-    Details: An item with a note_group carries its note on the first of its quotes that is placed; the others are
-        highlights with no note. An item with fallback set (its note_group has no placed quote) is drawn on the
-        page rectangle, unless one of its quotes already carried the note (review round 1, finding 1). A rectangle
-        that is empty, infinite or off page is reported in not_found (finding 12).
+    Details: An item with a note_group carries its note on the first of its quotes that is placed; the other quotes
+        of the group are not drawn at all (owner, 2026-11-28: they showed an empty comment box). More generally an
+        item with no text to show is never drawn and is reported in skipped_empty. An item with fallback set (its
+        note_group has no placed quote) is drawn on the page rectangle, unless one of its quotes already carried
+        the note (review round 1, finding 1). A rectangle that is empty, infinite or off page is reported in
+        not_found (finding 12).
     Inputs:
         src: Path - Source PDF.
         items: List[Dict] - List of annotation items.
@@ -135,7 +137,7 @@ def annotate(src: Path, items: List[Dict], dst: Path, colors: Dict[str, str], au
         colors: Dict[str, str] - Mapping of kind to hex color.
         author: str - Author name for annotations.
     Outputs:
-        Dict - Result with placed, not_found, duplicates counts.
+        Dict - placed (count), not_found, duplicates and skipped_empty (item indices).
     Raises:
         AnnotateError: If dst resolves to src.
     """
@@ -153,6 +155,7 @@ def annotate(src: Path, items: List[Dict], dst: Path, colors: Dict[str, str], au
     duplicates = []
     carried = set()  # the note groups whose note is on the PDF already
     fallbacks = []
+    skipped_empty = []  # items with no text to show: never drawn (owner, 2026-11-28)
 
     # Track quotes found per page to detect duplicates
     # Map: (page, normalized_quote) -> count
@@ -186,6 +189,11 @@ def annotate(src: Path, items: List[Dict], dst: Path, colors: Dict[str, str], au
         quote = item.get("quote")
         rect = item.get("rect")
         comment = content_for(item)
+        if not comment.strip():
+            # Owner, 2026-11-28: an annotation with no text showed an empty comment box (13 on R01). The other quotes
+            # of an item whose note is already placed, and any item with no comment, are not drawn at all.
+            skipped_empty.append(i)
+            continue
 
         if quote:
             norm_quote = normalize(quote)
@@ -267,7 +275,8 @@ def annotate(src: Path, items: List[Dict], dst: Path, colors: Dict[str, str], au
     return {
         "placed": placed,
         "not_found": not_found,
-        "duplicates": duplicates
+        "duplicates": duplicates,
+        "skipped_empty": skipped_empty,
     }
 
 

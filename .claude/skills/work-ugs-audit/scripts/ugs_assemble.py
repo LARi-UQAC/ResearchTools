@@ -454,8 +454,9 @@ def grade_annotations(rubric: dict, grade: dict, language: str) -> List[dict]:
         if max_points is None:
             continue
 
-        # One note per item (owner, 2026-11-27): the earliest quote, in page then document order, carries the comment;
-        # the other quotes of the item are highlights with no note.
+        # One note per item (owner, 2026-11-27): the earliest quote, in page then document order, carries the comment.
+        # The other quotes are passed with no comment so pdf_annotate can move the note to the next placeable one;
+        # once the note is placed they are not drawn at all (owner, 2026-11-28).
         ordered = sorted(enumerate(item.get("evidence", [])), key=lambda pair: (pair[1].get("page") or 0, pair[0]))
         note = item_comment(item, max_points, labels)
         for position, (_, evidence) in enumerate(ordered):

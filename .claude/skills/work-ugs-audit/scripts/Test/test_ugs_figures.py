@@ -145,12 +145,16 @@ class TestUgsFigures(unittest.TestCase):
         self.assertEqual(result["figures"][1]["criteria"]["axis_titles"]["reason"], "invalid_answer")
 
     def test_a_missing_answer_is_not_run_no_answer(self):
+        # Plan 31, task 2: an answer omitting a sent criterion is no longer accepted, so the omitting answer is
+        # refused and retried; a second omission ends the retries and the criteria read invalid_answer. no_answer
+        # stays the defensive reason for an applicable criterion an ACCEPTED answer omits (unreachable through the
+        # per-figure schema, kept as the documented fallback).
         def partial(prompt):
             ids = SENT_LINE.findall(prompt)
             return {"kind": "chart", "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in ids if i != "axis_titles"]}
         model = FakeModel(script=[partial, partial, {"verdict": "pass", "reason": "r"}])
         result = self.report(model)
-        self.assertEqual(result["figures"][0]["criteria"]["axis_titles"], {"verdict": "not_run", "reason": "no_answer"})
+        self.assertEqual(result["figures"][0]["criteria"]["axis_titles"], {"verdict": "not_run", "reason": "invalid_answer"})
 
     def test_a_failed_criterion_carries_the_ready_comment_and_the_reason(self):
         def failing(prompt):
@@ -505,6 +509,107 @@ class TestCitingParagraph(unittest.TestCase):
 
     def test_two_part_number_is_not_one_part(self):
         self.assertEqual(ugs_figures.citing_text(["Figure 2.1 shows the loop."], 2), "")
+
+
+class TestPerFigureSchemaAndApplicability(unittest.TestCase):
+    """Plan 31, Task 2: the schema forces every sent criterion and applicability precedes no_answer."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.report_dir = self.tmp / "R01"
+        self.report_dir.mkdir()
+        self.pdf = make_report(self.tmp / "report.pdf", PAGES)
+        with fitz.open(str(self.pdf)) as doc:
+            self.pages = [page.get_text() for page in doc]
+        self.ctx = StepContext(prompts={"figure": FIGURE_PROMPT}, schemas={"figure": {}, "figure_set": {}},
+                               levels={}, window_tokens=1000, reserve_tokens=100, count=lambda s: 10,
+                               grade_retries=1, audit_retries=1, min_word_len=3)
+        self.criteria = copy.deepcopy(CRITERIA)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def element_records(self, titles):
+        settings = self.criteria["extraction"]
+        figures_dir = self.report_dir / "figures"
+        figures_dir.mkdir(parents=True, exist_ok=True)
+        raw = ugs_figures.extract(self.pdf, figures_dir, settings["min_area_pt2"]["value"],
+                                  settings["background_threshold"]["value"])
+        return [dict(record, element_type="figure", element_id="F%02d" % (index + 1),
+                     title={"text": title} if title else None)
+                for index, (record, title) in enumerate(zip(raw, titles))]
+
+    def report(self, model, elements):
+        return ugs_figures.figures_report(self.pdf, self.report_dir, "R01", self.pages, model, self.ctx,
+                                          self.criteria, "en", True, elements=elements)
+
+    def test_an_answer_holding_two_of_three_sent_criteria_is_refused_and_asked_again(self):
+        # Review focus 3: an answer omitting a sent criterion is invalid, so it is asked again; the complete answer
+        # wins and the omitted criterion is recorded from it.
+        def partial_answer(prompt):
+            ids = SENT_LINE.findall(prompt)
+            return {"kind": "chart", "borrowed": False,
+                    "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in ids[:2]]}
+
+        def whole_answer(prompt):
+            ids = SENT_LINE.findall(prompt)
+            return {"kind": "chart", "borrowed": False,
+                    "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in ids]}
+
+        elements = self.element_records(["Figure 1 - The plant.", None])
+        model = FakeModel(script=[partial_answer, whole_answer])
+        result = self.report(model, elements)
+        record = result["figures"][0]
+        # Figure 1 costs two calls (refused subset, then accepted whole), figure 2 one, the style call one.
+        self.assertEqual(len(model.calls), 4)
+        sent = SENT_LINE.findall(model.calls[0])
+        self.assertGreater(len(sent), 2)
+        # The criterion the first answer omitted is recorded from the complete second answer; a criterion that does
+        # not apply to the chart kind is not_applicable (plan 31, task 2, the applicability order).
+        omitted = sent[2]
+        self.assertEqual(record["criteria"][omitted]["verdict"], record["criteria"][sent[0]]["verdict"] or "pass",
+                         "the omitted criterion is answered by the second, complete answer")
+        for cid in sent:
+            self.assertIn(record["criteria"][cid]["verdict"], ("pass", "not_applicable"))
+
+    def test_a_table_titled_figure_gets_not_applicable_for_every_chart_only_criterion(self):
+        # Review focus 4 (the F5 shape): a table titled "Figure", judged table-kind, 3 chart-only criteria sent:
+        # all recorded not_applicable whatever the answer holds, none no_answer. The answer is complete (the
+        # per-figure schema refuses an omission); the verdicts come from the applicability check.
+        elements = self.element_records(["Figure 1 - The plant.", None])
+        elements[0].update(title_kind_mismatch="table_titled_figure", title_kind_source="script")
+
+        def table_answer(prompt):
+            ids = SENT_LINE.findall(prompt)
+            return {"kind": "table", "borrowed": False,
+                    "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in ids]}
+
+        model = FakeModel(script=[table_answer])
+        result = self.report(model, elements)
+        record = result["figures"][0]
+        self.assertEqual(record["kind"], "table")
+        chart_only = [c["id"] for c in self.criteria["criteria"]
+                      if c.get("applies_to") and "chart" in c["applies_to"] and "all" not in c["applies_to"]]
+        self.assertGreaterEqual(len(chart_only), 3)
+        for cid in chart_only:
+            self.assertEqual(record["criteria"][cid]["verdict"], "not_applicable",
+                             "%s is chart-only on a table-kind figure" % cid)
+        self.assertEqual([v for v in record["criteria"].values() if v["verdict"] == "no_answer"], [])
+
+    def test_a_criterion_answered_for_an_id_not_sent_stays_refused(self):
+        def forged_answer(prompt):
+            ids = SENT_LINE.findall(prompt)
+            return {"kind": "chart", "borrowed": False,
+                    "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in ids] + [
+                        {"id": "forged_id", "verdict": "pass", "reason": "r"}]}
+
+        elements = self.element_records(["Figure 1 - The plant.", None])
+        model = FakeModel(script=[forged_answer, forged_answer, {"verdict": "pass", "reason": "r"}])
+        result = self.report(model, elements)
+        record = result["figures"][0]
+        self.assertEqual(record["criteria"]["axis_titles"]["verdict"], "not_run")
+        self.assertEqual(record["criteria"]["axis_titles"]["reason"], "invalid_answer")
+        self.assertNotIn("forged_id", record["criteria"])
 
 
 class RealR01AcceptanceTest(unittest.TestCase):

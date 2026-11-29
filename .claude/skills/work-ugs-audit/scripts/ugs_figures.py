@@ -7,6 +7,7 @@ across figures. Only the criteria of the `undergraduate` scope are applied: a re
 shared criteria file is never sent to a model. A model answer naming an id that was not sent is refused and
 the call repeated. Unretryable NotRun kinds propagate.
 """
+import copy
 import re
 import sys
 from pathlib import Path
@@ -165,14 +166,66 @@ def title_kind_from_answer(element_type: str, answer_kind: str) -> Optional[str]
     return None
 
 
+def figure_item_schema(base: Dict[str, Any], sent_ids: List[str]) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Build the schema of one figure call: when criteria are sent, a copy of the static figure schema in which
+        criteria carries minItems = maxItems = the sent count and each id is one of the sent ids (plan 31, task 2).
+
+    Details:
+        The same defect class the per-item grading schema closed for element ids (review round 3, fa518f7), closed
+        here for figure criteria: an answer omitting a sent criterion can no longer validate. The static schema file
+        stays unchanged for every other caller; a call with no sent criteria (a table_image judged on its kind
+        alone) keeps the base schema. A base without a criteria array to constrain (the test harness passes an empty
+        dict) is returned unchanged rather than refused: _valid_figure_answer remains the acceptance gate, and the
+        schema is an additional constraint the real schema file carries.
+
+    Inputs:
+        base (dict): the figure schema of schemas.json; never changed.
+        sent_ids (list[str]): the ids of the criteria sent to the model for this figure; empty keeps the base.
+
+    Outputs:
+        schema (dict): the schema to send with this figure's call.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if not sent_ids:
+        return base
+    try:
+        copied = copy.deepcopy(base)
+        criteria = copied["properties"]["criteria"]
+        entry = criteria["items"]
+        entry["properties"]
+    except (KeyError, TypeError):
+        return base
+    criteria["minItems"] = len(sent_ids)
+    criteria["maxItems"] = len(sent_ids)
+    required = list(entry.get("required", []))
+    if "id" not in required:
+        required.append("id")
+    entry["required"] = required
+    entry["properties"]["id"] = {"type": "string", "enum": list(sent_ids)}
+    return copied
+
+
 def _valid_figure_answer(answer: Any, sent_ids: List[str]) -> bool:
-    """True when the answer has a kind and only criteria that were sent, each with a known verdict."""
+    """True when the answer has a kind and exactly the criteria that were sent, each once, each with a known verdict.
+
+    Plan 31, Task 2: an answer holding a subset of the sent criteria is refused (the same defect class the per-item
+    grading schema closed for element ids, never closed for figures), and so is one that answers an id twice.
+    """
     if not isinstance(answer, dict) or not isinstance(answer.get("kind"), str):
         return False
     items = answer.get("criteria")
     if not isinstance(items, list):
         return False
     if "borrowed" in answer and not isinstance(answer["borrowed"], bool):
+        return False
+    answered_ids = [i.get("id") for i in items if isinstance(i, dict)]
+    if len(answered_ids) != len(sent_ids) or sorted(str(x) for x in answered_ids) != sorted(sent_ids):
         return False
     return all(isinstance(i, dict) and i.get("id") in sent_ids and i.get("verdict") in VERDICTS for i in items)
 
@@ -263,7 +316,8 @@ def _judge_figure(record: Dict[str, Any], fig: Dict[str, Any], criteria: List[Di
         "CRITERIA": "\n".join(f"{c['id']} | {c[f'label_{language}']} | applies to: {', '.join(c['applies_to'])}"
                               for c in sent),
     })
-    answer = _ask(call, prompt, ctx.schemas["figure"], [str(report_dir / "model_images" / fitted["file"])],
+    answer = _ask(call, prompt, figure_item_schema(ctx.schemas["figure"], sent_ids),
+                  [str(report_dir / "model_images" / fitted["file"])],
                   ctx.grade_retries, lambda a: _valid_figure_answer(a, sent_ids))
     if answer is None:
         for cid in sent_ids:
@@ -289,10 +343,14 @@ def _judge_figure(record: Dict[str, Any], fig: Dict[str, Any], criteria: List[Di
     answered = {item["id"]: item for item in answer["criteria"]}
     for crit in sent:
         cid, item = crit["id"], answered.get(crit["id"])
-        if item is None:
-            record["criteria"][cid] = {"verdict": "not_run", "reason": "no_answer"}
-        elif "all" not in crit["applies_to"] and record["kind"] not in crit["applies_to"]:
+        # Plan 31, Task 2: the applicability check precedes the no_answer check. A criterion that does not apply
+        # to the kind the model named is not_applicable whatever the answer holds (the F5 case: chart-only criteria
+        # sent for a table titled "Figure" are not_applicable, never no_answer); no_answer remains only for an
+        # applicable criterion the answer omits.
+        if "all" not in crit["applies_to"] and record["kind"] not in crit["applies_to"]:
             record["criteria"][cid] = {"verdict": "not_applicable", "reason": "not_applicable_to_kind"}
+        elif item is None:
+            record["criteria"][cid] = {"verdict": "not_run", "reason": "no_answer"}
         else:
             reason = item.get("reason", "")
             result = {"verdict": item["verdict"], "reason": reason}

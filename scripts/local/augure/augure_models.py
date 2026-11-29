@@ -35,7 +35,8 @@ PROFILES_FILE = "augure-profiles.json"
 SETTINGS_KEYS = (
     "mcp_url", "mcp_protocol_version", "mcp_list_tool", "api_base", "proxy_host", "proxy_port",
     "liveness_path", "http_timeout_s", "proxy_start_timeout_s", "master_key_env", "config_path",
-    "log_path", "log_max_bytes", "model_prefix", "litellm_provider",
+    "log_path", "log_max_bytes", "model_prefix", "litellm_provider", "num_retries",
+    "litellm_log",
 )
 SESSION_HEADER = "Mcp-Session-Id"
 
@@ -493,6 +494,8 @@ def render_config(profiles, settings):
     api_base = _entry(settings, "api_base", SETTINGS_FILE)
     master_var = _entry(settings, "master_key_env", SETTINGS_FILE)
     provider = _entry(settings, "litellm_provider", SETTINGS_FILE)
+    num_retries = _entry(settings, "num_retries", SETTINGS_FILE)
+    litellm_log_val = _entry(settings, "litellm_log", SETTINGS_FILE)
     model_list = []
     for name, body in _plain(profiles, "profiles", PROFILES_FILE).items():
         api_key_var = _entry(body, "api_key_env", PROFILES_FILE)
@@ -502,6 +505,8 @@ def render_config(profiles, settings):
                 "model": f"{provider}/*",
                 "api_base": api_base,
                 "api_key": f"os.environ/{api_key_var}",
+                "num_retries": num_retries,
+                "litellm_log": litellm_log_val,
             },
         })
     return {"model_list": model_list,

@@ -437,5 +437,69 @@ class TestPureHelpers(unittest.TestCase):
         self.assertIn("one line", (AM.__doc__ or "") + doc)
 
 
+class TestRenderConfigExtras(unittest.TestCase):
+    """Defects 2: num_retries and litellm_log in settings and render_config (Issue #75)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.d = copy_data_dir(self._tmp.name)
+        self.settings = AM.load_settings(Path(self._tmp.name) / "augure-settings.json")
+        self.profiles = AM.load_profiles(Path(self._tmp.name) / "augure-profiles.json")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_settings_file_has_num_retries(self):
+        path = Path(self._tmp.name) / "augure-settings.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIn("num_retries", data)
+        self.assertIsInstance(data["num_retries"]["value"], int)
+        self.assertGreaterEqual(data["num_retries"]["value"], 0)
+        self.assertIn("provenance", data["num_retries"])
+
+    def test_settings_file_has_litellm_log(self):
+        path = Path(self._tmp.name) / "augure-settings.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIn("litellm_log", data)
+        self.assertIsInstance(data["litellm_log"]["value"], str)
+        self.assertIn("provenance", data["litellm_log"])
+
+    def test_settings_keys_includes_num_retries(self):
+        self.assertIn("num_retries", AM.SETTINGS_KEYS)
+
+    def test_settings_keys_includes_litellm_log(self):
+        self.assertIn("litellm_log", AM.SETTINGS_KEYS)
+
+    def test_render_config_carries_num_retries_in_litellm_params(self):
+        settings = AM.load_settings(Path(self._tmp.name) / "augure-settings.json")
+        profiles = AM.load_profiles(Path(self._tmp.name) / "augure-profiles.json")
+        cfg = AM.render_config(profiles, settings)
+        for entry in cfg["model_list"]:
+            self.assertIn("num_retries", entry["litellm_params"])
+            self.assertIsInstance(entry["litellm_params"]["num_retries"], int)
+
+    def test_render_config_carries_litellm_log_in_litellm_params(self):
+        settings = AM.load_settings(Path(self._tmp.name) / "augure-settings.json")
+        profiles = AM.load_profiles(Path(self._tmp.name) / "augure-profiles.json")
+        cfg = AM.render_config(profiles, settings)
+        for entry in cfg["model_list"]:
+            self.assertIn("litellm_log", entry["litellm_params"])
+            self.assertIsInstance(entry["litellm_params"]["litellm_log"], str)
+
+    def test_render_config_missing_num_retries_raises(self):
+        settings = dict(self.settings)
+        settings.pop("num_retries")
+        with self.assertRaises(AM.ConfigError) as ctx:
+            AM.render_config(self.profiles, settings)
+        self.assertIn("num_retries", str(ctx.exception))
+
+    def test_render_config_missing_litellm_log_raises(self):
+        settings = dict(self.settings)
+        settings.pop("litellm_log")
+        with self.assertRaises(AM.ConfigError) as ctx:
+            AM.render_config(self.profiles, settings)
+        self.assertIn("litellm_log", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

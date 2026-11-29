@@ -697,6 +697,7 @@ function claude-augure {
         $livenessPath = Get-AugureEntryValue -Container $settings -Key 'liveness_path'
         $timeoutSec   = Get-AugureEntryValue -Container $settings -Key 'http_timeout_s'
         $modelPrefix  = Get-AugureEntryValue -Container $settings -Key 'model_prefix'
+        $apiBase      = Get-AugureEntryValue -Container $settings -Key 'api_base'
     } catch {
         Write-Host "AugureAI settings are incomplete: $($_.Exception.Message)" -ForegroundColor Red
         return
@@ -729,6 +730,13 @@ function claude-augure {
     $base = "http://${proxyHost}:${proxyPort}"
     if (-not (Test-AugureProxy -Url ($base + $livenessPath) -TimeoutSec $timeoutSec)) {
         Write-Host "The LiteLLM proxy does not answer on $base. Start it with scripts\local\augure\litellm-autostart.ps1, then retry." -ForegroundColor Red
+        return
+    }
+
+    # 3b. Credential preflight: verify the master key is valid by calling the API base.
+    #     Catches wrong/expired keys before the expensive MCP model listing (Issue #75).
+    if (-not (Test-AugureCredentialPreflight -ApiBase $apiBase -ApiKey $keys[$masterKeyVar] -TimeoutMs ([int]($timeoutSec * 1000)))) {
+        Write-Host "Credentials for profile ${Profile} are invalid (master key rejected by AugureAI API $apiBase). Check your LITELLM_MASTER_KEY at the User scope." -ForegroundColor Red
         return
     }
 
@@ -842,3 +850,9 @@ function claude-cloud {
 }
 
 Set-Alias claude-local claude-ollama   # both names work
+
+# --- Confirmation (owner, 2026-11-28: never silent) ---
+# A dot-source that prints nothing reads like a failure. Say what loaded,
+# and how to undo it. Echoed on every dot-source by design: cheap, and a
+# shell with the functions already loaded is rare enough to accept a repeat.
+Write-Host "claude-switch loaded into this shell: claude-local, claude-augure, claude-cloud available (claude-cloud returns to the cloud)." -ForegroundColor Green

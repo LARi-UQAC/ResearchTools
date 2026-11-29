@@ -236,6 +236,22 @@ try {
     Check 'missing child_python_io_encoding refused, name given' ($msg -match 'child_python_io_encoding') "message: $msg"
 } catch { Check 'missing child_python_io_encoding refused, name given' $false $_.Exception.Message }
 
+# ---- child env: LITELLM_LOG (Defect 3, Issue #75) ------------------------------------------
+try {
+    $script:Store = @{ 'AUGUREAI_API_KEY' = 'user-scope-value-52-characters-long-xxxxxxxxxxxx'; 'LITELLM_MASTER_KEY' = 'sk-user-master' }
+    $childEnv = New-LitellmChildEnvironment -Settings $Settings -Profiles $Profiles -ReadUserVar $ReadUser
+    $want = [string](Get-LitellmSettingValue -Doc $Settings -Key 'litellm_log')
+    Check 'child env holds LITELLM_LOG from settings' ($childEnv['LITELLM_LOG'] -eq $want) "got '$($childEnv['LITELLM_LOG'])', want '$want'"
+} catch { Check 'child env holds LITELLM_LOG from settings' $false $_.Exception.Message }
+
+try {
+    $alt = $Settings | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $alt.litellm_log.value = 'WARNING'
+    $script:Store = @{ 'AUGUREAI_API_KEY' = 'user-scope-value-52-characters-long-xxxxxxxxxxxx'; 'LITELLM_MASTER_KEY' = 'sk-user-master' }
+    $childEnv = New-LitellmChildEnvironment -Settings $alt -Profiles $Profiles -ReadUserVar $ReadUser
+    Check 'LITELLM_LOG is read from settings, not hardcoded' ($childEnv['LITELLM_LOG'] -eq 'WARNING') "got '$($childEnv['LITELLM_LOG'])'"
+} catch { Check 'LITELLM_LOG is read from settings, not hardcoded' $false $_.Exception.Message }
+
 # ---- 7: -DryRun -------------------------------------------------------------------------
 try {
     $script:Store = @{}

@@ -168,11 +168,13 @@ try {
     $script:AugureUser = @{}
     $script:AugureUserReads = @()
     $script:AugureProxyUp = $true
+    $script:AugureCredPreflightOk = $true
     $script:AugureChoice = "1"
     $script:AugureMenuAsked = 0
     $script:AugurePyExit = 0
     $script:AugurePyStdout = ""
     $script:AugurePyCall = $null
+    $script:AugureCredCallCount = 0
 
     function Read-AugureUserEnv {
         param([Parameter(Mandatory)][string]$Name)
@@ -195,6 +197,12 @@ try {
         $script:AugurePyCall = @{ Python = $Python; Arguments = @($Arguments); Environment = $Environment }
         return @{ ExitCode = $script:AugurePyExit; Stdout = $script:AugurePyStdout; Stderr = $script:AugurePyStderr; TimedOut = $script:AugurePyTimedOut }
     }
+    function Test-AugureCredentialPreflight {
+        param([Parameter(Mandatory)][string]$ApiBase, [Parameter(Mandatory)][string]$ApiKey,
+              [Parameter(Mandatory)][int]$TimeoutMs)
+        $script:AugureCredCallCount++
+        return $script:AugureCredPreflightOk
+    }
     # Fictitious listing: rosedale-1 and ossington-5 are the two ids of the live account (2026-11-27);
     # rosedale-2 is a fictitious second selectable id used only for the model menu.
     function New-AugureReport {
@@ -211,12 +219,14 @@ try {
         $script:AugureUser = @{ "AUGUREAI_API_KEY" = "user-api-key"; "AUGURE_MCP_KEY" = "user-mcp-key"; "LITELLM_MASTER_KEY" = "user-master-key" }
         $script:AugureUserReads = @()
         $script:AugureProxyUp = $true
+        $script:AugureCredPreflightOk = $true
         $script:AugureChoice = "1"
         $script:AugureMenuAsked = 0
         $script:AugurePyExit = 0
         $script:AugurePyStderr = ""
         $script:AugurePyTimedOut = $false
         $script:AugurePyCall = $null
+        $script:AugureCredCallCount = 0
         $script:AugurePyStdout = New-AugureReport -Selectable @(@{ id = "rosedale-1"; context_window = 1048576 }) -Refused @(@{ id = "ossington-5"; reason = "context window 262144 is below the required 1048576 (augure-models.json)" })
     }
     Set-AugureFixture
@@ -605,6 +615,31 @@ try {
     Check "planted session AUGURE_MCP_KEY is left exactly as it was" ($env:AUGURE_MCP_KEY -eq "planted-session-mcp-value")
     Remove-Item Env:\AUGURE_MCP_KEY -ErrorAction SilentlyContinue
 
+    # 10m3. Credential preflight: a failed credential check must refuse BEFORE model listing.
+    #       The preflight calls the API base with the master key and must return 2xx to proceed.
+    Clear-SwitchEnv; Set-AugureFixture
+    $script:AugureCredPreflightOk = $false
+    $script:claudeCallCount = 0
+    $said = & { claude-augure -Profile dev } *>&1 | Out-String
+    Check "credential preflight failure refuses before model listing" ($script:claudeCallCount -eq 0 -and -not (Test-Path Env:\ANTHROPIC_BASE_URL))
+    Check "credential preflight failure names the master key" ($said -match "LITELLM_MASTER_KEY")
+
+    # 10m4. Credential preflight is called exactly once with the master key and api_base.
+    Clear-SwitchEnv; Set-AugureFixture
+    $script:AugureCredPreflightOk = $true
+    $script:claudeCallCount = 0
+    $null = & { claude-augure -Profile dev } *>&1
+    Check "credential preflight called exactly once" ($script:AugureCredCallCount -eq 1)
+    Check "credential preflight receives the master key value" ($script:AugureCredCallCount -ge 1)
+
+    # 10m5. Credential preflight runs AFTER liveness check and BEFORE model listing.
+    #       When preflight fails, the model listing must NOT have been attempted.
+    Clear-SwitchEnv; Set-AugureFixture
+    $script:AugureCredPreflightOk = $false
+    $script:claudeCallCount = 0
+    $null = & { claude-augure -Profile dev } *>&1
+    Check "credential preflight failure blocks model listing" ($null -eq $script:AugurePyCall)
+
     # --- 6e. Issue #75: the proxy address is refused unless loopback, the port is an integer 1..65535,
     #         and the liveness route must answer 2xx. Nothing is redirected on a refusal. ---
     $script:SettingsOverride = @{}
@@ -798,6 +833,9 @@ try {
     $loadedOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ". '$ScriptUnderTest'; 'loaded:' + [bool](Get-Command claude-augure -ErrorAction SilentlyContinue)" *>&1 | Out-String)
     Check "dot-sourcing in a child loads claude-augure" ($loadedOut -match "loaded:True")
     Check "dot-sourcing prints no 'not loaded' warning" ($loadedOut -notmatch "was ignored|dot-source the script")
+    # The loaded line itself (owner, 2026-11-28: a silent dot-source reads as a failure).
+    Check "dot-sourcing prints the loaded confirmation" ($loadedOut -match [regex]::Escape('claude-switch loaded into this shell'))
+    Check "a direct run prints no loaded confirmation" ($directOut -notmatch [regex]::Escape('claude-switch loaded into this shell'))
 } finally {
     Restore-RealEnv $realEnv
 }

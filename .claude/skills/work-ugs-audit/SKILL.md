@@ -176,7 +176,11 @@ charts, S-curves), `gantt`, `diagram` (UML, SysML, architectures, block diagrams
 `flowchart` (flowcharts, logigrams, activity diagrams), `technical_drawing` (CAD, PCB, schematics), `photo`, or
 `table` (a grid of rows and columns, such as a budget or a timesheet), `other` (a Kanban board, a screenshot). The kind decides which criteria are
 judged: axes and legend only for a chart, arrows and signals for a diagram or a flowchart, the general criteria
-(caption, resolution, text size, citation) for every kind. The words a professor writes as the expected kind
+(caption, resolution, text size, citation) for every kind. A figure call is answered under a per-figure schema
+(`ugs_figures.figure_item_schema`) that forces every sent criterion exactly once by id, so an answer omitting one
+is refused and asked again, and a criterion that does not apply to the named kind is `not_applicable` whatever
+the answer holds (never `no_answer`; measured 2026-11-28 on R01, the 8 `no_answer` figures were omitted criteria
+accepted by a subset-tolerant schema, not vision failures). The words a professor writes as the expected kind
 (`UML`, `Kanban`, `S-curve`, ...) are mapped to these kinds by `vision.kind_aliases` of the configuration.
 
 The token count that checks a prompt against the window waits `driver.count_timeout_s` seconds (measured

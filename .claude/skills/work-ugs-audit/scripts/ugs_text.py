@@ -253,7 +253,16 @@ def select_pages(item: Dict[str, Any], pages: List[str], budget_tokens: int, cou
     """
     all_numbers = list(range(1, len(pages) + 1))
     all_blocks = page_blocks(pages, all_numbers)
-    if count(all_blocks) <= budget_tokens:
+    try:
+        fits = count(all_blocks) <= budget_tokens
+    except NotRun as e:
+        # Whole report exceeds the window (truncation guard of the bridge): treat as "does not fit"
+        # and continue to keyword selection; per-page counts are small enough to answer.
+        if e.kind == "over_budget":
+            fits = False
+        else:
+            raise
+    if fits:
         return all_numbers
 
     keywords = _extract_keywords(item, min_word_len)

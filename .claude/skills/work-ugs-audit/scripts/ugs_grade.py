@@ -1181,7 +1181,16 @@ def grade_item(
     effective_budget = budget_tokens - overhead
 
     all_blocks = page_blocks(pages, list(range(1, len(pages) + 1)))
-    if ctx.count(all_blocks) <= effective_budget:
+    try:
+        fits = ctx.count(all_blocks) <= effective_budget
+    except NotRun as e:
+        # Whole report exceeds the window (truncation guard of the bridge): treat as "does not fit"
+        # and continue to keyword page selection; per-page counts are small enough to answer.
+        if e.kind == "over_budget":
+            fits = False
+        else:
+            raise
+    if fits:
         selected_pages = list(range(1, len(pages) + 1))
         sections_text = all_blocks
     else:

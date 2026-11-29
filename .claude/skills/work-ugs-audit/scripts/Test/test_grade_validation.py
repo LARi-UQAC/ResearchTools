@@ -839,6 +839,61 @@ class IdMismatchRecordTest(unittest.TestCase):
         self.assertNotIn("Fictitious element", json.dumps(record["id_check"]))
 
 
+class TestQuoteFloor(unittest.TestCase):
+    """Plan 31, Task 1: an element marked present or partial must carry a quote of grade.quote_min_words words."""
+
+    def grade(self, responses, retries=1):
+        """Grade ITEM_FOUR with scripted answers; grade_retries is 1, so one retry follows a first empty quote."""
+        ctx = make_ctx()
+        ctx.grade_retries = retries
+        call = FakeCall(responses)
+        record = grade_item(ITEM_FOUR, PAGES, call, ctx, "fr", "", settings=SETTINGS_FINE)
+        return record, call
+
+    def test_a_present_element_with_an_empty_quote_is_asked_again_once(self):
+        empty = _four_answer()
+        empty["elements"][0]["quote"] = ""
+        record, call = self.grade([empty, _four_answer()])
+        self.assertEqual(len(call.calls), 2)
+        self.assertEqual(record["validation"], "ok")
+        self.assertEqual(record["status"], "rated")
+
+    def test_a_second_empty_quote_refuses_the_item_with_evidence_missing(self):
+        empty = _four_answer()
+        empty["elements"][0]["quote"] = ""
+        record, call = self.grade([empty, empty])
+        self.assertEqual(record["status"], "not_run")
+        self.assertEqual(record["validation"], "evidence_missing")
+
+    def test_a_short_quote_under_the_word_floor_is_refused_too(self):
+        short = _four_answer()
+        short["elements"][0]["quote"] = "two words only sure"
+        short["elements"][0]["quote"] = "two words"
+        record, call = self.grade([short, short])
+        self.assertEqual(record["status"], "not_run")
+        self.assertEqual(record["validation"], "evidence_missing")
+
+    def test_absent_elements_without_a_quote_are_accepted(self):
+        answer = {"status": "rated", "comment": "Cette section est absente.", "missing": "Section absente.",
+                  "elements": [_rubric_element("E1", "absent", page=None, quote=None),
+                               _rubric_element("E2", "absent", page=None, quote=None),
+                               _rubric_element("E3", "absent", page=None, quote=None),
+                               _rubric_element("E4", "absent", page=None, quote=None)]}
+        record, call = self.grade([answer])
+        self.assertEqual(record["validation"], "ok")
+        self.assertEqual(len(call.calls), 1)
+
+    def test_the_word_count_comes_from_the_quote_settings(self):
+        # settings carry min_words: 3; a quote of exactly three words is a usable quote, two words is not.
+        prepared = with_level_score(_rated([_present(quote="one two words")]), {"id": "I01", "title": "Intro",
+                                 "max_points": 10}, TEST_SCALE, STEP, PAGES, QUOTE, "partial", 12)
+        entry = prepared["elements"][0]
+        self.assertEqual(3, entry.get("quote_words"))
+        prepared_short = with_level_score(_rated([_present(quote="one two")]), {"id": "I01", "title": "Intro",
+                                 "max_points": 10}, TEST_SCALE, STEP, PAGES, QUOTE, "partial", 12)
+        self.assertLess(prepared_short["elements"][0].get("quote_words", 99), 3)
+
+
 class TestGroupBOpeningsAndRules(unittest.TestCase):
     """Review round 1, group B, finding 9: an opening is a whole word after the punctuation is stripped."""
 

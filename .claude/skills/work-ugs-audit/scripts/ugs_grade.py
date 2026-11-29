@@ -30,6 +30,7 @@ from rubric_split import item_prompt_text
 from rubric_check import validate, RubricError
 from pdf_annotate import normalize
 import quote_match
+from quote_match import _fold_words
 
 # The one table of validation codes (R5). A code is snake_case, at most 30 characters, never report text.
 # A quote that no tier verifies is no longer an item refusal (review round 2, item 2): it makes its element partial.
@@ -582,6 +583,14 @@ def prepare_elements(elements: List[dict], pages: List[str], settings: Dict[str,
                  "quote": element.get("quote"), "verified": False, "tier": None, "page_corrected": False,
                  "tiers_tried": []}
         if verdict in PRESENT_VERDICTS:
+            # Plan 31, Task 1: the word count of the quote, accent-folded, so the check can refuse an answer whose
+            # present or partial element carries a quote under grade.quote_min_words. Absent elements carry no quote,
+            # so their count is 0 and never checked.
+            quote_value = element.get("quote")
+            entry["quote_words"] = words = len(_fold_words(quote_value)) if isinstance(quote_value, str) else 0
+            # Plan 31, Task 1: the floor of grade.quote_min_words words, decided at preparation so the check needs
+            # no settings of its own (a word count is not a character count; the schema cannot express it).
+            entry["quote_short"] = words < settings["min_words"]
             found = quote_match.verify_element(element.get("quote"), element.get("page"), pages, settings)
             entry.update(verified=found["verified"], tier=found["tier"], tiers_tried=found["tiers_tried"],
                          page_corrected=found["page_corrected"])
@@ -813,6 +822,10 @@ def check_grade_answer(
         if isinstance(answer.get("missing"), str) and answer["missing"].strip():
             return "ok", ""
         return "evidence_missing", "every element is absent: the item needs its missing text"
+    # Plan 31, Task 1: an element marked present or partial must carry a quote of at least grade.quote_min_words
+    # words. A quote under the floor never verifies, so the refusal stands even when another element verifies.
+    if any(entry.get("quote_short") for entry in engaged):
+        return "evidence_missing", "no present or partial element has a quote found on its page"
     if not any(entry.get("verified") for entry in engaged):
         return "evidence_missing", "no present or partial element has a quote found on its page"
     return "ok", ""

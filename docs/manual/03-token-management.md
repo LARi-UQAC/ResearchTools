@@ -28,21 +28,43 @@ itself to a different identity goes further — a local model spends no cloud ge
 at all (at a real speed tradeoff: a CPU/RAM-bound model can run at a few tokens per second), and
 Augure routes the same session through a different account/endpoint entirely.
 
-`scripts/local/claude-switch.ps1` dot-sources three functions. Load it once per shell:
+`scripts/local/claude-switch.ps1` loads three commands into your shell. Load it once per shell,
+with the leading dot (without it the script says that nothing was loaded and exits with code 2):
 
 ```powershell
 . .\scripts\local\claude-switch.ps1
 ```
 
+In an interactive terminal the load prints a numbered list (local Ollama, Anthropic cloud, AugureAI
+dev, change nothing) and applies your answer. An answer outside the list changes nothing. A shell
+that cannot answer (redirected input, or `RT_CLAUDE_SWITCH_NO_MENU` set) only loads the commands.
+You can also type a command directly.
+
+**The default route keeps the Claude Code of VS Code.** The commands edit only the routing keys
+(`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` and the related model keys,
+`CLAUDE_CODE_MAX_CONTEXT_TOKENS`) of the `env` block of `~/.claude/settings.json`, through
+`scripts/local/claude-vscode-switch.ps1`. They start no `claude`, make a stamped backup before
+writing and leave every other key of the file, hooks and permissions included, untouched. The
+change applies to a **new conversation** of the extension: a conversation already open keeps its
+provider. The file is shared, so every Claude Code on the machine follows the switch until you
+switch back. The documentation does not say whether the extension re-reads the file for each new
+conversation, so confirm with `/status` in the new conversation.
+
 | Command | Effect |
 | --- | --- |
-| `claude-local` (alias of `claude-ollama`, optional `-Model <tag>` and `-SessionName <name>`) | Points Claude Code straight at a local Ollama model — Ollama's own Anthropic-API compatibility since 2026-01-16, no proxy needed. With no `-Model`, resolves the default through `model_resolver.py` (the same resolver local-writer/local-coder use), never a hardcoded tag. Refuses to switch, and never launches Claude Code, if Ollama isn't reachable or the requested model isn't actually installed |
-| `claude-augure` (optional `-SessionName <name>`) | Points Claude Code at AugureAI's endpoint, with `ANTHROPIC_API_KEY` taken from `AUGUREAI_API_KEY`. Refuses with nothing touched if that variable isn't set |
-| `claude-cloud` (optional `-SessionName <name>`) | Clears any local/Augure redirection, restores whatever `ANTHROPIC_API_KEY` was set before the FIRST switch away from it in this shell (not an intermediate one, even after local then Augure or Augure then local), and returns to the default Anthropic cloud |
+| `claude-local` (alias of `claude-ollama`, optional `-Model <tag>`) | Points Claude Code straight at a local Ollama model — Ollama's own Anthropic-API compatibility since 2026-01-16, no proxy needed. With no `-Model`, resolves the default through `model_resolver.py` (the same resolver local-writer/local-coder use), never a hardcoded tag, and sets the context window when the session role records one (otherwise Claude Code assumes 200K tokens). The resolver reads `.claude/local-model-state.json`, a machine-local file that a git worktree does not have: copy it from the main clone |
+| `claude-augure` (no other profile than `dev`, no `-Model`) | Copies the routing keys of `~/.claude/settings.json.augure`, your own file, which point Claude Code at the local LiteLLM proxy that translates to AugureAI (Augure speaks only the OpenAI protocol). Any other profile or a `-Model` is refused with a message, never ignored. Run `scripts/local/augure/litellm-autostart.ps1 -Install` once, so the proxy starts at every logon, then run `litellm-autostart.ps1` with no switch to start it now (`-Install` alone does not start it). When Augure refuses a request (a daily quota, for instance), Claude Code shows an empty error 500: read `~/.claude/litellm/litellm.log` |
+| `claude-cloud` | Removes the routing keys, so Claude Code is back on the default Anthropic account |
 
-`-SessionName` just labels the terminal window title (`[LOCAL]`/`[AUGURE]`/`[CLOUD] <name>`) so
-several parallel Claude Code sessions in different windows stay distinguishable — it has no
-effect on routing.
+**The terminal route.** Add `-Terminal` (or set `RT_CLAUDE_SWITCH_TERMINAL`) to get the original
+behaviour: the command sets the variables of the current shell and starts `claude` in it.
+`claude-augure -Terminal` takes `-Profile dev|chat` and `-Model <id>`, lists the models live,
+offers only those with a 1M-token window (today `rosedale-1`), and refuses with nothing touched if
+a key is missing, the proxy does not answer or the master key is rejected by the proxy.
+`claude-cloud -Terminal` restores whatever `ANTHROPIC_API_KEY` was set before the FIRST switch away
+from it in this shell. `-SessionName` (terminal route only) labels the terminal window title
+(`[LOCAL]`/`[AUGURE]`/`[CLOUD] <name>`) so several parallel Claude Code sessions stay
+distinguishable — it has no effect on routing.
 
 Measure before switching to a local model — it is not plug-and-play. A tag that fits in VRAM is
 tuned by the `opt-local-vram-llm` skill (`/opt-local-vram-llm`); one too large for the GPU and

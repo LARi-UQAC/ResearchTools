@@ -1056,6 +1056,68 @@ class RetryBlockedTests(unittest.TestCase):
         self.assertIn("--retry-blocked", buffer.getvalue())
 
 
+class PreflightTests(unittest.TestCase):
+    """Owner, 2026-12-06: a page larger than the window is an error named before any model call, never a page skipped."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    run_loop = TestUgsDriver.run_loop
+    ledger = TestUgsDriver.ledger
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.add_reports([9, 8.5])
+        TestUgsDriver.prepare(self)
+        self.pages = self.work / "R01" / "pages"
+        self.first_page = sorted(self.pages.glob("*.md"))[0]
+
+    def make_page_huge(self):
+        # 150000 words against a window of 100000: far over, whatever the tokenizer.
+        self.first_page.write_text("word " * 150000, encoding="utf-8")
+
+    def test_a_page_larger_than_the_window_refuses_the_run_before_any_model_call(self):
+        self.make_page_huge()
+        code, lines, raw = self.run_loop()
+        self.assertEqual(code, 2)
+        refusal = [line for line in lines if line.get("status") == "refused"]
+        self.assertEqual(len(refusal), 1, raw)
+        for part in ("R01", "page 1", "nothing was graded"):
+            self.assertIn(part, refusal[0]["error"].lower() if part == "nothing was graded" else refusal[0]["error"])
+        self.assertEqual(self.model.calls, [])
+        self.assertNotIn("grade", [line.get("step") for line in lines])
+
+    def test_the_other_reports_are_not_graded_either(self):
+        self.make_page_huge()
+        self.run_loop()
+        self.assertFalse((self.work / "loop-1" / "R02" / "grade.json").exists())
+
+    def test_normal_pages_pass_and_the_run_says_the_largest_page(self):
+        code, lines, _ = self.run_loop()
+        self.assertEqual(code, 0)
+        check = [line for line in lines if line.get("step") == "preflight"]
+        self.assertEqual(len(check), 1)
+        self.assertEqual(check[0]["status"], "ok")
+        self.assertEqual(check[0]["largest"]["report_id"] in ("R01", "R02"), True)
+
+    def test_a_dry_run_names_the_check_and_writes_nothing(self):
+        self.make_page_huge()
+        before = (self.work / "ledger.md").read_text(encoding="utf-8")
+        code, _, _ = self.run_loop(extra=["--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertEqual((self.work / "ledger.md").read_text(encoding="utf-8"), before)
+
+    def test_the_preflight_command_checks_without_grading(self):
+        self.make_page_huge()
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["preflight", "--work", str(self.work), "--reports", str(self.reports)],
+                                   call=self.model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        self.assertEqual(code, 2)
+        self.assertIn("R01", buffer.getvalue())
+        self.assertEqual(self.model.calls, [])
+
+
 IN_BAND = [9, 8.5, 9.5, 8.8, 9, 8.8, 9.5, 8.5]  # the in-band batch of test_batch_in_band_exits_0_and_writes_batch_json
 
 

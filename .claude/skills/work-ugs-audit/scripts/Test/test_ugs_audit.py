@@ -588,5 +588,51 @@ class TestAuditItemBudgetsItsWholePrompt(unittest.TestCase):
         self.assertEqual(by_id["I02"]["audit"], "agree")
 
 
+class TestRegradeAuditThatDidNotRun(unittest.TestCase):
+    """Review round 1 of plan 34: a second audit of a regraded record that did not run (not_run, here over_budget)
+    is not a professor-check disagreement. Fictitious text only (R34)."""
+
+    def _grade(self):
+        return {"report_id": "R01", "loop": 1, "items": [{
+            "item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+            "evidence": [{"page": 1, "quote": "text"}], "audit": "not_run", "flag": False}]}
+
+    def _rubric(self):
+        return {"assessment_type": "lab_report", "total_points": 10,
+                "items": [{"id": "I01", "title": "Intro", "max_points": 10}]}
+
+    def test_a_second_audit_that_did_not_run_is_not_a_flag(self):
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},  # audit 1
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},  # regrade
+            NotRun("over_budget", "prompt exceeds the window"),  # audit 2 did not run
+        ])
+        result = audit_report(self._rubric(), ["text on page 1", "text on page 2"], self._grade(), call,
+                              make_ctx(), "en", "")
+        item = result["items"][0]
+        self.assertEqual(item["audit"], "not_run")
+        self.assertFalse(item["flag"])
+        self.assertNotIn("audit_regrade_reason", item)
+        self.assertNotIn("audit_reason", item)
+        self.assertNotIn("audit_fingerprint", item)
+
+    def test_a_second_audit_that_disagrees_still_flags_with_both_reasons(self):
+        # Control: a real second disagreement keeps today's behaviour.
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "still bad"},
+        ])
+        result = audit_report(self._rubric(), ["text on page 1", "text on page 2"], self._grade(), call,
+                              make_ctx(), "en", "")
+        item = result["items"][0]
+        self.assertEqual(item["audit"], "disagree")
+        self.assertTrue(item["flag"])
+        self.assertEqual(item["audit_reason"], "bad")
+        self.assertEqual(item["audit_regrade_reason"], "still bad")
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -381,6 +381,14 @@ def audit_report(
                 items.append(new_record)
                 if on_item:
                     on_item(item_id, new_record)
+            elif audit_result_2["verdict"] == "not_run":
+                # Plan 34, review round 1: a second audit that did not run is a run failure, not a disagreement. The
+                # first record is kept unflagged, with no reason and no fingerprint, so the next run audits it again.
+                new_record = dict(record)
+                new_record["audit"] = "not_run"
+                items.append(new_record)
+                if on_item:
+                    on_item(item_id, new_record)
             else:
                 # Disagree again
                 new_record = dict(record)

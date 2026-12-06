@@ -1117,6 +1117,13 @@ class AutoCommandTests(unittest.TestCase):
                          "Summary", "R08"):
             self.assertIn(expected, out)
 
+    def test_every_progress_line_names_its_report_never_none(self):
+        # Owner, 2026-12-06: the audit calls printed "None  audit  I03" because the step did not pass the report id.
+        self.add_reports(IN_BAND)
+        code, out = self.human()
+        self.assertEqual(code, 0)
+        self.assertNotIn("None", out)
+
     def test_a_blocked_report_says_why_and_which_file(self):
         # Owner request 2026-12-06: "failed: 0 steps done, 1 blocked" names the blocked line, its code, why, the file.
         self.add_reports(IN_BAND)

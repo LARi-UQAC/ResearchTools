@@ -369,8 +369,10 @@ def audit_report(
             regrade_note = f"{calibration_note}\nAuditor disagreement: {audit_result['reason']}" if calibration_note else f"Auditor disagreement: {audit_result['reason']}"
             
             try:
+                # The report id of the grade goes with the regrade, so its progress line and its action records name
+                # the report (owner, 2026-12-06: they read "None").
                 regraded_record = grade_item(
-                    item, pages, call, ctx, language, regrade_note
+                    item, pages, call, ctx, language, regrade_note, report_id=grade.get("report_id")
                 )
             except NotRun as e:
                 if not e.retryable:

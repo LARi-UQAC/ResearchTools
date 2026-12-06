@@ -634,6 +634,30 @@ class TestRegradeAuditThatDidNotRun(unittest.TestCase):
         self.assertEqual(item["audit_regrade_reason"], "still bad")
 
 
+class TestRegradeNamesItsReport(unittest.TestCase):
+    """Owner, 2026-12-06: the regrade of a disagreement printed "None  audit  I03" because its model call carried no
+    report id. Fictitious text only (R34)."""
+
+    def test_the_regrade_call_is_recorded_with_the_report_id_of_the_grade(self):
+        grade = {"report_id": "R07", "loop": 1, "items": [{
+            "item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+            "evidence": [{"page": 1, "quote": "text"}], "audit": "not_run", "flag": False}]}
+        rubric = {"assessment_type": "lab_report", "total_points": 10,
+                  "items": [{"id": "I01", "title": "Intro", "max_points": 10}]}
+        records = []
+        ctx = make_ctx()
+        ctx.emit = lambda action, target, report_id=None, detail=None: records.append((action, target, report_id))
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "agree", "reason": ""}])
+        audit_report(rubric, ["text on page 1"], grade, call, ctx, "en", "")
+        calls = [record for record in records if record[0] == "call"]
+        self.assertTrue(calls, records)
+        self.assertEqual({record[2] for record in calls}, {"R07"})
+
+
 class TestReauditedRecordDropsStaleFlag(unittest.TestCase):
     """Review round 1 of plan 31: a record saved flagged with no reason (written before the reasons were kept) is
     audited again, and its new verdict replaces the old flag. Fictitious text only (R34)."""

@@ -105,6 +105,14 @@
     "value": 0.1,
     "provenance": "starting value, adjustable by the professor (largest share of the page area an image may cover to count as a small image, such as a logo, when a page is excluded)"
   },
+  "tables.min_word_overlap": {
+    "value": 0.7,
+    "provenance": "measured 2026-12-06 on one real report (E1.pdf, 95 pages): the five tables that were written twice, once by the converter and once appended from the element, had 0.76 to 0.97 of their words already in the page text. No table really absent from the text occurred in that report, so 0.7 is a first value to review on other reports. Adjustable by the professor"
+  },
+  "tables.overlap_min_words": {
+    "value": 8,
+    "provenance": "chosen 2026-12-06, unmeasured: under this many words in a table the share of words found in the page proves nothing (a few common words match any page), so a small table is still added, as before"
+  },
   "pages.char_ratio_min": {
     "value": 0.3,
     "provenance": "measured 2026-12-06 on the 95 pages of one real report (E1.pdf): the converted pages held 0.93 to 8.06 times the characters of their PDF page, the cover excluded; a page under 0.3 has lost most of its text. Adjustable by the professor"

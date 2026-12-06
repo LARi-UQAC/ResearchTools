@@ -31,6 +31,7 @@ import count_check  # noqa: E402
 import count_loop  # noqa: E402
 import front_matter  # noqa: E402
 import front_pages  # noqa: E402
+import md_tables  # noqa: E402
 import page_check  # noqa: E402
 import page_roles  # noqa: E402
 import text_quality  # noqa: E402
@@ -38,7 +39,7 @@ import ugs_config  # noqa: E402
 from figure_extract import ELEMENT_SETTING_KEYS, _element_id, extract_elements  # noqa: E402
 from text_quality import OcrUnavailable, TextQualityError  # noqa: E402
 import table_image  # noqa: E402
-from ugs_tables import (TABLE_IMAGE_TYPE, TablesError, enrich_page_text, load_min_anchor_chars,  # noqa: E402
+from ugs_tables import (TABLE_IMAGE_TYPE, TablesError, enrich_page_text, load_min_anchor_chars, load_overlap_settings,  # noqa: E402
                         load_table_text, tables_on_page)
 from ugs_text import LanguageUndecidable, detect_language, load_hints  # noqa: E402
 
@@ -243,7 +244,7 @@ def _run_ocr_page(pdf_path: Path, page_number: int, tesseract_language: str, dpi
                                          force_ocr=True, ocr_language=tesseract_language, ocr_dpi=dpi)
     except Exception as error:
         raise PrepareError(f"OCR of a page failed: {type(error).__name__}") from error
-    return "\n".join(chunk.get("text", "") for chunk in chunks)
+    return md_tables.collapse_merged_headers("\n".join(chunk.get("text", "") for chunk in chunks))
 
 
 def _page_words(page: Any, tesseract_language: str, dpi: int) -> List[tuple]:
@@ -961,7 +962,8 @@ def _extract_page_text(pdf_path: Path) -> list[str]:
     Inputs:
         pdf_path (Path): the PDF.
     Outputs:
-        list[str]: one text per page, index 0 being page 1.
+        list[str]: one text per page, index 0 being page 1, with the copies of merged header cells emptied
+        (md_tables).
     Raises:
         PrepareError: when pymupdf4llm is missing or cannot read the file (the message holds no file name).
     """
@@ -973,7 +975,9 @@ def _extract_page_text(pdf_path: Path) -> list[str]:
         chunks = pymupdf4llm.to_markdown(str(pdf_path), page_chunks=True, use_ocr=False)
     except Exception as error:
         raise PrepareError(f"text extraction failed: {type(error).__name__}") from error
-    return [chunk.get("text", "") for chunk in chunks]
+    # pymupdf4llm copies a merged header cell into every column it spans (owner, 2026-12-06: a table of contents
+    # appeared four times on a page); the copies are emptied here, before any other step reads the text.
+    return [md_tables.collapse_merged_headers(chunk.get("text", "")) for chunk in chunks]
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -1088,6 +1092,7 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
     # refuses the preparation with nothing on disk for it, instead of failing midway through the pages.
     try:
         minimum_anchor = load_min_anchor_chars()
+        overlap_settings = load_overlap_settings()
         table_texts = load_table_text(language)
     except TablesError as error:
         raise PrepareError(str(error)) from None
@@ -1178,7 +1183,8 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
             _write_atomic(excluded_dir / page_path.name, texts[number - 1])
             final_texts.append(marker)
         else:
-            final = enrich_page_text(text, tables_on_page(elements, number), language, minimum_anchor, table_texts)
+            final = enrich_page_text(text, tables_on_page(elements, number), language, minimum_anchor, table_texts,
+                                       overlap_settings)
             _write_atomic(page_path, final)
             final_texts.append(final)
     # Owner, 2026-12-06: each converted page is compared with the characters of its PDF page, before anything is

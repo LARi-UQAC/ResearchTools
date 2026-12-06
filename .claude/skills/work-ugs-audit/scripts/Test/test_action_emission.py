@@ -115,7 +115,7 @@ class _RunFixture(unittest.TestCase):
     def run_once(self, ctx, grade_answer=None):
         """Run the five steps; grade_report is patched to call on_item once, as the real one does."""
         answer = grade_answer if grade_answer is not None else {
-            "item_id": "I01", "status": "rated", "score": 10, "comment": "ok", "evidence": [], "audit": "not_run",
+            "item_id": "I01", "status": "rated", "score": 10, "comment": "ok", "evidence": [], "audit": "agree",
             "flag": False}
 
         def fake_grade(rubric, pages, report_id, loop, call, ctx_, language, note, existing, on_item):

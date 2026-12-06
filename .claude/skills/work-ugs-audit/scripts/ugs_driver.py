@@ -718,6 +718,11 @@ def _emit_retry(report_id: str, reopened: Dict[str, Any], dry_run: bool) -> None
         if dry_run:
             line["dry_run"] = True
         _emit(line)
+        parts = ([f"grade {item}" for item in reopened.get("grade", [])]
+                 + ([f"language pages {reopened['language']}"] if reopened.get("language") else [])
+                 + ([f"figures {reopened['figures']}"] if reopened.get("figures") else [])
+                 + [step for step in ("audit", "assemble") if reopened.get(step)])
+        _say(f"{report_id}  reopened: " + ", ".join(parts) + (" (dry run, nothing written)" if dry_run else ""))
 
 
 def cmd_run(args, call, fetch, window, count) -> int:
@@ -873,6 +878,7 @@ def cmd_run(args, call, fetch, window, count) -> int:
             pass
         raise
     _finish_run(work, record)
+    _say(f"Run finished: {record['open_steps']} open, {record['blocked_steps']} blocked, exit code {record['exit_code']}")
     return record["exit_code"]
 
 
@@ -1113,6 +1119,9 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--retry-blocked", dest="retry_blocked", action="store_true",
                      help="before each report, reopen what the last run left blocked for a reason a rerun can lift "
                           "(not_run grade items, figures and language pages), then run; a flagged audit stays flagged")
+    run.add_argument("--plain", action="store_true",
+                     help="progress lines for a person (the report, the step, each item judged), as auto prints them, "
+                          "instead of JSON lines; --json wins")
     run.add_argument("--continue", dest="continue_run", action="store_true",
                      help="restart at the most recent state, with the arguments saved in run_state.json")
     batch = sub.add_parser("batch")
@@ -1171,7 +1180,10 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
             _emit({"status": "refused", "error": f"cannot remove the previous completion marker ({type(error).__name__})"})
             return EXIT_REFUSAL
     # auto without --json speaks to a person: plain progress lines, no JSON (owner, 2026-11-28).
-    _PLAIN.update(on=args.command == "auto" and not args.json, last=None)
+    # run --plain does the same for a person at a terminal (owner, 2026-12-06); without it run keeps its JSON lines, which
+    # the launcher agent reads.
+    plain = args.command == "auto" or (args.command == "run" and getattr(args, "plain", False))
+    _PLAIN.update(on=plain and not args.json, last=None)
     try:
         if args.command == "prepare":
             return cmd_prepare(args, call, window, count)

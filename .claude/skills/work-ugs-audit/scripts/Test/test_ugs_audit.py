@@ -105,6 +105,16 @@ class TestAuditItem(unittest.TestCase):
         self.assertIn('"verdict": "absent"', prompt)
         self.assertNotIn("present 1, partial 0", prompt)
 
+    def test_a_reason_kept_from_an_earlier_audit_never_reaches_the_next_prompt(self):
+        # 2026-12-06: audit_reason and audit_regrade_reason are for the professor; an auditor that read the reason of
+        # the previous audit would no longer judge the grade on its own.
+        record = dict(self.record, audit_reason="REASON_ONE", audit_regrade_reason="REASON_TWO",
+                      audit_fingerprint="abc")
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(self.item, record, self.pages, call, self.ctx)
+        self.assertNotIn("REASON_ONE", call.prompts[0])
+        self.assertNotIn("REASON_TWO", call.prompts[0])
+
     def test_the_cited_pages_are_always_sent(self):
         # Review round 2, item 5: the cited pages are joined with the selection, so the cited page is always there.
         call = FakeCall([{"verdict": "agree", "reason": "ok"}])

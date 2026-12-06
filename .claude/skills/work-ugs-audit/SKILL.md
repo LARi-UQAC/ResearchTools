@@ -96,7 +96,7 @@ found in order) and a fuzzy tier (accent-folded words in order, share `grade.quo
 a quote over `grade.quote_max_words` skips the fuzzy tier; at most `grade.max_elements` elements are verified. An unverified
 present element counts as `grade.unverified_present_counts_as`, an unverified partial one counts as absent, so a quote that
 cannot be found costs that element and never refuses the item. A quote that is absent or shorter than `grade.quote_min_words`
-words on a present or partial element is different (plan 31): the model is asked again once, naming the floor, and a second
+words on a present or partial element is different (plan 31): the model is asked again (up to `grade_retries` times), naming the floor, and a final
 failure refuses the item with `evidence_missing`, even when another element verifies, so an item once graded `ok` with such a
 quote can now be `not_run`. The code computes the level from the verdicts (`assets/grade_levels.json`):
 all present gives `complete_correct`, none present or partial gives `absent`, otherwise the share of present elements (a

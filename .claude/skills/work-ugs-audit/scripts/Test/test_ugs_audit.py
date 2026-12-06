@@ -662,6 +662,14 @@ class TestReauditedRecordDropsStaleFlag(unittest.TestCase):
         self.assertFalse(item["flag"])
         self.assertNotIn("audit_reason", item)
 
+    def test_an_audit_that_did_not_run_drops_the_fingerprint_of_the_earlier_audit(self):
+        grade = self._grade()
+        grade["items"][0]["audit_fingerprint"] = "0123456789abcdef"
+        item = audit_report(self._rubric(), ["text on page 1"], grade,
+                            FakeCall([NotRun("over_budget", "prompt exceeds the window")]),
+                            make_ctx(), "en", "")["items"][0]
+        self.assertNotIn("audit_fingerprint", item)
+
     def test_a_regrade_whose_second_audit_did_not_run_clears_the_flag(self):
         item = self._run([
             {"verdict": "disagree", "reason": "bad"},

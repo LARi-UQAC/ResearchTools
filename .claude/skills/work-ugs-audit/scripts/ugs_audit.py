@@ -256,8 +256,8 @@ def _unflagged(record: Dict[str, Any]) -> Dict[str, Any]:
     """
     --------------------------------------------------------------------------
     Purpose:
-        A copy of a grade record with the outcome of an earlier audit removed: the flag is False and the reasons of
-        the auditor are dropped, so the verdict about to be written is the only one the record carries.
+        A copy of a grade record with the outcome of an earlier audit removed: the flag is False and the reasons and
+        the fingerprint of the earlier audit are dropped, so the verdict about to be written is the only one the record carries.
     Details:
         A record saved flagged without a reason is audited again (plan 30); without this, an auditor that now agrees
         would leave `audit: agree` beside `flag: true`, and the audit line would block on a contradiction.
@@ -273,6 +273,7 @@ def _unflagged(record: Dict[str, Any]) -> Dict[str, Any]:
     copy["flag"] = False
     copy.pop("audit_reason", None)
     copy.pop("audit_regrade_reason", None)
+    copy.pop("audit_fingerprint", None)
     return copy
 
 

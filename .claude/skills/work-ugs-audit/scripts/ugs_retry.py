@@ -98,6 +98,10 @@ def _retry_language(loop_dir: Path, dry_run: bool) -> List[int]:
     if not doc:
         return []
     pages = doc.get("pages") or {}
+    if not pages:
+        # A file written before the final result kept `pages` (before 2026-12-06): the records cannot be told apart,
+        # so nothing is removed and the whole step reruns. The numbers are still reported, from `not_run`.
+        return sorted(int(number) for number in doc.get("not_run") or [])
     failed = sorted(int(number) for number, record in pages.items() if record.get("not_run"))
     if failed:
         kept = {number: record for number, record in pages.items() if not record.get("not_run")}

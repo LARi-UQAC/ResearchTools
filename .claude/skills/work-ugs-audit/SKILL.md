@@ -88,7 +88,7 @@ absent or wrong in the report and cost the points, in the report language, empty
 and `attempts` counts the tries. The auditor receives `missing` and `comment`, never the validation fields. When the auditor
 still disagrees after the regrade, the item is flagged and keeps both reasons of the auditor in `grade.json` only, `audit_reason`
 (about the record kept) and `audit_regrade_reason` (about the regrade dropped), so a flag explains itself. Like the comment, they
-are model text: they never reach the ledger, a log or the dashboard. A disagreement saved without its reason is audited again once, and its new verdict replaces the old flag and reasons. A rated item whose audit did not run (a window too small for its prompt, a model that failed) is unaudited: the audit line is blocked with `not_run=N` beside `flags=N`, and a rerun audits those items again. An item that was never rated has nothing to audit and is not counted.
+are model text: they never reach the ledger, a log or the dashboard. A disagreement saved without its reason is audited again once, and its new verdict replaces the old flag and reasons. A rated item whose audit did not run (a window too small for its prompt, a model that failed) is unaudited: the audit line is blocked with `not_run=N` beside `flags=N`, and `run --retry-blocked` opens that line so the next run audits those items again. An item that was never rated has nothing to audit and is not counted.
 
 Elements and levels (Issue #126 plan 25, review round 1). The model lists the elements a rubric item asks for and gives each
 a verdict: `present`, `partial` or `absent`; a present or partial element carries its page and a quote, checked on the page

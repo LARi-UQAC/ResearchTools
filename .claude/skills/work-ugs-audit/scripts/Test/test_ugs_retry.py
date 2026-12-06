@@ -273,6 +273,13 @@ class TestLanguageRetryFromRealResult(RetryFixture):
         self.assertEqual(sorted(self.read("language.json")["pages"]), ["2"])
         self.assertEqual(self.marks()["language"], " ")
 
+    def test_a_language_file_without_pages_reports_its_not_run_pages_and_removes_nothing(self):
+        # A file written before the final result kept `pages`: the whole step reruns, and the report says which pages.
+        self.write("language.json", {"annotations": [], "rejected": 0, "not_run": [1]})
+        result = self.reopen()
+        self.assertEqual(result["language"], [1])
+        self.assertEqual(self.read("language.json")["not_run"], [1])
+
     def test_a_rerun_sends_only_the_page_that_did_not_run(self):
         self.reopen()
         saved = self.read("language.json")

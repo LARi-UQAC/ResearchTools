@@ -155,7 +155,7 @@ def _partial(records: Dict[int, dict]) -> Dict[str, Any]:
 
     Details:
         The `pages` key is what a resume reads back, so a stop never loses a page already answered. The final
-        result of language_report carries the three result keys only.
+        result of language_report carries it too, for `run --retry-blocked`.
 
     Inputs:
         records (Dict[int, dict]): page number to the page record {annotations, rejected, not_run}
@@ -304,7 +304,9 @@ def language_report(
         if on_page is not None:
             on_page(page_num, _partial(records))
         
-    return _result(records)
+    # The final file keeps `pages` as the partial does, so `run --retry-blocked` can remove only the pages that did
+    # not run and a resume re-sends only those (plan 31, review round 1).
+    return _partial(records)
 
 
 def _comment_in_report_language(comment: str, report_language: str, hints: Dict[str, List[str]],

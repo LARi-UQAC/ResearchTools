@@ -18,8 +18,11 @@ _LOOP_ENGINEER = SCRIPTS.parent.parent / "loop-engineer" / "scripts"
 if _LOOP_ENGINEER.exists() and str(_LOOP_ENGINEER) not in sys.path:
     sys.path.insert(0, str(_LOOP_ENGINEER))
 
+import ugs_language  # noqa: E402
 import ugs_ledger  # noqa: E402
 import ugs_retry  # noqa: E402
+from ugs_bridge import NotRun  # noqa: E402
+from ugs_text import StepContext  # noqa: E402
 
 REPORT = "R01"
 
@@ -219,6 +222,66 @@ class TestDryRun(RetryFixture):
         real = self.reopen()
         self.assertEqual(planned, real)
         self.assertEqual((planned["grade"], planned["figures"]), (["I02"], ["F1"]))
+
+
+class _ScriptedModel:
+    """
+    Purpose: a fake model call that answers from a script; an exception in the script is raised.
+    Inputs: responses (list): one entry per call, a dict answer or an exception.
+    Outputs: the answer of the next entry; `calls` counts the prompts sent.
+    Raises: the scripted exception, when the entry is one.
+    """
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def __call__(self, prompt, schema, images=None):
+        self.calls += 1
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def _language_ctx():
+    """
+    Purpose: a minimal StepContext for language_report, with no token counting needed.
+    Inputs: none.
+    Outputs: a StepContext whose prompt has the three slots of the language prompt.
+    Raises: None.
+    """
+    return StepContext(prompts={"language": "{{LANGUAGE_TABLE}} {{SECTION}} {{LANGUAGE_OF_REPORT}}"},
+                       schemas={"language": {}}, levels={}, window_tokens=1000, reserve_tokens=100,
+                       count=lambda text: 1, grade_retries=0, audit_retries=0, min_word_len=3)
+
+
+class TestLanguageRetryFromRealResult(RetryFixture):
+    """The language.json is the FINAL result of language_report, not a hand-written file (R34: fictitious pages)."""
+
+    def setUp(self):
+        super().setUp()
+        entries = [{"code": "SP", "label_fr": "Ortho", "label_en": "Spelling", "severity": "minor"}]
+        model = _ScriptedModel([NotRun("unparsable", "Bad JSON"), {"findings": []}])
+        final = ugs_language.language_report(["Page one", "Page two"], model, _language_ctx(), entries, "en")
+        self.write("language.json", final)
+        self.mark("language", "!", "pages=1")
+
+    def test_only_the_page_that_did_not_run_is_removed_and_its_number_returned(self):
+        result = self.reopen()
+        self.assertEqual(result["language"], [1])
+        self.assertEqual(sorted(self.read("language.json")["pages"]), ["2"])
+        self.assertEqual(self.marks()["language"], " ")
+
+    def test_a_rerun_sends_only_the_page_that_did_not_run(self):
+        self.reopen()
+        saved = self.read("language.json")
+        existing = {int(number): record for number, record in saved.get("pages", {}).items()}
+        entries = [{"code": "SP", "label_fr": "Ortho", "label_en": "Spelling", "severity": "minor"}]
+        model = _ScriptedModel([{"findings": []}])
+        ugs_language.language_report(["Page one", "Page two"], model, _language_ctx(), entries, "en",
+                                     existing=existing)
+        self.assertEqual(model.calls, 1)
 
 
 if __name__ == "__main__":

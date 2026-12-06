@@ -634,5 +634,54 @@ class TestRegradeAuditThatDidNotRun(unittest.TestCase):
         self.assertEqual(item["audit_regrade_reason"], "still bad")
 
 
+class TestReauditedRecordDropsStaleFlag(unittest.TestCase):
+    """Review round 1 of plan 31: a record saved flagged with no reason (written before the reasons were kept) is
+    audited again, and its new verdict replaces the old flag. Fictitious text only (R34)."""
+
+    def _grade(self):
+        return {"report_id": "R01", "loop": 1, "items": [{
+            "item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+            "evidence": [{"page": 1, "quote": "text"}], "audit": "disagree", "flag": True}]}
+
+    def _rubric(self):
+        return {"assessment_type": "lab_report", "total_points": 10,
+                "items": [{"id": "I01", "title": "Intro", "max_points": 10}]}
+
+    def _run(self, answers):
+        return audit_report(self._rubric(), ["text on page 1"], self._grade(), FakeCall(answers),
+                            make_ctx(), "en", "")["items"][0]
+
+    def test_an_auditor_that_now_agrees_clears_the_flag(self):
+        item = self._run([{"verdict": "agree", "reason": ""}])
+        self.assertEqual(item["audit"], "agree")
+        self.assertFalse(item["flag"])
+
+    def test_an_audit_that_did_not_run_clears_the_flag_and_keeps_no_reason(self):
+        item = self._run([NotRun("over_budget", "prompt exceeds the window")])
+        self.assertEqual(item["audit"], "not_run")
+        self.assertFalse(item["flag"])
+        self.assertNotIn("audit_reason", item)
+
+    def test_a_regrade_whose_second_audit_did_not_run_clears_the_flag(self):
+        item = self._run([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            NotRun("over_budget", "prompt exceeds the window")])
+        self.assertEqual(item["audit"], "not_run")
+        self.assertFalse(item["flag"])
+
+    def test_a_double_disagreement_flags_with_fresh_reasons(self):
+        # Control: a real second disagreement flags again, with the new reasons.
+        item = self._run([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "still bad"}])
+        self.assertTrue(item["flag"])
+        self.assertEqual(item["audit_reason"], "bad")
+        self.assertEqual(item["audit_regrade_reason"], "still bad")
+
+
 if __name__ == '__main__':
     unittest.main()

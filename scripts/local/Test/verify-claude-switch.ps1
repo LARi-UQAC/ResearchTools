@@ -115,6 +115,8 @@ try {
     # settings checks of Issue #75 (the proxy address and the 2xx liveness answer).
     $realTestAugureProxy     = ${function:Test-AugureProxy}
     $realReadAugureDataFile  = ${function:Read-AugureDataFile}
+    # Captured BEFORE the shadow below, so the real preflight can be restored for its own checks.
+    $realTestAugureCredentialPreflight = ${function:Test-AugureCredentialPreflight}
 
     # --- shadow every real dependency, never invoked for real ---
     $script:claudeCallCount = 0
@@ -198,8 +200,8 @@ try {
         return @{ ExitCode = $script:AugurePyExit; Stdout = $script:AugurePyStdout; Stderr = $script:AugurePyStderr; TimedOut = $script:AugurePyTimedOut }
     }
     function Test-AugureCredentialPreflight {
-        param([Parameter(Mandatory)][string]$ApiBase, [Parameter(Mandatory)][string]$ApiKey,
-              [Parameter(Mandatory)][int]$TimeoutMs)
+        param([Parameter(Mandatory)][string]$ProxyBase, [Parameter(Mandatory)][string]$MasterKey,
+              [Parameter(Mandatory)][int]$TimeoutSec)
         $script:AugureCredCallCount++
         return $script:AugureCredPreflightOk
     }
@@ -836,6 +838,87 @@ try {
     # The loaded line itself (owner, 2026-11-28: a silent dot-source reads as a failure).
     Check "dot-sourcing prints the loaded confirmation" ($loadedOut -match [regex]::Escape('claude-switch loaded into this shell'))
     Check "a direct run prints no loaded confirmation" ($directOut -notmatch [regex]::Escape('claude-switch loaded into this shell'))
+
+    # --- 6f. Test-AugureCredentialPreflight, the REAL function (no shadow). The shadow above hid
+    #         a bug: claude-augure called a function that was defined nowhere. Here the real one runs
+    #         in a child PowerShell (dot-sourcing the script) against a loopback HttpListener. ---
+    Set-Item -Path function:Test-AugureCredentialPreflight -Value $realTestAugureCredentialPreflight
+
+    Check "(e) Test-AugureCredentialPreflight is DEFINED in claude-switch.ps1" ([IO.File]::ReadAllText($ScriptUnderTest, [Text.Encoding]::UTF8) -match 'function Test-AugureCredentialPreflight')
+
+    function Get-FreeLoopbackPort {
+        $tcp = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $tcp.Start()
+        $port = ([System.Net.IPEndPoint]$tcp.LocalEndpoint).Port
+        $tcp.Stop()
+        return $port
+    }
+
+    function Start-PreflightChild {
+        param([Parameter(Mandatory)][string]$ProxyBase, [Parameter(Mandatory)][string]$Key)
+        # The key travels in the child's environment, never on its command line.
+        $childScript = '. "SCRIPT"; $r = Test-AugureCredentialPreflight -ProxyBase $env:RT_VERIFY_PROXY -MasterKey $env:RT_VERIFY_KEY -TimeoutSec 5; "RESULT=$r"'.Replace('SCRIPT', $ScriptUnderTest)
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childScript))
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "powershell.exe"
+        $psi.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $psi.EnvironmentVariables["RT_VERIFY_PROXY"] = $ProxyBase
+        $psi.EnvironmentVariables["RT_VERIFY_KEY"] = $Key
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        return @{ Process = $proc; Stdout = $proc.StandardOutput.ReadToEndAsync(); Stderr = $proc.StandardError.ReadToEndAsync() }
+    }
+
+    function Read-PreflightResult {
+        param([Parameter(Mandatory)]$Child)
+        if (-not $Child.Process.WaitForExit(30000)) { try { $Child.Process.Kill() } catch { }; return "TIMEOUT" }
+        $out = $Child.Stdout.Result
+        if ($out -match 'RESULT=(True|False)') { return $matches[1] }
+        return "NORESULT"
+    }
+
+    function Invoke-PreflightAgainstListener {
+        param([Parameter(Mandatory)][int]$Status, [Parameter(Mandatory)][string]$Key)
+        $port = Get-FreeLoopbackPort
+        $listener = [System.Net.HttpListener]::new()
+        $listener.Prefixes.Add("http://127.0.0.1:$port/")
+        $listener.Start()
+        try {
+            $child = Start-PreflightChild -ProxyBase "http://127.0.0.1:$port" -Key $Key
+            $ctxTask = $listener.GetContextAsync()
+            if (-not $ctxTask.Wait(30000)) { return @{ Result = "NOREQUEST"; Header = $null; Path = $null } }
+            $ctx = $ctxTask.Result
+            $header = $ctx.Request.Headers["x-api-key"]
+            $path = $ctx.Request.Url.AbsolutePath
+            $ctx.Response.StatusCode = $Status
+            $ctx.Response.ContentLength64 = 0
+            $ctx.Response.OutputStream.Close()
+            $ctx.Response.Close()
+            return @{ Result = (Read-PreflightResult -Child $child); Header = $header; Path = $path }
+        } finally {
+            $listener.Stop()
+            $listener.Close()
+        }
+    }
+
+    $fictitiousKey = "fictitious-master-key-0001"
+    $answer200 = Invoke-PreflightAgainstListener -Status 200 -Key $fictitiousKey
+    Check "(a) real function returns true when the proxy answers 200 (child said: $($answer200.Result))" ($answer200.Result -eq "True")
+    Check "(d) the real request carried x-api-key equal to the key" ($answer200.Header -eq $fictitiousKey)
+    Check "(d) the real request went to GET /v1/models" ($answer200.Path -eq "/v1/models")
+
+    $answer401 = Invoke-PreflightAgainstListener -Status 401 -Key $fictitiousKey
+    Check "(b) real function returns false when the proxy answers 401" ($answer401.Result -eq "False")
+
+    $closedPort = Get-FreeLoopbackPort
+    $startedAt = Get-Date
+    $closedResult = Read-PreflightResult -Child (Start-PreflightChild -ProxyBase "http://127.0.0.1:$closedPort" -Key $fictitiousKey)
+    $closedSeconds = ((Get-Date) - $startedAt).TotalSeconds
+    Check "(c) real function returns false when nothing listens on the port" ($closedResult -eq "False")
+    Check "(c) the refusal is quick (under 20 s, child start-up included)" ($closedSeconds -lt 20)
 } finally {
     Restore-RealEnv $realEnv
 }

@@ -534,6 +534,38 @@ function Test-AugureProxy {
     }
 }
 
+function Test-AugureCredentialPreflight {
+    <#
+    .SYNOPSIS
+        One authenticated request to the LiteLLM proxy, to check it accepts the master key.
+
+    Inputs:
+        ProxyBase (string): the proxy base URL, for example http://127.0.0.1:4000.
+        MasterKey (string): the LITELLM_MASTER_KEY value. It is sent in the x-api-key header
+        and is never printed or logged.
+        TimeoutSec (int): seconds to wait.
+
+    Outputs:
+        result (bool): $true only when GET ProxyBase/v1/models answers with a 2xx status.
+        Any other status (401, 403, 500 and so on), a timeout or a connection failure is
+        $false. Without this check Claude Code retries about eight times on 'No connected db'
+        400 errors, so a rejected key is caught here instead.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ProxyBase,
+        [Parameter(Mandatory)][string]$MasterKey,
+        [Parameter(Mandatory)][int]$TimeoutSec
+    )
+    try {
+        $headers = @{ 'x-api-key' = $MasterKey }
+        $answer = Invoke-WebRequest -Uri ($ProxyBase.TrimEnd('/') + '/v1/models') -UseBasicParsing -TimeoutSec $TimeoutSec -Headers $headers
+        $code = [int]$answer.StatusCode
+        return ($code -ge 200 -and $code -le 299)
+    } catch {
+        return $false
+    }
+}
+
 function Invoke-AugureModelList {
     <#
     .SYNOPSIS
@@ -697,7 +729,6 @@ function claude-augure {
         $livenessPath = Get-AugureEntryValue -Container $settings -Key 'liveness_path'
         $timeoutSec   = Get-AugureEntryValue -Container $settings -Key 'http_timeout_s'
         $modelPrefix  = Get-AugureEntryValue -Container $settings -Key 'model_prefix'
-        $apiBase      = Get-AugureEntryValue -Container $settings -Key 'api_base'
     } catch {
         Write-Host "AugureAI settings are incomplete: $($_.Exception.Message)" -ForegroundColor Red
         return
@@ -733,10 +764,10 @@ function claude-augure {
         return
     }
 
-    # 3b. Credential preflight: verify the master key is valid by calling the API base.
-    #     Catches wrong/expired keys before the expensive MCP model listing (Issue #75).
-    if (-not (Test-AugureCredentialPreflight -ApiBase $apiBase -ApiKey $keys[$masterKeyVar] -TimeoutMs ([int]($timeoutSec * 1000)))) {
-        Write-Host "Credentials for profile ${Profile} are invalid (master key rejected by AugureAI API $apiBase). Check your LITELLM_MASTER_KEY at the User scope." -ForegroundColor Red
+    # 3b. Credential preflight: the proxy must accept the master key. Without this check Claude
+    #     Code retries about eight times on 'No connected db' 400 errors (Issue #75).
+    if (-not (Test-AugureCredentialPreflight -ProxyBase $base -MasterKey $keys[$masterKeyVar] -TimeoutSec $timeoutSec)) {
+        Write-Host "The LiteLLM proxy at ${base} rejected the master key (LITELLM_MASTER_KEY at the User scope). Nothing was changed. Restart the proxy with scripts\local\augure\litellm-autostart.ps1 so it takes the current key, then retry." -ForegroundColor Red
         return
     }
 
@@ -855,4 +886,4 @@ Set-Alias claude-local claude-ollama   # both names work
 # A dot-source that prints nothing reads like a failure. Say what loaded,
 # and how to undo it. Echoed on every dot-source by design: cheap, and a
 # shell with the functions already loaded is rare enough to accept a repeat.
-Write-Host "claude-switch loaded into this shell: claude-local, claude-augure, claude-cloud available (claude-cloud returns to the cloud)." -ForegroundColor Green
+Write-Host "claude-switch loaded into this shell: claude-local, claude-augure, claude-cloud available (claude-cloud returns to the cloud). Loading does NOT switch: exit the running Claude Code first, then type claude-cloud, claude-local or claude-augure -Profile dev (each starts a new claude)." -ForegroundColor Green

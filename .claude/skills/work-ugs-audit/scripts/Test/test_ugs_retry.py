@@ -166,6 +166,20 @@ class TestAuditRetry(RetryFixture):
         self.assertEqual(self.marks()["audit"], " ")
         self.assertEqual(self.read("grade.json"), before)
 
+    def test_the_assemble_is_opened_with_the_audit_because_the_audit_can_change_a_grade(self):
+        # R01 acceptance, 2026-12-06: the rerun of a blocked audit regraded I12 and left the totals and the annex
+        # of the first assembly in place. An audit that runs can change a record, so the assemble follows it.
+        self.mark("audit", "!", "flags=1")
+        result = self.reopen()
+        self.assertTrue(result["assemble"])
+        self.assertEqual(self.marks()["assemble"], " ")
+
+    def test_the_assemble_stays_settled_when_the_audit_is_outside_the_steps(self):
+        self.mark("audit", "!", "flags=1")
+        result = self.reopen(steps=["figures"])
+        self.assertFalse(result["audit"] or result["assemble"])
+        self.assertEqual((self.marks()["audit"], self.marks()["assemble"]), ("!", "x"))
+
 
 class TestNothingToRetry(RetryFixture):
 

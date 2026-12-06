@@ -33,6 +33,7 @@ from rubric_check import validate as validate_rubric, RubricError
 from ugs_grade import normalize_rubric
 import rubric_split
 from ugs_run import STEPS, run_report
+from ugs_blocked import blocked_lines, format_entry
 from ugs_retry import reopen_blocked
 from ugs_ledger import (new_ledger, add_report, set_mark, reopen_all, add_note, read as read_ledger,
                         write as write_ledger, counts as ledger_counts, first_open, parse as parse_ledger)
@@ -858,6 +859,12 @@ def cmd_run(args, call, fetch, window, count) -> int:
             _emit(line)
             _say(f"{report_id}  {result['status']}: {line['done']} steps done, {line['blocked']} blocked"
                  + (f" ({line['reason']})" if "reason" in line else ""))
+            if line["blocked"]:  # owner request 2026-12-06: say why and which file, from the ledger and the table
+                for entry in blocked_lines(read_ledger(work / "ledger.md"), report_id, current):
+                    _say(format_entry(report_id, entry))
+                if result.get("error"):
+                    where = f" in {result['error']['where']}" if result["error"]["where"] else ""
+                    _say(f"{report_id}    raised {result['error']['type']}{where}")
     except Exception as error:  # the marker records the code main returns; its own failure never masks the error
         record["exit_code"] = EXIT_REFUSAL if isinstance(error, DriverError) else EXIT_NOT_RUN
         try:

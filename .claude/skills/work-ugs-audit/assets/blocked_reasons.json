@@ -1,0 +1,21 @@
+{
+  "provenance": "written 2026-12-06 at the owner's request: a report that ends failed or with blocked steps names, for each blocked ledger line, why and which file holds the result. Plain English sentences for the notes the steps write; a note not listed here is printed as its code alone. Chosen by the author, not measured.",
+  "files": {
+    "grade": "grade.json",
+    "language": "language.json",
+    "figures": "figures.json",
+    "audit": "grade.json",
+    "assemble": ""
+  },
+  "reasons": [
+    {"prefix": "error=", "text": "an unexpected error stopped this step; a plain resume runs it again"},
+    {"prefix": "flags=", "text": "the auditor still disagrees after the regrade: professor check needed, the reasons are in grade.json"},
+    {"prefix": "not_run=", "text": "the audit did not run for these items; run --retry-blocked to audit them again"},
+    {"prefix": "pages=", "text": "language pages did not run; run --retry-blocked to send only those pages again"},
+    {"prefix": "vision_not_ok", "text": "the vision model is not validated, so the figures were judged by script only"},
+    {"prefix": "evidence_missing", "text": "the grader gave no usable evidence for this item; run --retry-blocked to grade it again"},
+    {"prefix": "over_budget", "text": "the prompt does not fit the context window of the model"},
+    {"prefix": "unreachable", "text": "the model server did not answer"},
+    {"prefix": "not_run", "text": "the model did not answer usably for this item (window, format or transport); run --retry-blocked to try again"}
+  ]
+}

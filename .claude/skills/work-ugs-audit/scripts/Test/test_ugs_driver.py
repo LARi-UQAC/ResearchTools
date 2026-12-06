@@ -1117,6 +1117,20 @@ class AutoCommandTests(unittest.TestCase):
                          "Summary", "R08"):
             self.assertIn(expected, out)
 
+    def test_a_blocked_report_says_why_and_which_file(self):
+        # Owner request 2026-12-06: "failed: 0 steps done, 1 blocked" names the blocked line, its code, why, the file.
+        self.add_reports(IN_BAND)
+        code, out = self.human(model=FakeModel(fail_with=ValueError("SECRET MARKER SENTENCE of the report")))
+        lines = out.splitlines()
+        failed = [i for i, line in enumerate(lines) if "failed:" in line and "blocked" in line]
+        self.assertTrue(failed, out)
+        following = "\n".join(lines[failed[0] + 1:failed[0] + 4])
+        self.assertIn("blocked: grade I01 - error=ValueError", following)
+        self.assertIn("an unexpected error stopped this step", following)
+        self.assertIn("loop-1/R01/grade.json", following)
+        self.assertRegex(out, r"raised ValueError in [A-Za-z0-9_]+\.py:\d+")
+        self.assertNotIn("SECRET", out)
+
     def test_a_stop_says_how_to_resume(self):
         self.add_reports(IN_BAND)
         code, out = self.human(model=FlakyModel(failures=20))

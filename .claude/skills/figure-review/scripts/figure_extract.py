@@ -780,7 +780,10 @@ def _usable_tables(tables: List[Any]) -> Tuple[List[Tuple["fitz.Rect", str]], in
             continue
         try:
             rect = fitz.Rect(table.bbox)
-            markdown = table.to_markdown() or ""
+            # fill_empty=False: PyMuPDF copies by default the text of a merged cell into every cell it spans. Measured
+            # 2026-12-06 on a real full-page table (36 rows, 46 columns): 173024 characters by default, 5555 without,
+            # the first being larger than the context window of the model.
+            markdown = table.to_markdown(fill_empty=False) or ""
         except ValueError:
             dropped += 1
             continue

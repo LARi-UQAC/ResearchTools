@@ -400,12 +400,14 @@ def check(figures: List[Dict], pages: List[str], body_font_size: float, criteria
             else:
                 result_fig["criteria"][crit_id] = {"verdict": "not_run", "reason": "No figure number in caption"}
         else:
-            result_fig["criteria"][crit_id] = {"verdict": "not_run", "reason": "No caption"}
+            # Plan 31: no caption means nothing to check against, as for numbered_in_sequence: not_applicable, because
+            # a not_run here blocks the figure's ledger line for good and no rerun can lift it.
+            result_fig["criteria"][crit_id] = {"verdict": "not_applicable", "reason": "No caption"}
 
         # 6. source_cited
         crit_id = "source_cited"
         if caption is None:
-            result_fig["criteria"][crit_id] = {"verdict": "not_run", "reason": "No caption"}
+            result_fig["criteria"][crit_id] = {"verdict": "not_applicable", "reason": "No caption"}
         else:
             # Check for bracket reference [1] or word "Source"
             if re.search(r"\[\d+\]", caption) or "Source" in caption:

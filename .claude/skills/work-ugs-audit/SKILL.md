@@ -98,7 +98,8 @@ present element counts as `grade.unverified_present_counts_as`, an unverified pa
 cannot be found costs that element and never refuses the item. A quote that is absent or shorter than `grade.quote_min_words`
 words on a present or partial element is different (plan 31): the model is asked again (up to `grade_retries` times), naming the floor, and a final
 failure refuses the item with `evidence_missing`, even when another element verifies, so an item once graded `ok` with such a
-quote can now be `not_run`. The code computes the level from the verdicts (`assets/grade_levels.json`):
+quote can now be `not_run`. The record of each element keeps the word and character count of its quote, never the quote, so a
+block or a lost element can be explained from the record alone (plan 31, R01 acceptance). The code computes the level from the verdicts (`assets/grade_levels.json`):
 all present gives `complete_correct`, none present or partial gives `absent`, otherwise the share of present elements (a
 partial one counts `partial_weight`) selects a band. `exemplary` comes only from an explicit `exceptional` claim, and only when
 every element is present and every quote is verified; a refused proof never keeps it. The points come from the elements, not

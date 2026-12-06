@@ -954,6 +954,41 @@ class TestQuoteFloor(unittest.TestCase):
             self.assertIn(f"au moins {floor} mots", call.calls[1])
 
 
+class TestRecordKeepsTheQuoteSize(unittest.TestCase):
+    """Plan 31 (R01 acceptance, 2026-12-06): a block must explain itself. The record never keeps a quote (it is report
+    text and it is dropped from elements), but it keeps the quote's size so an unverified quote can be told apart:
+    absent, too short, or long enough to be found and not found."""
+
+    def grade_once(self, quote):
+        answer = _four_answer()
+        answer["elements"][3]["quote"] = quote
+        ctx = make_ctx()
+        ctx.grade_retries = 0
+        return grade_item(ITEM_FOUR, PAGES, FakeCall([answer]), ctx, "fr", "", settings=SETTINGS_FINE)
+
+    def test_each_element_of_the_record_carries_the_word_and_character_count_of_its_quote(self):
+        record = self.grade_once("The second page gives the fictive conclusion")
+        by_id = {entry["id"]: entry for entry in record["elements"]}
+        self.assertEqual(by_id["E4"]["quote_words"], 7)
+        self.assertEqual(by_id["E4"]["quote_chars"], len("The second page gives the fictive conclusion"))
+        self.assertEqual(by_id["E1"]["quote_words"], len(GOOD_QUOTE.split()))
+
+    def test_an_unverified_quote_keeps_its_size_and_never_its_text(self):
+        record = self.grade_once("an invented sentence that no page holds")
+        entry = {e["id"]: e for e in record["elements"]}["E4"]
+        self.assertFalse(entry["verified"])
+        self.assertEqual(entry["quote_words"], 7)
+        self.assertNotIn("invented", json.dumps(record))
+
+    def test_an_absent_element_carries_no_quote_size(self):
+        answer = {"status": "rated", "comment": "Cette section est absente.", "missing": "Section absente.",
+                  "elements": [_rubric_element(f"E{n}", "absent", page=None, quote=None) for n in range(1, 5)]}
+        ctx = make_ctx()
+        ctx.grade_retries = 0
+        record = grade_item(ITEM_FOUR, PAGES, FakeCall([answer]), ctx, "fr", "", settings=SETTINGS_FINE)
+        self.assertTrue(all(entry.get("quote_words") is None for entry in record["elements"]))
+
+
 class TestGroupBOpeningsAndRules(unittest.TestCase):
     """Review round 1, group B, finding 9: an opening is a whole word after the punctuation is stripped."""
 

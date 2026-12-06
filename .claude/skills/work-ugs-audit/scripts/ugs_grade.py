@@ -560,7 +560,8 @@ def prepare_elements(elements: List[dict], pages: List[str], settings: Dict[str,
         Tuple[List[dict], int] - The verified elements (at most max_elements), and the number ignored beyond the cap.
             Each entry: element, verdict, effective, verified, tier, page, page_corrected,
             tiers_tried and quote; a present or partial entry also carries quote_words (the accent-folded word
-            count of its quote) and quote_short (that count is under settings["min_words"], plan 31).
+            count of its quote), quote_chars (its length) and quote_short (the word count is under
+            settings["min_words"], plan 31).
     Raises:
         None.
     """
@@ -588,6 +589,7 @@ def prepare_elements(elements: List[dict], pages: List[str], settings: Dict[str,
             # so their count is 0 and never checked.
             quote_value = element.get("quote")
             entry["quote_words"] = words = quote_match.word_count(quote_value)
+            entry["quote_chars"] = len(quote_value) if isinstance(quote_value, str) else 0
             # Plan 31, Task 1: the floor of grade.quote_min_words words, decided at preparation so the check needs
             # no settings of its own (a word count is not a character count; the schema cannot express it).
             entry["quote_short"] = words < settings["min_words"]
@@ -940,7 +942,9 @@ def _record_from_answer(
             {"id": entry.get("id"), "element": entry.get("element"), "verdict": entry.get("verdict"),
              "effective": entry.get("effective"), "verified": entry.get("verified"), "tier": entry.get("tier"),
              "tiers_tried": entry.get("tiers_tried", []), "page": entry.get("page"),
-             "page_corrected": entry.get("page_corrected", False)}
+             "page_corrected": entry.get("page_corrected", False),
+             # The size of the quote, never the quote (plan 31): a block must be explainable from the record.
+             "quote_words": entry.get("quote_words"), "quote_chars": entry.get("quote_chars")}
             for entry in elements if isinstance(entry, dict)],
     }
     return record

@@ -1018,6 +1018,37 @@ class RetryBlockedTests(unittest.TestCase):
         self.assertEqual(self.ledger(), ledger_before)
         self.assertEqual(self.grade_path.read_bytes(), grade_before)
 
+    def plain(self, extra=()):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1",
+                                    "--plain", *extra], call=self.model, fetch=None, window=100000,
+                                   count=lambda text: len(text.split()))
+        return code, buffer.getvalue()
+
+    def test_plain_shows_every_step_and_item_as_text_not_json(self):
+        # Owner, 2026-12-06: a run from the terminal must show I01, I02, ... as the full correction does.
+        code, out = self.plain(extra=["--retry-blocked"])
+        self.assertEqual(code, 0)
+        lines = [line for line in out.splitlines() if line.strip()]
+        self.assertFalse(any(line.lstrip().startswith("{") for line in lines), out)
+        for expected in ("R01  report 1 of 1", "R01  reopened: grade " + self.item_id, "R01  step grade",
+                         "R01  grade  " + self.item_id, "R01  step audit", "R01  step assemble", "Run finished"):
+            self.assertIn(expected, out)
+
+    def test_without_plain_the_output_stays_json_lines(self):
+        code, lines, raw = self.run_loop(extra=["--retry-blocked"])
+        self.assertTrue(lines)
+        self.assertNotIn("Run finished", raw)
+
+    def test_json_wins_over_plain(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            ugs_driver.main(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1",
+                             "--plain", "--json"], call=self.model, fetch=None, window=100000,
+                            count=lambda text: len(text.split()))
+        self.assertTrue(all(line.startswith("{") for line in buffer.getvalue().splitlines() if line.strip()))
+
     def test_the_flag_is_in_the_help_of_run(self):
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer), self.assertRaises(SystemExit):

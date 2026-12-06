@@ -297,6 +297,23 @@ class PreparationTests(unittest.TestCase):
         self.assertNotIn(1, [w["page"] for w in meta["page_warnings"]])
         self.assertNotIn(3, [w["page"] for w in meta["page_warnings"]])
 
+    def test_a_header_cell_copied_into_every_column_by_the_converter_is_kept_once(self):
+        # Owner, 2026-12-06: the table of contents of a page appeared four times, in four columns, in the Markdown.
+        toc = "Chapter one 1 Chapter two 5"
+        bad = "|" + "|".join([toc] * 4) + "|\n|---|---|---|---|\n|a|b|c|d|"
+        with patch("pymupdf4llm.to_markdown", return_value=[{"text": bad}, {"text": "Plain page"}]):
+            pages = report_prepare._extract_page_text(self.pdf)
+        self.assertEqual(pages[0].count(toc), 1)
+        self.assertEqual(pages[0].splitlines()[1:], bad.splitlines()[1:])
+        self.assertEqual(pages[1], "Plain page")
+
+    def test_a_page_ocr_goes_through_the_same_repair(self):
+        toc = "Chapter one 1 Chapter two 5"
+        bad = "|" + "|".join([toc] * 3) + "|\n|---|---|---|\n|a|b|c|"
+        with patch("pymupdf4llm.to_markdown", return_value=[{"text": bad}]):
+            text = REAL_OCR_PAGE(self.pdf, 1, "eng", 300)  # the real call, captured before the stubs
+        self.assertEqual(text.count(toc), 1)
+
     def test_front_roles_written_to_meta(self):
         """Issue 126 plan 10 F1: the front-matter pages are recorded in report_meta.json (fictitious list page)."""
         list_text = "Liste des figures\nFigure 1 Schema du montage ........ 4\nFigure 2 Courbe mesuree ........ 6\nFigure 3 Bloc ........ 8"

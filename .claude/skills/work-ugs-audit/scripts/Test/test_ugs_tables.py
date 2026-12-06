@@ -85,6 +85,105 @@ class TestUgsTables(unittest.TestCase):
         self.assertIn("## Table T01 (detected)", out)
         self.assertIn(MARKDOWN_NUMERIC, out)
 
+    # Owner, 2026-12-06: on a real report the same table was written twice on four pages, once by the converter and
+    # once appended from the element, because its first data row was not found in the converter text as written
+    # (another column split, <br>, a short anchor). A table whose words are already in the page is already there.
+    WORDS = "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda"
+    PAGE_WITH_WORDS = "Intro text. " + WORDS + " and some more prose around it."
+    ELEMENT = ("| Item | Rank |\n|---|---|\n| Alpha Beta Gamma | 1 |\n| Delta Epsilon Zeta | 2 |\n"
+               "| Eta Theta Iota | 3 |\n| Kappa Lambda | 4 |")
+
+    # The same table written by the converter with another cell split is REPLACED by the table of the PDF at the same
+    # place: one copy, and the cells the converter lost (the numbers) come back.
+    # Bold marks and another cell split: the anchor row of the element is not found as written.
+    CONVERTER_BLOCK = ("|**Alpha** Beta|Gamma|1|\n|---|---|---|\n|Delta **Epsilon**|Zeta|2|\n|Eta Theta|**Iota**|3|\n|Kappa|Lambda|4|")
+
+    def page(self, block):
+        return "Intro text before.\n\n" + block + "\n\nClosing text after."
+
+    def test_a_table_already_in_the_page_in_another_form_replaces_the_converter_block_in_place(self):
+        text = self.page(self.CONVERTER_BLOCK)
+        out = ugs_tables.enrich_page_text(text, [table("T01", 1, 100.0, self.ELEMENT)], "en", min_anchor_chars=12,
+                                          overlap=(0.7, 8))
+        self.assertEqual(out, self.page(self.ELEMENT))
+        self.assertEqual(out.count("Alpha"), 1)
+
+    def test_words_found_only_in_prose_do_not_replace_anything_the_table_is_added(self):
+        # No table block to replace: the words may come from the text, and a table is never dropped for that.
+        out = ugs_tables.enrich_page_text(self.PAGE_WITH_WORDS, [table("T01", 1, 100.0, self.ELEMENT)], "en",
+                                          min_anchor_chars=12, overlap=(0.7, 8))
+        self.assertTrue(out.startswith(self.PAGE_WITH_WORDS))
+        self.assertIn(self.ELEMENT, out)
+
+    def test_a_block_with_other_words_is_not_replaced(self):
+        # A large unrelated block holding the table words among many others: low precision, so the table is added.
+        noise = " ".join(f"noise{n}x" for n in range(60))
+        block = "|" + noise + " Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda|\n|---|\n|row|"
+        out = ugs_tables.enrich_page_text(self.page(block), [table("T01", 1, 100.0, self.ELEMENT)], "en",
+                                          min_anchor_chars=12, overlap=(0.7, 8))
+        self.assertIn(block, out)
+        self.assertIn(self.ELEMENT, out)
+
+    def test_two_tables_each_replace_their_own_block(self):
+        other_block = "|Mercury Venus|Earth|\n|---|---|\n|Mars Jupiter|Saturn|\n|Uranus Neptune|Pluto|\n|Ceres Eris|Haumea|"
+        other_element = ("| Planet | Order |\n|---|---|\n| Mercury Venus Earth | 1 |\n| Mars Jupiter Saturn | 2 |\n"
+                         "| Uranus Neptune Pluto | 3 |\n| Ceres Eris Haumea | 4 |")
+        text = "Top.\n\n" + self.CONVERTER_BLOCK + "\n\nMiddle.\n\n" + other_block + "\n\nEnd."
+        out = ugs_tables.enrich_page_text(text, [table("T01", 1, 100.0, self.ELEMENT),
+                                                 table("T02", 1, 300.0, other_element)], "en",
+                                          min_anchor_chars=500, overlap=(0.7, 8))
+        self.assertEqual(out, "Top.\n\n" + self.ELEMENT + "\n\nMiddle.\n\n" + other_element + "\n\nEnd.")
+
+    def test_a_table_with_few_words_in_the_page_is_still_added(self):
+        out = ugs_tables.enrich_page_text("Intro text and Alpha only.", [table("T01", 1, 100.0, self.ELEMENT)], "en",
+                                          min_anchor_chars=12, overlap=(0.7, 8))
+        self.assertIn(self.ELEMENT, out)
+
+    def test_a_small_table_is_added_whatever_its_overlap(self):
+        # Under the minimum word count the share proves nothing: a small table is added, as before.
+        small = "| A | B |\n|---|---|\n| Alpha | Beta |"
+        out = ugs_tables.enrich_page_text(self.PAGE_WITH_WORDS, [table("T01", 1, 100.0, small)], "en",
+                                          min_anchor_chars=100, overlap=(0.7, 8))
+        self.assertIn(small, out)
+
+    def test_the_share_at_the_limit_counts_as_present(self):
+        words = [f"w{n}x" for n in range(10)]
+        element = "| T |\n|---|\n| " + " ".join(words) + " |"
+        block = "|**" + " ".join(words[:7]) + "**|\n|---|\n|x|"  # 7 of the 10 words of the table, nothing else
+        out = ugs_tables.enrich_page_text(self.page(block), [table("T01", 1, 100.0, element)], "en", min_anchor_chars=500,
+                                          overlap=(0.7, 8))
+        self.assertEqual(out, self.page(element))
+
+    def test_just_under_the_limit_adds_the_table(self):
+        words = [f"w{n}x" for n in range(10)]
+        element = "| T |\n|---|\n| " + " ".join(words) + " |"
+        block = "|**" + " ".join(words[:6]) + "**|\n|---|\n|x|"
+        out = ugs_tables.enrich_page_text(self.page(block), [table("T01", 1, 100.0, element)], "en", min_anchor_chars=500,
+                                          overlap=(0.7, 8))
+        self.assertIn(block, out)
+        self.assertIn(element, out)
+
+    def test_the_overlap_settings_are_read_from_the_configuration(self):
+        share, minimum = ugs_tables.load_overlap_settings()
+        self.assertTrue(0 < share <= 1)
+        self.assertGreaterEqual(minimum, 1)
+
+    def test_a_missing_overlap_key_is_named(self):
+        path = self.tmp / "ugs_config.json"
+        path.write_text(json.dumps({"tables.min_word_overlap": {"value": 0.7, "provenance": "fixture"}}),
+                        encoding="utf-8")
+        with self.assertRaises(ugs_tables.TablesError) as ctx:
+            ugs_tables.load_overlap_settings(path)
+        self.assertIn("tables.overlap_min_words", str(ctx.exception))
+
+    def test_a_share_outside_zero_and_one_is_refused(self):
+        path = self.tmp / "ugs_config.json"
+        path.write_text(json.dumps({"tables.min_word_overlap": {"value": 1.5, "provenance": "fixture"},
+                                    "tables.overlap_min_words": {"value": 8, "provenance": "fixture"}}),
+                        encoding="utf-8")
+        with self.assertRaises(ugs_tables.TablesError):
+            ugs_tables.load_overlap_settings(path)
+
     def test_missing_min_anchor_key_is_named(self):
         path = self.tmp / "ugs_config.json"
         path.write_text(json.dumps({"other.key": {"value": 1, "provenance": "fictitious"}}), encoding="utf-8")

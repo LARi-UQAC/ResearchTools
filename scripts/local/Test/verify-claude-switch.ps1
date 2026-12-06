@@ -38,6 +38,11 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot  = Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent
 $ScriptUnderTest = Join-Path $RepoRoot "scripts\local\claude-switch.ps1"
+
+# The checks below drive the ORIGINAL terminal functions. Since 2026-12-05 the plain names call the
+# VS Code route unless this variable is set, so it is set for the whole run and restored at the end.
+$priorTerminalDefault = $env:RT_CLAUDE_SWITCH_TERMINAL
+$env:RT_CLAUDE_SWITCH_TERMINAL = '1'
 $failures  = 0
 
 function Check([string]$name, [bool]$ok) {
@@ -919,7 +924,50 @@ try {
     $closedSeconds = ((Get-Date) - $startedAt).TotalSeconds
     Check "(c) real function returns false when nothing listens on the port" ($closedResult -eq "False")
     Check "(c) the refusal is quick (under 20 s, child start-up included)" ($closedSeconds -lt 20)
+
+    # --- 6g. The VS Code route (2026-12-05), real script, throwaway USERPROFILE. A child dot-sources
+    #         claude-switch.ps1 with a stub `claude`, runs the plain names and the -Terminal form. ---
+    $vsHome = Join-Path ([IO.Path]::GetTempPath()) ("rt-vsroute-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path (Join-Path $vsHome '.claude') -Force | Out-Null
+    $vsSettings = Join-Path $vsHome '.claude\settings.json'
+    $vsAugure = Join-Path $vsHome '.claude\settings.json.augure'
+    [IO.File]::WriteAllText($vsSettings, "{`n  `"env`": {`n    `"KEEP_ME`": `"1`",`n    `"ANTHROPIC_MODEL`": `"old-model`"`n  },`n  `"model`": `"sonnet`"`n}`n", (New-Object Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText($vsAugure, "{`n  `"env`": {`n    `"ANTHROPIC_BASE_URL`": `"http://localhost:4000`",`n    `"ANTHROPIC_AUTH_TOKEN`": `"fictitious-token`",`n    `"ANTHROPIC_MODEL`": `"fictitious-model`"`n  }`n}`n", (New-Object Text.UTF8Encoding $false))
+    function Invoke-VsRouteChild {
+        param([Parameter(Mandatory)][string]$Body)
+        $childScript = ('. "SCRIPT"; function claude { "LAUNCHED" }; ' + $Body).Replace('SCRIPT', $ScriptUnderTest)
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childScript))
+        $oldProfile = $env:USERPROFILE; $oldTerminal = $env:RT_CLAUDE_SWITCH_TERMINAL
+        try {
+            $env:USERPROFILE = $vsHome; Remove-Item Env:\RT_CLAUDE_SWITCH_TERMINAL -ErrorAction SilentlyContinue
+            return (& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded *>&1 | Out-String)
+        } finally {
+            $env:USERPROFILE = $oldProfile; $env:RT_CLAUDE_SWITCH_TERMINAL = $oldTerminal
+        }
+    }
+    $out = Invoke-VsRouteChild -Body 'claude-augure -Profile dev'
+    $text = [IO.File]::ReadAllText($vsSettings)
+    Check "VS Code route: claude-augure starts no claude" ($out -notmatch 'LAUNCHED')
+    Check "VS Code route: claude-augure writes the file's routing keys into settings.json" ($text -match 'fictitious-model' -and $text -match 'localhost:4000')
+    Check "VS Code route: claude-augure keeps the other keys and the rest of the file" ($text -match '"KEEP_ME": "1"' -and $text -match '"model": "sonnet"')
+    Check "VS Code route: a stamped backup is left" (@(Get-ChildItem (Join-Path $vsHome '.claude') -Filter 'settings.json.bak-*').Count -ge 1)
+    $out = Invoke-VsRouteChild -Body 'claude-cloud'
+    $text = [IO.File]::ReadAllText($vsSettings)
+    Check "VS Code route: claude-cloud starts no claude" ($out -notmatch 'LAUNCHED')
+    Check "VS Code route: claude-cloud removes every routing key and keeps KEEP_ME" ($text -notmatch 'ANTHROPIC_' -and $text -match '"KEEP_ME": "1"')
+    $out = Invoke-VsRouteChild -Body 'claude-augure -Profile chat'
+    $text = [IO.File]::ReadAllText($vsSettings)
+    Check "VS Code route: an unsupported profile is refused and writes nothing (R8)" ($out -match 'Nothing was changed' -and $text -notmatch 'ANTHROPIC_')
+    $out = Invoke-VsRouteChild -Body 'claude-augure -Model x'
+    Check "VS Code route: -Model is refused and writes nothing (R8)" ($out -match 'Nothing was changed' -and ([IO.File]::ReadAllText($vsSettings)) -notmatch 'ANTHROPIC_')
+    $out = Invoke-VsRouteChild -Body 'claude-cloud -Terminal'
+    Check "-Terminal keeps the original behaviour: claude is started" ($out -match 'LAUNCHED')
+    $out = Invoke-VsRouteChild -Body '$env:RT_CLAUDE_SWITCH_TERMINAL = "1"; claude-cloud'
+    Check "RT_CLAUDE_SWITCH_TERMINAL makes the terminal route the default" ($out -match 'LAUNCHED')
+    Remove-Item $vsHome -Recurse -Force -ErrorAction SilentlyContinue
 } finally {
+    $env:RT_CLAUDE_SWITCH_TERMINAL = $priorTerminalDefault
+    if ($null -eq $priorTerminalDefault) { Remove-Item Env:\RT_CLAUDE_SWITCH_TERMINAL -ErrorAction SilentlyContinue }
     Restore-RealEnv $realEnv
 }
 

@@ -882,8 +882,113 @@ function claude-cloud {
 
 Set-Alias claude-local claude-ollama   # both names work
 
+# --- VS Code route (owner, 2026-12-05) ---
+# The owner's switch keeps the Claude Code of VS Code: it edits the routing keys of the "env"
+# block of ~/.claude/settings.json (claude-vscode-switch.ps1) and starts NO claude. The three
+# functions above, which set this shell's variables and end by starting claude in the terminal,
+# are kept as the terminal route: the copies below are named <name>-terminal, and the plain
+# names call the VS Code route unless -Terminal is given. RT_CLAUDE_SWITCH_TERMINAL set to any
+# value makes the terminal route the default (the verifier sets it, so its checks keep running
+# against the original functions).
+foreach ($originalName in @('claude-ollama', 'claude-augure', 'claude-cloud')) {
+    Copy-Item -Path "Function:\$originalName" -Destination "Function:\$originalName-terminal"
+}
+
+function Invoke-ClaudeVsCodeSwitch {
+    <#
+    .SYNOPSIS
+        Runs claude-vscode-switch.ps1 -Yes for one target and reports whether it worked.
+
+    Inputs:
+        Target (string): augure, local or cloud.
+        Model (string): local only, an Ollama tag; empty for the session role.
+
+    Outputs:
+        result (bool): $true when the script exited 0. Its own messages are printed as they are.
+    #>
+    param([Parameter(Mandatory)][string]$Target, [string]$Model)
+    $switchScript = Join-Path $PSScriptRoot 'claude-vscode-switch.ps1'
+    if (-not (Test-Path $switchScript)) {
+        Write-Host "claude-vscode-switch.ps1 is missing next to claude-switch.ps1 ($switchScript). Nothing was changed." -ForegroundColor Red
+        return $false
+    }
+    $switchArgs = @{ Target = $Target; Yes = $true }
+    if ($Model) { $switchArgs['Model'] = $Model }
+    & $switchScript @switchArgs
+    return ($LASTEXITCODE -eq 0)
+}
+
+function claude-ollama {
+    <#
+    .SYNOPSIS
+        Local Ollama for the Claude Code of VS Code (settings.json), or in this terminal with -Terminal.
+    Inputs:
+        Model (string): an Ollama tag overriding the session role.
+        SessionName (string): terminal route only, the window title.
+        Terminal (switch): start claude in this terminal, the original behaviour.
+    Outputs:
+        None. The VS Code route prints what it wrote and starts nothing.
+    #>
+    param([string]$Model, [string]$SessionName, [switch]$Terminal)
+    if ($Terminal -or -not [string]::IsNullOrEmpty($env:RT_CLAUDE_SWITCH_TERMINAL)) {
+        $forward = @{}
+        if ($Model) { $forward['Model'] = $Model }
+        if ($SessionName) { $forward['SessionName'] = $SessionName }
+        claude-ollama-terminal @forward
+        return
+    }
+    $null = Invoke-ClaudeVsCodeSwitch -Target 'local' -Model $Model
+}
+
+function claude-augure {
+    <#
+    .SYNOPSIS
+        AugureAI for the Claude Code of VS Code (settings.json), or in this terminal with -Terminal.
+    Inputs:
+        Profile (string): terminal route only, dev or chat. The VS Code route copies the dev
+            routing of settings.json.augure and refuses any other profile.
+        Model (string): terminal route only. The VS Code route refuses it, the model is the file's.
+        SessionName (string): terminal route only, the window title.
+        Terminal (switch): start claude in this terminal, the original behaviour.
+    Outputs:
+        None. The VS Code route prints what it wrote and starts nothing.
+    #>
+    param([string]$Profile, [string]$Model, [string]$SessionName, [switch]$Terminal)
+    if ($Terminal -or -not [string]::IsNullOrEmpty($env:RT_CLAUDE_SWITCH_TERMINAL)) {
+        $forward = @{}
+        if ($Profile) { $forward['Profile'] = $Profile }
+        if ($Model) { $forward['Model'] = $Model }
+        if ($SessionName) { $forward['SessionName'] = $SessionName }
+        claude-augure-terminal @forward
+        return
+    }
+    if (($Profile -and $Profile -ne 'dev') -or $Model) {
+        Write-Host "The VS Code route copies the dev routing of settings.json.augure and takes no other profile or model. Nothing was changed. Use -Terminal for a profile or a model choice." -ForegroundColor Red
+        return
+    }
+    $null = Invoke-ClaudeVsCodeSwitch -Target 'augure'
+}
+
+function claude-cloud {
+    <#
+    .SYNOPSIS
+        Back to the Anthropic account for the Claude Code of VS Code (settings.json), or in this terminal with -Terminal.
+    Inputs:
+        SessionName (string): terminal route only, the window title.
+        Terminal (switch): restore this shell's variables and start claude, the original behaviour.
+    Outputs:
+        None. The VS Code route prints what it wrote and starts nothing.
+    #>
+    param([string]$SessionName, [switch]$Terminal)
+    if ($Terminal -or -not [string]::IsNullOrEmpty($env:RT_CLAUDE_SWITCH_TERMINAL)) {
+        $forward = @{}
+        if ($SessionName) { $forward['SessionName'] = $SessionName }
+        claude-cloud-terminal @forward
+        return
+    }
+    $null = Invoke-ClaudeVsCodeSwitch -Target 'cloud'
+}
+
 # --- Confirmation (owner, 2026-11-28: never silent) ---
-# A dot-source that prints nothing reads like a failure. Say what loaded,
-# and how to undo it. Echoed on every dot-source by design: cheap, and a
-# shell with the functions already loaded is rare enough to accept a repeat.
-Write-Host "claude-switch loaded into this shell: claude-local, claude-augure, claude-cloud available (claude-cloud returns to the cloud). Loading does NOT switch: exit the running Claude Code first, then type claude-cloud, claude-local or claude-augure -Profile dev (each starts a new claude)." -ForegroundColor Green
+# A dot-source that prints nothing reads like a failure. Say what loaded and what the commands do.
+Write-Host "claude-switch loaded into this shell. claude-local, claude-augure and claude-cloud now edit ~/.claude/settings.json for the Claude Code of VS Code and start nothing: open a NEW conversation afterwards. Add -Terminal to start claude in this terminal instead." -ForegroundColor Green

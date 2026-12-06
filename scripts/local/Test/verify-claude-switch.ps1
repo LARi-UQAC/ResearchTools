@@ -43,6 +43,8 @@ $ScriptUnderTest = Join-Path $RepoRoot "scripts\local\claude-switch.ps1"
 # VS Code route unless this variable is set, so it is set for the whole run and restored at the end.
 $priorTerminalDefault = $env:RT_CLAUDE_SWITCH_TERMINAL
 $env:RT_CLAUDE_SWITCH_TERMINAL = '1'
+$priorNoMenu = $env:RT_CLAUDE_SWITCH_NO_MENU
+$env:RT_CLAUDE_SWITCH_NO_MENU = '1'   # no dot-source of this run may wait for an answer
 $failures  = 0
 
 function Check([string]$name, [bool]$ok) {
@@ -965,7 +967,34 @@ try {
     $out = Invoke-VsRouteChild -Body '$env:RT_CLAUDE_SWITCH_TERMINAL = "1"; claude-cloud'
     Check "RT_CLAUDE_SWITCH_TERMINAL makes the terminal route the default" ($out -match 'LAUNCHED')
     Remove-Item $vsHome -Recurse -Force -ErrorAction SilentlyContinue
+
+    # --- 6h. The menu on load. Read-AugureChoice is shadowed; the three commands are recording stubs. ---
+    $script:menuCalls = @()
+    $realClaudeOllama = (Get-Item function:claude-ollama).ScriptBlock
+    $realClaudeCloud = (Get-Item function:claude-cloud).ScriptBlock
+    $realClaudeAugure = (Get-Item function:claude-augure).ScriptBlock
+    $realReadChoice = (Get-Item function:Read-AugureChoice).ScriptBlock
+    function claude-ollama { $script:menuCalls += 'ollama' }
+    function claude-cloud { $script:menuCalls += 'cloud' }
+    function claude-augure { $script:menuCalls += 'augure' }
+    foreach ($case in @(@('1','ollama'), @('2','cloud'), @('3','augure'))) {
+        $script:menuAnswer = $case[0]; $script:menuCalls = @()
+        function Read-AugureChoice { param($Prompt) return $script:menuAnswer }
+        $null = Show-ClaudeSwitchMenu *>&1
+        Check "menu: answer $($case[0]) runs only the $($case[1]) command" (($script:menuCalls -join ',') -eq $case[1])
+    }
+    foreach ($bad in @('4', 'abc', '0', '9', '')) {
+        $script:menuAnswer = $bad; $script:menuCalls = @()
+        $said = (Show-ClaudeSwitchMenu *>&1 | Out-String)
+        $expected = if ($bad -eq '4') { 'Nothing was changed. claude-ollama' } else { 'is not a number between 1 and 4' }
+        Check "menu: answer '$bad' runs nothing and says so" (($script:menuCalls.Count -eq 0) -and ($said -match [regex]::Escape($expected)))
+    }
+    Set-Item function:claude-ollama $realClaudeOllama; Set-Item function:claude-cloud $realClaudeCloud
+    Set-Item function:claude-augure $realClaudeAugure; Set-Item function:Read-AugureChoice $realReadChoice
+    Check "menu: the script text carries the RT_CLAUDE_SWITCH_NO_MENU guard" ([IO.File]::ReadAllText($ScriptUnderTest, [Text.Encoding]::UTF8) -match 'RT_CLAUDE_SWITCH_NO_MENU')
 } finally {
+    $env:RT_CLAUDE_SWITCH_NO_MENU = $priorNoMenu
+    if ($null -eq $priorNoMenu) { Remove-Item Env:\RT_CLAUDE_SWITCH_NO_MENU -ErrorAction SilentlyContinue }
     $env:RT_CLAUDE_SWITCH_TERMINAL = $priorTerminalDefault
     if ($null -eq $priorTerminalDefault) { Remove-Item Env:\RT_CLAUDE_SWITCH_TERMINAL -ErrorAction SilentlyContinue }
     Restore-RealEnv $realEnv

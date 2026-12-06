@@ -989,6 +989,56 @@ function claude-cloud {
     $null = Invoke-ClaudeVsCodeSwitch -Target 'cloud'
 }
 
-# --- Confirmation (owner, 2026-11-28: never silent) ---
-# A dot-source that prints nothing reads like a failure. Say what loaded and what the commands do.
-Write-Host "claude-switch loaded into this shell. claude-local, claude-augure and claude-cloud now edit ~/.claude/settings.json for the Claude Code of VS Code and start nothing: open a NEW conversation afterwards. Add -Terminal to start claude in this terminal instead." -ForegroundColor Green
+function Show-ClaudeSwitchMenu {
+    <#
+    .SYNOPSIS
+        Offers the identities as a numbered list, reads one answer and applies the chosen one.
+
+    .DESCRIPTION
+        Owner, 2026-12-05: loading the script must not just hand the prompt back. The entries call
+        the plain commands, so the VS Code route (settings.json, no claude started) is used. The
+        answer goes through Read-AugureChoice and ConvertTo-AugureIndex. An answer that is not a
+        whole number from 1 to the entry count is refused in red, nothing is changed, nothing is
+        repeated and no default is taken (R8). The last entry changes nothing.
+
+    Inputs:
+        None. Reads one answer from the operator through Read-AugureChoice.
+
+    Outputs:
+        None. Runs the chosen command, or prints the refusal or the stay line and returns.
+    #>
+    $entries = @(
+        [pscustomobject]@{ Label = 'Local Ollama (claude-ollama)';              Action = { claude-ollama } },
+        [pscustomobject]@{ Label = 'Anthropic cloud (claude-cloud)';            Action = { claude-cloud } },
+        [pscustomobject]@{ Label = 'AugureAI dev (claude-augure)';              Action = { claude-augure } },
+        [pscustomobject]@{ Label = 'Change nothing';                            Action = $null }
+    )
+    $stayIndex = $entries.Count - 1
+
+    Write-Host "Claude Code of VS Code: which provider?" -ForegroundColor Magenta
+    for ($i = 0; $i -lt $entries.Count; $i++) {
+        Write-Host ("  {0}. {1}" -f ($i + 1), $entries[$i].Label)
+    }
+    $answer = Read-AugureChoice -Prompt "Number"
+    $index = ConvertTo-AugureIndex -Answer $answer -Count $entries.Count
+    if ($index -lt 0) {
+        Write-Host "'$answer' is not a number between 1 and $($entries.Count). Nothing was changed." -ForegroundColor Red
+        return
+    }
+    if ($index -eq $stayIndex) {
+        Write-Host "Nothing was changed. claude-ollama, claude-cloud and claude-augure stay available." -ForegroundColor Green
+        return
+    }
+    & $entries[$index].Action
+}
+
+# --- Menu on load (interactive dot-source only) ---
+# Shown only when the shell can answer (UserInteractive, stdin not redirected) and
+# RT_CLAUDE_SWITCH_NO_MENU is unset (the verifier sets it so its dot-sources never prompt).
+# A shell that cannot answer only loads the functions and says so.
+if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and [string]::IsNullOrEmpty($env:RT_CLAUDE_SWITCH_NO_MENU)) {
+    Show-ClaudeSwitchMenu
+} else {
+    # Confirmation (owner, 2026-11-28: never silent): a load that prints nothing reads like a failure.
+    Write-Host "claude-switch loaded into this shell. claude-ollama (claude-local), claude-augure and claude-cloud edit ~/.claude/settings.json for the Claude Code of VS Code and start nothing: open a NEW conversation afterwards. Add -Terminal to start claude in this terminal instead." -ForegroundColor Green
+}

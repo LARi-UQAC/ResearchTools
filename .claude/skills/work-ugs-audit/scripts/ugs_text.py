@@ -251,7 +251,9 @@ def select_pages(item: Dict[str, Any], pages: List[str], budget_tokens: int, cou
         count: Callable[[str], int] - Function to count tokens.
         min_word_len: int - Minimum word length for matching.
     Outputs:
-        List[int] - List of 1-based page numbers selected.
+        List[int] - List of 1-based page numbers selected. A page larger than the window itself is never selected.
+    Raises:
+        NotRun: when counting a page fails for a reason other than over_budget.
     """
     all_numbers = list(range(1, len(pages) + 1))
     all_blocks = page_blocks(pages, all_numbers)
@@ -314,7 +316,15 @@ def select_pages(item: Dict[str, Any], pages: List[str], budget_tokens: int, cou
     current_tokens = 0
     for num in ranked:
         block = page_blocks(pages, [num])
-        block_tokens = count(block)
+        try:
+            block_tokens = count(block)
+        except NotRun as e:
+            # One page larger than the window itself (measured 2026-12-06: 92218 tokens against 65536): the bridge
+            # refuses its count. It can never fit, so it is skipped like any page over budget, never cut, and the
+            # other pages are still selected. Any other refusal (an unreachable daemon) still stops the step.
+            if e.kind == "over_budget":
+                continue
+            raise
         if current_tokens + block_tokens <= budget_tokens:
             selected.append(num)
             current_tokens += block_tokens

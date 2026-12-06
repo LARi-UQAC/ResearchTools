@@ -357,6 +357,32 @@ class TestSelectPagesNotRunFallThrough(unittest.TestCase):
         chosen = select_pages(item, pages, 14, self._count_raising_on_whole_report("over_budget"), 3)
         self.assertEqual(chosen, [1, 3])
 
+    @staticmethod
+    def _count_with_one_giant_page(kind):
+        # A report whose page 2 alone is larger than the window: the count of that page is refused by the bridge.
+        def count(text):
+            if "GIANT" in text:
+                raise NotRun(kind, "x")
+            if text.count("### Page") > 1:
+                raise NotRun("over_budget", "x")
+            return len(text.split())
+        return count
+
+    def test_a_single_page_larger_than_the_window_is_skipped_and_the_others_are_kept(self):
+        # Measured 2026-12-06 on a real report: one page of 92218 tokens against a window of 65536 raised over_budget
+        # out of select_pages and stopped the whole run at the grade step.
+        pages = ["# Risques\nA", "# Risques GIANT\nB", "# Risques projet\nC"]
+        item = {"id": "I01", "title": "Risques projet", "max_points": 1, "criteria": [], "checklist": []}
+        chosen = select_pages(item, pages, 30, self._count_with_one_giant_page("over_budget"), 3)
+        self.assertEqual(chosen, [1, 3])
+
+    def test_a_page_whose_count_fails_for_another_reason_still_propagates(self):
+        pages = ["# Risques\nA", "# Risques GIANT\nB"]
+        item = {"id": "I01", "title": "Risques projet", "max_points": 1, "criteria": [], "checklist": []}
+        with self.assertRaises(NotRun) as caught:
+            select_pages(item, pages, 30, self._count_with_one_giant_page("unreachable"), 3)
+        self.assertEqual(caught.exception.kind, "unreachable")
+
     def test_a_notrun_of_another_kind_still_propagates(self):
         with self.assertRaises(NotRun) as ctx:
             select_pages(self.ITEM, self.PAGES, 10,

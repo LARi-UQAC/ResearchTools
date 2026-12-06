@@ -424,6 +424,19 @@ def _looks_truncated(prompt_eval_count: int, num_ctx: int) -> bool:
     return abs(prompt_eval_count - signature) <= TRUNCATION_SIGNATURE_SLACK
 
 
+class PromptTruncatedError(BridgeError):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The one BridgeError that means "the prompt does not fit the window":
+        the count probe matched Ollama's truncation signature (R56). Raised
+        only by probe_prompt_tokens' truncation branch, so a caller can tell
+        an oversized prompt from a dead daemon, a timeout or a bad reply
+        without matching message text.
+    --------------------------------------------------------------------------
+    """
+
+
 def probe_prompt_tokens(prompt: str, model: str, num_ctx: int, timeout: float = REQUEST_TIMEOUT_S) -> int:
     """
     --------------------------------------------------------------------------
@@ -479,7 +492,7 @@ def probe_prompt_tokens(prompt: str, model: str, num_ctx: int, timeout: float = 
 
     if _looks_truncated(count, num_ctx):
         signature = _truncation_signature(num_ctx)
-        raise BridgeError(
+        raise PromptTruncatedError(
             f"[BRIDGE] token probe reported {count} tokens, matching Ollama's own "
             f"truncation signature for num_ctx={num_ctx} (num_ctx // 2 + 2 = "
             f"{signature}, +/- {TRUNCATION_SIGNATURE_SLACK}); the prompt was silently "

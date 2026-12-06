@@ -81,7 +81,10 @@ class TestRunReport(unittest.TestCase):
             g.return_value = grade
             lang.return_value = language if language is not None else LANGUAGE_DOC
             fig.return_value = figures if figures is not None else FIGURES_DOC
-            aud.return_value = audit if audit is not None else grade
+            # By default the audit answers the grade with every rated item audited and agreed.
+            audited = dict(grade, items=[dict(item, audit="agree") if item.get("status") == "rated" else item
+                                         for item in grade["items"]])
+            aud.return_value = audit if audit is not None else audited
             asm.return_value = assemble if assemble is not None else ASSEMBLE_DOC
             yield {"grade": g, "language": lang, "figures": fig, "audit": aud, "assemble": asm}
 
@@ -209,6 +212,30 @@ class TestRunReport(unittest.TestCase):
         self.assertIn("- [!] audit - flags=1", self.ledger())
         self.assertEqual(result["steps"]["audit"], "blocked")
 
+    def test_a_rated_item_whose_audit_did_not_run_blocks_the_audit_line_with_a_count(self):
+        # Plan 34 follow-up (owner, 2026-12-06): an unaudited item is not a finished audit.
+        unaudited = grade_doc(grade_record(audit="not_run", flag=False))
+        with self.steps(audit=unaudited):
+            result = self.run_it()
+        self.assertIn("- [!] audit - not_run=1", self.ledger())
+        self.assertEqual(result["steps"]["audit"], "blocked")
+
+    def test_an_item_that_was_never_rated_is_not_counted_as_unaudited(self):
+        # Control: a grade that did not run has nothing to audit, its audit is not_run by design.
+        blocked_grade = grade_doc(grade_record(item_id="I01", status="not_run", audit="not_run"),
+                                  grade_record(item_id="I02", audit="agree"))
+        with self.steps(audit=blocked_grade):
+            result = self.run_it()
+        self.assertEqual(result["steps"]["audit"], "done")
+        self.assertIn("- [x] audit", self.ledger())
+
+    def test_flags_and_unaudited_items_are_both_counted_on_one_line(self):
+        mixed = grade_doc(grade_record(item_id="I01", audit="disagree", flag=True),
+                          grade_record(item_id="I02", audit="not_run"))
+        with self.steps(audit=mixed):
+            self.run_it()
+        self.assertIn("- [!] audit - flags=1 not_run=1", self.ledger())
+
     def test_the_audit_rewrites_the_saved_grade(self):
         flagged = grade_doc(grade_record(audit="disagree", flag=True))
         with self.steps(audit=flagged):
@@ -279,7 +306,7 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(first["status"], "failed")
         self.assertIn("- [!] audit - error=TypeError", self.ledger())
         order = []
-        grade = grade_doc(grade_record())
+        grade = grade_doc(grade_record(audit="agree"))
         with self.steps() as mocks:
             mocks["audit"].side_effect = lambda *args, **kwargs: (order.append("audit"), grade)[1]
             mocks["assemble"].side_effect = lambda *args, **kwargs: (order.append("assemble"), ASSEMBLE_DOC)[1]

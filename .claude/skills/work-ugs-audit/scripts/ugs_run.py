@@ -478,8 +478,12 @@ def _step_audit(job: _Job) -> str:
                           job.calibration_note, on_item)
     job.save(grade_path, result)
     flags = sum(1 for item in result["items"] if item.get("flag"))
-    if flags:
-        job.mark("audit", "!", "flags=%d" % flags)
+    # A rated item whose audit did not run is unaudited, not audited: it blocks the line too (owner, 2026-12-06). An
+    # item that was never rated has nothing to audit and is not counted. A rerun audits the unaudited items again.
+    unaudited = sum(1 for item in result["items"] if item.get("status") == "rated" and item.get("audit") == "not_run")
+    if flags or unaudited:
+        notes = (["flags=%d" % flags] if flags else []) + (["not_run=%d" % unaudited] if unaudited else [])
+        job.mark("audit", "!", " ".join(notes))
         return "blocked"
     job.mark("audit", "x")
     return "done"

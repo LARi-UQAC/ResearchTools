@@ -33,6 +33,7 @@ from rubric_check import validate as validate_rubric, RubricError
 from ugs_grade import normalize_rubric
 import rubric_split
 from ugs_run import STEPS, run_report
+from ugs_retry import reopen_blocked
 from ugs_ledger import (new_ledger, add_report, set_mark, reopen_all, add_note, read as read_ledger,
                         write as write_ledger, counts as ledger_counts, first_open, parse as parse_ledger)
 from batch_stats import main as batch_stats_main
@@ -699,6 +700,25 @@ def _previous_stop(work: Path) -> Optional[Dict[str, Any]]:
     return marker.get("stopped_at") if isinstance(marker, dict) else None
 
 
+def _emit_retry(report_id: str, reopened: Dict[str, Any], dry_run: bool) -> None:
+    """
+    Purpose: Print the line of one report for `run --retry-blocked`, only when something was reopened.
+    Inputs:
+        report_id (str): the report id.
+        reopened (dict): the result of ugs_retry.reopen_blocked (ids, page numbers and flags, never report text).
+        dry_run (bool): True marks the line as a plan that wrote nothing.
+    Outputs:
+        None. A JSON line on standard output when `reopened` holds at least one id, page or opened step.
+    Raises:
+        None.
+    """
+    if any(reopened.values()):
+        line = {"step": "retry_blocked", "report_id": report_id, "reopened": reopened}
+        if dry_run:
+            line["dry_run"] = True
+        _emit(line)
+
+
 def cmd_run(args, call, fetch, window, count) -> int:
     """
     --------------------------------------------------------------------------
@@ -712,7 +732,9 @@ def cmd_run(args, call, fetch, window, count) -> int:
         there because the ledger keeps the step open.
 
     Inputs:
-        args (Namespace): `work`, `reports`, `loop`, `only`, `dry_run`
+        args (Namespace): `work`, `reports`, `loop`, `only`, `dry_run`, and `retry_blocked` (optional): reopen, before
+            each report, what the last run left blocked for a reason a rerun can lift (ugs_retry), one JSON line
+            per report that reopened something, and in a dry run the same line with `dry_run` and no write
         call, fetch, window, count: injected (tests), or None
 
     Outputs:
@@ -750,10 +772,14 @@ def cmd_run(args, call, fetch, window, count) -> int:
     wanted = sorted(ids) if not args.only else [args.only]
     if any(report_id not in ids for report_id in wanted):
         raise DriverError("unknown report id")
+    retry_blocked = bool(getattr(args, "retry_blocked", False))
     if args.dry_run:
         _emit({"dry_run": True, "step": "run", "loop": current, "reports": len(wanted), "only": args.only,
                "steps": args.steps, "continue": bool(getattr(args, "continue_run", False)),
-               "reports_folder": str(args.reports)})
+               "retry_blocked": retry_blocked, "reports_folder": str(args.reports)})
+        if retry_blocked:
+            for report_id in wanted:
+                _emit_retry(report_id, reopen_blocked(work, current, report_id, only_steps, dry_run=True), True)
         return EXIT_OK
     rubric = _read_json(work / "rubric.json", "rubric")
     # Plan 22 task 3: the real run probes the vision role itself before the figures step; injected calls (tests)
@@ -795,6 +821,8 @@ def cmd_run(args, call, fetch, window, count) -> int:
     try:
         for position, report_id in enumerate(wanted, start=1):
             _say(f"{report_id}  report {position} of {len(wanted)}")
+            if retry_blocked:
+                _emit_retry(report_id, reopen_blocked(work, current, report_id, only_steps), False)
 
             def on_step(name, report_id=report_id):
                 active.update(step=name)
@@ -1075,6 +1103,9 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--resume", action="store_true", help="accepted for clarity: a run always resumes from the ledger")
     run.add_argument("--only", default=None)
     run.add_argument("--steps", default=None, help="comma list of steps to run, for example language,figures")
+    run.add_argument("--retry-blocked", dest="retry_blocked", action="store_true",
+                     help="before each report, reopen what the last run left blocked for a reason a rerun can lift "
+                          "(not_run grade items, figures and language pages), then run; a flagged audit stays flagged")
     run.add_argument("--continue", dest="continue_run", action="store_true",
                      help="restart at the most recent state, with the arguments saved in run_state.json")
     batch = sub.add_parser("batch")

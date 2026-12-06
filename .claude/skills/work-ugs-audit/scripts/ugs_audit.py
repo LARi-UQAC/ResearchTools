@@ -137,6 +137,8 @@ def audit_report(
 ) -> dict:
     """
     Purpose: Audit all items in a grade report.
+    Details: An item flagged after the regrade keeps the reasons of both audits, `audit_reason` and
+        `audit_regrade_reason`; a disagreement saved without its reason is audited again once.
     Inputs:
         rubric: dict - The rubric.
         pages: List[str] - The page texts.
@@ -174,7 +176,10 @@ def audit_report(
 
         # Plan 30, Task 1: an item audited before (agree or disagree) on this same grade is not audited again; a
         # not_run audit is retried.
-        if record.get("audit") in ("agree", "disagree") and record.get("audit_fingerprint") == audit_fingerprint(record):
+        # A disagreement saved without its reason (a grade written before the reason was kept) is audited again,
+        # once, so the flag explains itself.
+        settled = record.get("audit") == "agree" or (record.get("audit") == "disagree" and record.get("audit_reason"))
+        if settled and record.get("audit_fingerprint") == audit_fingerprint(record):
             items.append(dict(record))
             continue
 
@@ -237,6 +242,10 @@ def audit_report(
                 new_record["audit"] = "disagree"
                 new_record["audit_fingerprint"] = audit_fingerprint(record)
                 new_record["flag"] = True
+                # The reasons of the auditor stay in the record (model text, grade.json only, never the ledger): the
+                # first is about the record kept, the second about the regrade that was dropped.
+                new_record["audit_reason"] = audit_result["reason"]
+                new_record["audit_regrade_reason"] = audit_result_2["reason"]
                 items.append(new_record)
                 if on_item:
                     on_item(item_id, new_record)

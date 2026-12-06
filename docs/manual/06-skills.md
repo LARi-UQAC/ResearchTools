@@ -699,8 +699,8 @@ rubric item with evidence quoted from the report, reviews the language with `lan
 an annotated PDF and a correction annex. Across the batch it measures the spread of the totals against calibration
 targets and, when out of band, offers a second loop that carries a calibration note.
 
-The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch` and `status`, each with `--dry-run` and
-`--json`. Exit codes: 0 done, 1 a model step could not run (resume later), 2 refusal, 3 batch out of band. The work
+The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch`, `status`, `auto` and `preflight`, each
+with `--dry-run` and `--json`. Exit codes: 0 done, 1 a model step could not run (resume later), 2 refusal, 3 batch out of band. The work
 folder is `_correction/`, inside the reports folder. Three model roles, `ugs-grader`, `ugs-auditor` and `ugs-vision`, are
 adopted once by the owner with `model_resolver.py --adopt-role <role> <tag> --reason "<measurement>"`; there is no
 fallback and no cloud grading. The `work-ugs-audit` agent drives the driver through the `/work-ugs-audit` command and
@@ -727,6 +727,32 @@ numbers. Elements without a title are listed apart and still judged. The annex g
 elements, the appendices listed in the contents, and the citations placed after the period (". [5]"). The language step
 no longer reports a correctly written word, and `ugs_driver.py run --steps` runs selected steps only. Measured on two
 real reports the same day: their titled figure and table numbers matched their lists.
+
+Since 2026-12-06 (Issue 126) the tool tells you what it does, and checks the converted text before it grades anything.
+
+- **Progress at a terminal.** `auto` prints one line per step and per item judged (`R01  grade  I03`), and so does
+  `run --plain`. Without `--plain`, `run` keeps its JSON lines, which the launcher agent reads, and `--json` always wins.
+  A report that ends `failed` or with blocked steps is followed by one line per blocked step, with its code, a plain
+  reason and the file that holds the result (`R01    blocked: grade I04 - not_run: ... (file loop-1/R01/grade.json)`),
+  then the place in the code where an exception was raised, never its message. The reasons are data, in
+  `assets/blocked_reasons.json`. A line that names a report never reads `None`.
+- **Run again what was blocked.** `run --retry-blocked` reopens what a run left blocked for a reason a new run can lift (an
+  item, a figure criterion or a language page that did not run, an audit that did not run) and runs it again; an audit
+  disagreement stays flagged for you to judge. A plain resume reuses every saved record, so without this flag a block never
+  lifts. `run --only R01` limits a run to one report; without it the reports not yet graded start too, after the blocked
+  ones. `status` lists the open and blocked lines.
+- **Checks on the converted pages.** Preparation compares, page by page, the characters of the Markdown with those of the
+  PDF page and warns when the ratio leaves 0.3 to 15, then estimates the tokens of every page against the context window
+  (`page_check` and `token_check` lines, kept in `report_meta.json`). A page that does not fit the window can be neither
+  skipped nor cut, so `run` and `auto` check every page before the first model call and refuse with the report, the page and
+  the numbers (exit 2). `ugs_driver.py preflight --work DIR --reports DIR` makes only that check, in seconds, with no grading
+  and no model. A page whose table was read from an image by OCR is not compared with the PDF text layer.
+- **Three conversion faults found and corrected on real reports.** PyMuPDF copied the text of a merged table cell into
+  every cell it spans, which turned one page of 3 400 characters into 178 000; `pymupdf4llm` copied a merged header cell
+  into every column, so a table of contents appeared four times; and a table was written twice, once by the converter and
+  once added from the PDF, so the converter block is now replaced by the PDF table in place. Repairing the contents page also
+  lets the declared figure and table counts be read from it, which corrected the element list. A work folder prepared before
+  this date should be prepared again for the reports not yet graded. One report fell from 100 270 to 62 068 tokens.
 
 ### `figure-review` - figures of a report, paper or thesis
 

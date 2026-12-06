@@ -99,6 +99,19 @@ presents the batch verdict from numbers only and, if the totals fall out of band
 third loop needs your explicit answer. The annotated PDFs and the correction annex are written inside the work folder
 `_correction/`. See the [`work-ugs-audit`](06-skills.md) skill for the driver and the three model roles.
 
+From a terminal, without the agent, `report-ugs-correction.bat "<reports folder>" --work "<reports folder>\_correction"` prepares
+when needed, grades every report with one progress line per step and per item, calibrates the batch and prints a summary; the same
+line run again resumes after a stop. To run again the reports that ended blocked, and see each item as it is judged:
+
+```powershell
+$py = "<clone>\.venv-skills\Scripts\python.exe"
+& $py "<clone>\.claude\skills\work-ugs-audit\scripts\ugs_driver.py" run --work $work --reports $reports --loop 1 --retry-blocked --plain
+```
+
+Add `--only R03` for a single report and `--dry-run` to see what would be reopened without writing anything.
+`ugs_driver.py preflight --work $work --reports $reports` checks in seconds that every page fits the context window. The
+`.bat` cannot lift a block: it resumes, and a resume reuses the blocked records.
+
 **File:** `.claude/commands/work-ugs-audit.md`
 
 ## `/test [module]` — Run project tests

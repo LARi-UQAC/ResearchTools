@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from ugs_bridge import NotRun
+
 # R0: No numeric literals in code, but regex patterns and constants are allowed if they are not "thresholds" in the logic sense.
 # However, the audit specifically flagged the prefix length 5 in _words_match.
 # We define regex patterns here.

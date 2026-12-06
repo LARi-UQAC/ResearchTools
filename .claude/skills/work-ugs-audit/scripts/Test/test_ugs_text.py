@@ -6,6 +6,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# ugs_bridge imports bridge_text and bridge_images from the loop-engineer scripts folder.
+_LOOP_ENGINEER_SCRIPTS = Path(__file__).resolve().parent.parent.parent.parent / 'loop-engineer' / 'scripts'
+if _LOOP_ENGINEER_SCRIPTS.exists() and str(_LOOP_ENGINEER_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_LOOP_ENGINEER_SCRIPTS))
+from ugs_bridge import NotRun
+
 from ugs_text import (
     PromptError,
     StepContext,
@@ -318,6 +324,44 @@ class TestSectionTermsAndAppendices(unittest.TestCase):
             load_section_terms(bad)
         self.assertIn("groups", str(raised.exception))
         self.assertTrue(load_section_terms(SECTION_TERMS_FILE))
+
+
+class TestSelectPagesNotRunFallThrough(unittest.TestCase):
+    """The whole-report count raises NotRun("over_budget"); select_pages must fall through to keyword selection."""
+
+    PAGES = [
+        "# Introduction\nTexte court",
+        "# Analyse des risques\nTexte court",
+        "# Conclusion\nTexte court",
+    ]
+    ITEM = {"id": "I01", "title": "Revue", "max_points": 1,
+            "text": "## 1. Revue (/1)\n\nAnalyser les risques du projet."}
+
+    @staticmethod
+    def _count_raising_on_whole_report(kind):
+        # A single page counts normally; the whole report (several page markers) raises the real NotRun.
+        def count(text):
+            if text.count("### Page") > 1:
+                raise NotRun(kind, "x")
+            return len(text.split())
+        return count
+
+    def test_over_budget_on_the_whole_report_selects_keyword_pages_without_a_name_error(self):
+        chosen = select_pages(self.ITEM, self.PAGES, 10,
+                              self._count_raising_on_whole_report("over_budget"), 3)
+        self.assertEqual(chosen, [2])
+
+    def test_over_budget_fall_through_keeps_page_order_within_budget(self):
+        pages = ["# Risques\nA", "# Autre\nB", "# Risques projet\nC"]
+        item = {"id": "I01", "title": "Risques projet", "max_points": 1, "criteria": [], "checklist": []}
+        chosen = select_pages(item, pages, 14, self._count_raising_on_whole_report("over_budget"), 3)
+        self.assertEqual(chosen, [1, 3])
+
+    def test_a_notrun_of_another_kind_still_propagates(self):
+        with self.assertRaises(NotRun) as ctx:
+            select_pages(self.ITEM, self.PAGES, 10,
+                         self._count_raising_on_whole_report("unreachable"), 3)
+        self.assertEqual(ctx.exception.kind, "unreachable")
 
 
 if __name__ == '__main__':

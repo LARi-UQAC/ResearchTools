@@ -465,5 +465,29 @@ class AuditResumeTest(unittest.TestCase):
         self.assertEqual(len(call.prompts), 1)
 
 
+class TestAuditItemOverBudgetFallThrough(unittest.TestCase):
+    """audit_item reaches select_pages, whose whole-report count raises the real NotRun("over_budget")."""
+
+    def test_audit_item_completes_when_the_whole_report_is_over_budget(self):
+        from dataclasses import replace
+
+        def count(text):
+            # A whole report (several page markers) is over budget; a single page counts normally.
+            if text.count("### Page") > 1:
+                raise NotRun("over_budget", "x")
+            return len(text.split())
+
+        ctx = replace(make_ctx(), count=count)
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        record = {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0,
+                  "comment": "Good", "evidence": [{"page": 1, "quote": "text"}],
+                  "audit": "not_run", "flag": False}
+        pages = ["text on page 1", "text on page 2"]
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_item(item, record, pages, call, ctx)
+        self.assertEqual(result["verdict"], "agree")
+        self.assertEqual(len(call.prompts), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

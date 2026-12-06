@@ -81,7 +81,8 @@ def reopen_blocked(work_dir: Path, loop: int, report_id: str, steps: Optional[Li
         Blocked grade lines lose their not_run record, blocked figure lines lose the figure records that hold a
         not_run criterion, a blocked language line loses the pages that did not run, and a blocked audit or assemble
         line is opened. Opening the grade, language or figures also opens the audit (for the grade) and the assemble
-        (for all three), because a settled step is skipped and would never see the new result. Only the chosen steps
+        (for all four, the audit included since it can regrade an item), because a settled step is skipped and would
+        never see the new result. Only the chosen steps
         are touched, and an audit disagreement is a verdict, not a failure: it is opened as a line but no record is
         removed, so an item that was audited keeps its audit unless its fingerprint changed. The result files are
         written before the ledger, so an interruption leaves lines the next call opens again.
@@ -128,11 +129,12 @@ def reopen_blocked(work_dir: Path, loop: int, report_id: str, steps: Optional[Li
             to_open += [FIGURE_PREFIX + figure_id for figure_id in ids]
         if ids or "figures" in blocked:
             to_open.append("figures")
-    changed = bool(result["grade"] or result["language"] or result["figures"] or to_open)
     if "audit" in wanted and ("audit" in blocked or result["grade"]):
         result["audit"] = True
         to_open.append("audit")
-    if "assemble" in wanted and ("assemble" in blocked or changed):
+    # An audit that runs can regrade an item, so the assemble follows it as it follows the grade, the language and
+    # the figures (R01 acceptance, 2026-12-06: the totals and the annex of the first assembly were left stale).
+    if "assemble" in wanted and ("assemble" in blocked or to_open):
         result["assemble"] = True
         to_open.append("assemble")
 

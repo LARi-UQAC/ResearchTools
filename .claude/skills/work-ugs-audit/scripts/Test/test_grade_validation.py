@@ -473,6 +473,18 @@ class TestRetryWording(unittest.TestCase):
         text = (PROMPTS_DIR / "retry_grade_item.md").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"\b0[.,]\d+\b|\b1\.0\b|\{\{SCORE\}\}", text))
 
+    def test_the_real_evidence_note_renders_the_configured_floor_in_both_languages(self):
+        # Round 2, finding 2: the other tests use a fake template with its own slot, so a renamed or deleted slot in
+        # the shipped file would pass them. Rendered here from the real file, with a floor no default could match.
+        ctx = make_ctx()
+        ctx.prompts["retry_grade_item"] = (PROMPTS_DIR / "retry_grade_item.md").read_text(encoding="utf-8")
+        for language, phrase in (("fr", "d'au moins 17 mots"), ("en", "of at least 17 words")):
+            note = ugs_grade._retry_note(ctx, "evidence_missing", language, 17)
+            self.assertIn(phrase, note)
+            self.assertNotIn("{{", note)
+        with self.assertRaises(Exception):  # a slot with no value is a PromptError (R3), never a guessed number
+            ugs_grade._retry_note(ctx, "evidence_missing", "fr")
+
     def test_every_refusal_that_retries_has_its_section(self):
         text = (PROMPTS_DIR / "retry_grade_item.md").read_text(encoding="utf-8")
         for section in set(ugs_grade.RETRY_SECTION_BY_CODE.values()):

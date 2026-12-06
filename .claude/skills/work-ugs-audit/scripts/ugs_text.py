@@ -251,9 +251,10 @@ def select_pages(item: Dict[str, Any], pages: List[str], budget_tokens: int, cou
         count: Callable[[str], int] - Function to count tokens.
         min_word_len: int - Minimum word length for matching.
     Outputs:
-        List[int] - List of 1-based page numbers selected. A page larger than the window itself is never selected.
+        List[int] - List of 1-based page numbers selected.
     Raises:
-        NotRun: when counting a page fails for a reason other than over_budget.
+        NotRun: kind page_too_large when one page alone is larger than the window (the page number is in the
+            reason), or the kind of the refusal when counting a page fails for another reason.
     """
     all_numbers = list(range(1, len(pages) + 1))
     all_blocks = page_blocks(pages, all_numbers)
@@ -320,10 +321,11 @@ def select_pages(item: Dict[str, Any], pages: List[str], budget_tokens: int, cou
             block_tokens = count(block)
         except NotRun as e:
             # One page larger than the window itself (measured 2026-12-06: 92218 tokens against 65536): the bridge
-            # refuses its count. It can never fit, so it is skipped like any page over budget, never cut, and the
-            # other pages are still selected. Any other refusal (an unreachable daemon) still stops the step.
+            # refuses its count. It can never fit and a page is never skipped or cut without the grade saying so
+            # (owner), so the step stops with the page named. The run checks every page before it starts
+            # (ugs_preflight), so this is the second line of defence. Any other refusal still propagates unchanged.
             if e.kind == "over_budget":
-                continue
+                raise NotRun("page_too_large", f"page {num} alone is larger than the context window") from None
             raise
         if current_tokens + block_tokens <= budget_tokens:
             selected.append(num)

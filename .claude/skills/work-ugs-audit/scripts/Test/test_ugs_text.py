@@ -368,13 +368,16 @@ class TestSelectPagesNotRunFallThrough(unittest.TestCase):
             return len(text.split())
         return count
 
-    def test_a_single_page_larger_than_the_window_is_skipped_and_the_others_are_kept(self):
-        # Measured 2026-12-06 on a real report: one page of 92218 tokens against a window of 65536 raised over_budget
-        # out of select_pages and stopped the whole run at the grade step.
+    def test_a_single_page_larger_than_the_window_is_a_named_error_never_a_skipped_page(self):
+        # Measured 2026-12-06 on a real report: one page of 92218 tokens against a window of 65536 raised a bare
+        # over_budget out of select_pages. Owner: a page is never ignored, so the error names the page.
         pages = ["# Risques\nA", "# Risques GIANT\nB", "# Risques projet\nC"]
         item = {"id": "I01", "title": "Risques projet", "max_points": 1, "criteria": [], "checklist": []}
-        chosen = select_pages(item, pages, 30, self._count_with_one_giant_page("over_budget"), 3)
-        self.assertEqual(chosen, [1, 3])
+        with self.assertRaises(NotRun) as caught:
+            select_pages(item, pages, 30, self._count_with_one_giant_page("over_budget"), 3)
+        self.assertEqual(caught.exception.kind, "page_too_large")
+        self.assertIn("page 2", caught.exception.reason)
+        self.assertFalse(caught.exception.retryable)
 
     def test_a_page_whose_count_fails_for_another_reason_still_propagates(self):
         pages = ["# Risques\nA", "# Risques GIANT\nB"]

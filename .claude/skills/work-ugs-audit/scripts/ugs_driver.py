@@ -34,6 +34,7 @@ from ugs_grade import normalize_rubric
 import rubric_split
 from ugs_run import STEPS, run_report
 from ugs_blocked import blocked_lines, format_entry
+import ugs_preflight
 from ugs_retry import reopen_blocked
 from ugs_ledger import (new_ledger, add_report, set_mark, reopen_all, add_note, read as read_ledger,
                         write as write_ledger, counts as ledger_counts, first_open, parse as parse_ledger)
@@ -725,6 +726,76 @@ def _emit_retry(report_id: str, reopened: Dict[str, Any], dry_run: bool) -> None
         _say(f"{report_id}  reopened: " + ", ".join(parts) + (" (dry run, nothing written)" if dry_run else ""))
 
 
+def _preflight(work: Path, wanted: List[str], ctx: StepContext, rubric: dict, note: str) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Check, before any model call, that every page of the given reports fits the context window, with the token
+        estimate of token_count.py. A page that does not fit is a named refusal: it is never skipped or cut.
+
+    Inputs:
+        work (Path): the work folder.
+        wanted (List[str]): the report ids about to be processed.
+        ctx (StepContext): the step context, for the window, the reserve, the prompts and the levels.
+        rubric (dict): the rubric.
+        note (str): the calibration note of the loop.
+
+    Outputs:
+        result (dict): `limit`, `pages` and `largest` of ugs_preflight.check_reports; one JSON line and one progress
+        line say them.
+
+    Raises:
+        DriverError: a page is over the limit (the message names report, page and numbers), or the check cannot be
+        made (the reason is named).
+    --------------------------------------------------------------------------
+    """
+    _say("Checking that every page fits the context window...")
+    try:
+        count, token_config = ugs_preflight.default_counter()
+        result = ugs_preflight.check_reports(work, wanted, ctx, rubric, note, "en", count, token_config)
+    except ugs_preflight.PreflightError as error:
+        raise DriverError(f"page check impossible: {error}") from None
+    if result["oversize"]:
+        raise DriverError(ugs_preflight.refusal_message(result["oversize"], result["limit"], ctx.window_tokens))
+    largest = result["largest"]
+    _emit({"step": "preflight", "status": "ok", "pages": result["pages"], "limit": result["limit"], "largest": largest})
+    if largest:
+        _say(f"Pages checked: {result['pages']}, the largest is {largest['report_id']} page {largest['page']} "
+             f"({largest['tokens']} tokens, limit {result['limit']})")
+    return result
+
+
+def cmd_preflight(args, call, window, count) -> int:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Run only the page check of a prepared work folder (no grading, no model call): the answer to "will this run be
+        refused for a page that is too large?" in seconds.
+
+    Inputs:
+        args (Namespace): `work`, `reports`, `only` (optional report id).
+        call, window, count: injected (tests), or None.
+
+    Outputs:
+        code (int): 0 when every page fits.
+
+    Raises:
+        DriverError: a page is over the limit, or the check cannot be made.
+    --------------------------------------------------------------------------
+    """
+    config = _load_config()
+    work = _work_dir(Path(args.work))
+    ids = _read_json(work / report_prepare.IDS_FILE_NAME, "id map")
+    wanted = sorted(ids) if not args.only else [args.only]
+    if any(report_id not in ids for report_id in wanted):
+        raise DriverError("unknown report id")
+    rubric = _read_json(work / "rubric.json", "rubric")
+    _model_call, model_window, model_count = _inputs(call, window, count, config, work)
+    ctx = _context(config, model_window, model_count, None)
+    _preflight(work, wanted, ctx, rubric, _calibration_note(work, _current_loop(work), ctx.prompts))
+    return EXIT_OK
+
+
 def cmd_run(args, call, fetch, window, count) -> int:
     """
     --------------------------------------------------------------------------
@@ -790,13 +861,7 @@ def cmd_run(args, call, fetch, window, count) -> int:
     rubric = _read_json(work / "rubric.json", "rubric")
     # Plan 22 task 3: the real run probes the vision role itself before the figures step; injected calls (tests)
     # never reach a model, and a verdict that exists is kept.
-    if call is None and (only_steps is None or "figures" in only_steps):
-        probe_status, probe_reason = run_vision_probe(work)
-        record_probe = {"vision_probe": probe_status}
-        if probe_status == "failed":  # review round 1, decision 5: reported on the report path, never silent
-            _emit({"step": "vision_probe", "status": "failed", "reason": probe_reason})
-    else:
-        record_probe = {}
+    probe_wanted = call is None and (only_steps is None or "figures" in only_steps)
     model_call, model_window, model_count = _inputs(call, window, count, config, work)
     # The actions are recorded only on the real run: an injected call (tests) writes nothing to the machine's log.
     active: Dict[str, Optional[str]] = {"step": None}  # the step running now, set by on_step; None before any
@@ -813,6 +878,16 @@ def cmd_run(args, call, fetch, window, count) -> int:
     ctx = _context(config, model_window, model_count, emitter)
     services = _services(config, work, rubric)
     note = _calibration_note(work, current, ctx.prompts)
+    # Owner, 2026-12-06: before any model call, every page must fit the window. A page that does not is an error
+    # named here, never a page skipped or cut; the vision probe below is the first model call of a run.
+    _preflight(work, wanted, ctx, rubric, note)
+    if probe_wanted:
+        probe_status, probe_reason = run_vision_probe(work)
+        record_probe = {"vision_probe": probe_status}
+        if probe_status == "failed":  # review round 1, decision 5: reported on the report path, never silent
+            _emit({"step": "vision_probe", "status": "failed", "reason": probe_reason})
+    else:
+        record_probe = {}
     state = work / "loop_state.json"
     if not state.is_file():
         batch_stats.write_json_atomic(state, {"loop": current})
@@ -852,8 +927,9 @@ def cmd_run(args, call, fetch, window, count) -> int:
                         raise
             except NotRun as error:
                 step = _stopped_step(work / "ledger.md", report_id, active["step"])
-                _emit({"report_id": report_id, "step": step, "status": "not_run", "kind": error.kind})
-                _say(f"{report_id}  stopped at {step}: {error.kind}")
+                detail = {"reason": error.reason} if error.kind == "page_too_large" else {}  # ids and a page number only
+                _emit({"report_id": report_id, "step": step, "status": "not_run", "kind": error.kind, **detail})
+                _say(f"{report_id}  stopped at {step}: {error.kind}" + (f" ({error.reason})" if detail else ""))
                 record.update(exit_code=EXIT_NOT_RUN, stopped_at={"report": report_id, "step": step, "kind": error.kind})
                 break
             states = list(result["steps"].values())
@@ -1130,13 +1206,17 @@ def _parser() -> argparse.ArgumentParser:
     batch.add_argument("--allow-third", action="store_true")
     status = sub.add_parser("status")
     status.add_argument("--work", required=True)
+    pre = sub.add_parser("preflight", help="check that every page fits the context window, with no grading and no model call")
+    pre.add_argument("--work", required=True)
+    pre.add_argument("--reports", default=None)
+    pre.add_argument("--only", default=None)
     auto = sub.add_parser("auto", help="prepare when needed, grade every report, batch and summary; rerun to resume")
     auto.add_argument("--reports", required=True)
     auto.add_argument("--rubric", default=None, help="default: auto.rubric_name in the reports folder")
     auto.add_argument("--type", default=None, help="required for a new work folder")
     auto.add_argument("--work", default=None)
     auto.add_argument("--ignore-gpu", action="store_true", help="go on when another program holds the graphics card")
-    for command in (prep, run, batch, status, auto):
+    for command in (prep, run, batch, status, auto, pre):
         command.add_argument("--dry-run", action="store_true")
         command.add_argument("--json", action="store_true", help="the output is always JSON lines")
     return parser
@@ -1189,6 +1269,8 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
             return cmd_prepare(args, call, window, count)
         if args.command == "run":
             return cmd_run(args, call, fetch, window, count)
+        if args.command == "preflight":
+            return cmd_preflight(args, call, window, count)
         if args.command == "auto":
             return cmd_auto(args, call, fetch, window, count)
         return cmd_batch(args) if args.command == "batch" else cmd_status(args)

@@ -29,6 +29,10 @@ FIGURE_SKILL = Path(__file__).resolve().parent.parent.parent.parent / "figure-re
 CRITERIA = load_criteria(FIGURE_SKILL / "assets" / "figure_criteria.json")
 FIGURE_PROMPT = (FIGURE_SKILL / "prompts" / "figure.md").read_text(encoding="utf-8")
 SENT_LINE = re.compile(r"^(\w+) \| .* \| applies to: ", re.M)
+# The real static schema of the figure call (plan 31 review D1: figure_item_schema refuses a base with no criteria
+# array, so the contexts carry the shipped schema and the constraint under test is the shipped one).
+REAL_FIGURE_SCHEMA = json.loads((Path(__file__).resolve().parent.parent.parent / "prompts" / "schemas.json")
+                                .read_text(encoding="utf-8"))["figure"]
 
 PAGES = [
     {"text": "Figure 1 shows the plant and how it reacts.\n\nMore text.", "image": True, "caption": "Figure 1: The plant."},
@@ -42,10 +46,12 @@ class FakeModel:
     def __init__(self, kind="chart", verdict="pass", style="pass", script=None):
         self.kind, self.verdict, self.style, self.script = kind, verdict, style, script
         self.calls = []
+        self.schemas = []
         self.sizes = []
 
     def __call__(self, prompt, schema, images=None):
         self.calls.append(prompt)
+        self.schemas.append(schema)
         for path in images or []:
             pix = fitz.Pixmap(path)
             self.sizes.append(max(pix.width, pix.height))
@@ -63,7 +69,7 @@ class FakeModel:
 
 
 def make_ctx(retries=1):
-    return StepContext(prompts={"figure": FIGURE_PROMPT}, schemas={"figure": {}, "figure_set": {}}, levels={},
+    return StepContext(prompts={"figure": FIGURE_PROMPT}, schemas={"figure": REAL_FIGURE_SCHEMA, "figure_set": {}}, levels={},
                        window_tokens=1000, reserve_tokens=100, count=lambda s: 10, grade_retries=retries,
                        audit_retries=retries, min_word_len=3)
 
@@ -521,7 +527,7 @@ class TestPerFigureSchemaAndApplicability(unittest.TestCase):
         self.pdf = make_report(self.tmp / "report.pdf", PAGES)
         with fitz.open(str(self.pdf)) as doc:
             self.pages = [page.get_text() for page in doc]
-        self.ctx = StepContext(prompts={"figure": FIGURE_PROMPT}, schemas={"figure": {}, "figure_set": {}},
+        self.ctx = StepContext(prompts={"figure": FIGURE_PROMPT}, schemas={"figure": REAL_FIGURE_SCHEMA, "figure_set": {}},
                                levels={}, window_tokens=1000, reserve_tokens=100, count=lambda s: 10,
                                grade_retries=1, audit_retries=1, min_word_len=3)
         self.criteria = copy.deepcopy(CRITERIA)
@@ -567,7 +573,9 @@ class TestPerFigureSchemaAndApplicability(unittest.TestCase):
         # The criterion the first answer omitted is recorded from the complete second answer; a criterion that does
         # not apply to the chart kind is not_applicable (plan 31, task 2, the applicability order).
         omitted = sent[2]
-        self.assertEqual(record["criteria"][omitted]["verdict"], record["criteria"][sent[0]]["verdict"] or "pass",
+        applies = next(c["applies_to"] for c in self.criteria["criteria"] if c["id"] == omitted)
+        expected = "pass" if ("all" in applies or "chart" in applies) else "not_applicable"
+        self.assertEqual(record["criteria"][omitted]["verdict"], expected,
                          "the omitted criterion is answered by the second, complete answer")
         for cid in sent:
             self.assertIn(record["criteria"][cid]["verdict"], ("pass", "not_applicable"))
@@ -595,6 +603,35 @@ class TestPerFigureSchemaAndApplicability(unittest.TestCase):
             self.assertEqual(record["criteria"][cid]["verdict"], "not_applicable",
                              "%s is chart-only on a table-kind figure" % cid)
         self.assertEqual([v for v in record["criteria"].values() if v["verdict"] == "no_answer"], [])
+
+    def test_the_per_figure_schema_forces_every_sent_id_and_leaves_the_base_untouched(self):
+        # Review round 1, finding 2: deleting the schema builder left every test green. Real shipped schema.
+        before = copy.deepcopy(REAL_FIGURE_SCHEMA)
+        built = ugs_figures.figure_item_schema(REAL_FIGURE_SCHEMA, ["alpha", "beta", "gamma"])
+        criteria = built["properties"]["criteria"]
+        self.assertEqual((criteria["minItems"], criteria["maxItems"]), (3, 3))
+        self.assertEqual(criteria["items"]["properties"]["id"]["enum"], ["alpha", "beta", "gamma"])
+        self.assertIn("id", criteria["items"]["required"])
+        self.assertEqual(REAL_FIGURE_SCHEMA, before, "the static schema is a shared object and is never changed")
+        self.assertIs(ugs_figures.figure_item_schema(REAL_FIGURE_SCHEMA, []), REAL_FIGURE_SCHEMA)
+
+    def test_a_base_schema_without_a_criteria_array_is_refused(self):
+        # Review round 1, D1 (R3): a missing constraint is an explicit error, as item_schema does for its own base.
+        with self.assertRaises(ValueError):
+            ugs_figures.figure_item_schema({}, ["alpha"])
+
+    def test_the_schema_sent_with_each_call_carries_that_figures_sent_ids(self):
+        elements = self.element_records(["Figure 1 - The plant.", None])
+        model = FakeModel()
+        self.report(model, elements)
+        figure_calls = [(prompt, schema) for prompt, schema in zip(model.calls, model.schemas)
+                        if "set of" not in prompt]
+        self.assertGreaterEqual(len(figure_calls), 1)
+        for prompt, schema in figure_calls:
+            sent = SENT_LINE.findall(prompt)
+            criteria = schema["properties"]["criteria"]
+            self.assertEqual(criteria["minItems"], len(sent))
+            self.assertEqual(criteria["items"]["properties"]["id"]["enum"], sent)
 
     def test_a_criterion_answered_for_an_id_not_sent_stays_refused(self):
         def forged_answer(prompt):

@@ -6,6 +6,7 @@ element by element (quote_match, three tiers); the level is computed from the ef
 element counts as partial). Every fixture is fictitious (R34). The model is a scripted call, so no model runs (R21).
 """
 
+import copy
 import json
 import re
 import sys
@@ -68,8 +69,8 @@ def make_ctx():
             "retry_grade_item": (
                 "## fr_elements\nListe les éléments demandés.\n\n"
                 "## en_elements\nList the elements asked.\n\n"
-                "## fr_evidence\nCite une preuve exacte.\n\n"
-                "## en_evidence\nCite an exact quote.\n\n"
+                "## fr_evidence\nCite une preuve exacte d'au moins {{MIN_WORDS}} mots.\n\n"
+                "## en_evidence\nCite an exact quote of at least {{MIN_WORDS}} words.\n\n"
                 "## fr_not_applicable\nNon facultatif.\n\n"
                 "## en_not_applicable\nNot optional.\n\n"
                 "## fr_mismatch\nMismatch.\n\n"
@@ -867,7 +868,6 @@ class TestQuoteFloor(unittest.TestCase):
 
     def test_a_short_quote_under_the_word_floor_is_refused_too(self):
         short = _four_answer()
-        short["elements"][0]["quote"] = "two words only sure"
         short["elements"][0]["quote"] = "two words"
         record, call = self.grade([short, short])
         self.assertEqual(record["status"], "not_run")
@@ -883,15 +883,63 @@ class TestQuoteFloor(unittest.TestCase):
         self.assertEqual(record["validation"], "ok")
         self.assertEqual(len(call.calls), 1)
 
-    def test_the_word_count_comes_from_the_quote_settings(self):
-        # settings carry min_words: 3; a quote of exactly three words is a usable quote, two words is not.
-        prepared = with_level_score(_rated([_present(quote="one two words")]), {"id": "I01", "title": "Intro",
-                                 "max_points": 10}, TEST_SCALE, STEP, PAGES, QUOTE, "partial", 12)
-        entry = prepared["elements"][0]
-        self.assertEqual(3, entry.get("quote_words"))
-        prepared_short = with_level_score(_rated([_present(quote="one two")]), {"id": "I01", "title": "Intro",
-                                 "max_points": 10}, TEST_SCALE, STEP, PAGES, QUOTE, "partial", 12)
-        self.assertLess(prepared_short["elements"][0].get("quote_words", 99), 3)
+    def one_entry(self, quote, quotes=QUOTE):
+        """Prepare one present element with this quote and return its prepared entry."""
+        answer = with_level_score(_rated([_present(quote=quote)]), {"id": "I01", "title": "Intro", "max_points": 10},
+                                  TEST_SCALE, STEP, PAGES, quotes, "partial", 12)
+        return answer["elements"][0]
+
+    def test_the_word_floor_is_exact_at_min_words(self):
+        # QUOTE carries min_words 3: three words is usable (not short), two words is short.
+        self.assertEqual(3, self.one_entry("one two words")["quote_words"])
+        self.assertFalse(self.one_entry("one two words")["quote_short"])
+        self.assertTrue(self.one_entry("one two")["quote_short"])
+
+    def test_the_word_floor_comes_from_the_quote_settings(self):
+        # The same three-word quote is short once the configured floor is five: the key is read, not a literal.
+        self.assertFalse(self.one_entry("one two words", QUOTE)["quote_short"])
+        self.assertTrue(self.one_entry("one two words", dict(QUOTE, min_words=5))["quote_short"])
+
+    def grade_once(self, answer, **override):
+        """Grade ITEM_FOUR with one scripted answer and no retry; return the record."""
+        ctx = make_ctx()
+        ctx.grade_retries = 0
+        return grade_item(ITEM_FOUR, PAGES, FakeCall([copy.deepcopy(answer)]), ctx, "fr", "",
+                          settings=dict(SETTINGS_FINE, **override))
+
+    def test_a_partial_element_with_an_empty_quote_is_refused_whatever_unverified_as_says(self):
+        # Review round 1, finding 1: a partial with no verified quote is effectively absent, so it left `engaged`
+        # and the floor was never read. The floor reads the model's verdict, not the effective one.
+        answer = _four_answer()
+        answer["elements"][3]["quote"] = ""
+        for unverified in ("partial", "absent"):
+            record = self.grade_once(answer, unverified_as=unverified)
+            self.assertEqual(record["status"], "not_run", unverified)
+            self.assertEqual(record["validation"], "evidence_missing", unverified)
+
+    def test_a_present_element_with_an_empty_quote_is_refused_when_unverified_as_is_absent(self):
+        answer = _four_answer()
+        answer["elements"][0]["quote"] = ""
+        record = self.grade_once(answer, unverified_as="absent")
+        self.assertEqual(record["status"], "not_run")
+        self.assertEqual(record["validation"], "evidence_missing")
+
+    def test_all_partial_without_quotes_is_refused_even_with_a_missing_text(self):
+        answer = {"status": "rated", "comment": "Section a moitie ecrite.", "missing": "Il manque la suite.",
+                  "elements": [_rubric_element(f"E{n}", "partial", page=None, quote=None) for n in range(1, 5)]}
+        record = self.grade_once(answer)
+        self.assertEqual(record["status"], "not_run")
+        self.assertEqual(record["validation"], "evidence_missing")
+
+    def test_the_retry_note_names_the_configured_floor(self):
+        empty = _four_answer()
+        empty["elements"][0]["quote"] = ""
+        for floor in (3, 4):
+            ctx = make_ctx()
+            call = FakeCall([copy.deepcopy(empty), _four_answer()])
+            settings = dict(SETTINGS_FINE, quote=dict(QUOTE, min_words=floor))
+            grade_item(ITEM_FOUR, PAGES, call, ctx, "fr", "", settings=settings)
+            self.assertIn(f"au moins {floor} mots", call.calls[1])
 
 
 class TestGroupBOpeningsAndRules(unittest.TestCase):

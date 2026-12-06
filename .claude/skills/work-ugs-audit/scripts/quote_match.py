@@ -126,6 +126,20 @@ def _fold_words(text: str) -> List[str]:
     return WORD_RE.findall(stripped)
 
 
+def word_count(text: Any) -> int:
+    """
+    Purpose: Give the number of words of a quote, counted the way verify_element counts it for its own floor, so a
+        caller that checks grade.quote_min_words and the verification itself cannot drift apart (review round 1, D4).
+    Inputs:
+        text: Any - The quote; a value that is not a string counts as no words.
+    Outputs:
+        int - The accent-folded word count, zero for a blank or non-text value.
+    Raises:
+        None.
+    """
+    return len(_fold_words(text)) if isinstance(text, str) else 0
+
+
 def _key_tier(quote: str, text: str, min_chars: int) -> bool:
     """
     Purpose: Tell whether the key of the quote is a substring of the key of the text, the quote being long enough.
@@ -266,7 +280,7 @@ def verify_element(quote: Any, named_page: Any, pages: List[str], settings: Dict
                               "tiers_tried": []}
     if not isinstance(quote, str) or not quote.strip():
         return result
-    words = len(_fold_words(quote))
+    words = word_count(quote)
     if words < settings["min_words"]:  # review round 2, item 2: a short quote never verifies, in any tier
         return result
     named = named_page if isinstance(named_page, int) and not isinstance(named_page, bool) else 0

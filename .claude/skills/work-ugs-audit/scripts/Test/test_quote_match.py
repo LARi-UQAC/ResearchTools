@@ -200,5 +200,22 @@ class TestSettings(unittest.TestCase):
         self.assertIn("grade.quote_min_word_share", str(raised.exception))
 
 
+class TestWordCount(unittest.TestCase):
+    """Review round 1, D4: one public word counter, the one verify_element applies to its own floor."""
+
+    def test_the_count_is_accent_and_markup_blind(self):
+        self.assertEqual(quote_match.word_count("La méthode **retenue** est"), 4)
+
+    def test_a_blank_or_non_text_quote_counts_zero(self):
+        self.assertEqual(quote_match.word_count("   "), 0)
+        self.assertEqual(quote_match.word_count(None), 0)
+
+    def test_the_counter_agrees_with_the_floor_of_verify_element(self):
+        # Exactly min_words words reaches the tiers; one word fewer is refused before any tier.
+        self.assertTrue(check("one two words", "one two words")["verified"])
+        self.assertEqual(quote_match.word_count("one two words"), SETTINGS["min_words"])
+        self.assertFalse(check("one two", "one two words")["verified"])
+
+
 if __name__ == "__main__":
     unittest.main()

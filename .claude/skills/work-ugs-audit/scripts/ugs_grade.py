@@ -30,7 +30,6 @@ from rubric_split import item_prompt_text
 from rubric_check import validate, RubricError
 from pdf_annotate import normalize
 import quote_match
-from quote_match import _fold_words
 
 # The one table of validation codes (R5). A code is snake_case, at most 30 characters, never report text.
 # A quote that no tier verifies is no longer an item refusal (review round 2, item 2): it makes its element partial.
@@ -560,7 +559,8 @@ def prepare_elements(elements: List[dict], pages: List[str], settings: Dict[str,
     Outputs:
         Tuple[List[dict], int] - The verified elements (at most max_elements), and the number ignored beyond the cap.
             Each entry: element, verdict, effective, verified, tier, page, page_corrected,
-            tiers_tried and quote.
+            tiers_tried and quote; a present or partial entry also carries quote_words (the accent-folded word
+            count of its quote) and quote_short (that count is under settings["min_words"], plan 31).
     Raises:
         None.
     """
@@ -587,7 +587,7 @@ def prepare_elements(elements: List[dict], pages: List[str], settings: Dict[str,
             # present or partial element carries a quote under grade.quote_min_words. Absent elements carry no quote,
             # so their count is 0 and never checked.
             quote_value = element.get("quote")
-            entry["quote_words"] = words = len(_fold_words(quote_value)) if isinstance(quote_value, str) else 0
+            entry["quote_words"] = words = quote_match.word_count(quote_value)
             # Plan 31, Task 1: the floor of grade.quote_min_words words, decided at preparation so the check needs
             # no settings of its own (a word count is not a character count; the schema cannot express it).
             entry["quote_short"] = words < settings["min_words"]
@@ -783,7 +783,9 @@ def check_grade_answer(
         effective verdict. An item needs at least one verified present or partial element; when no element is present
         or partial, the item is accepted only with a non-empty missing text (review round 2, item 3). The elements must
         cover the checklist or criteria of the item (item 6). A quote no tier verifies is not a refusal here: it only
-        leaves its element unverified. The message names a count, never a quote.
+        leaves its element unverified. A quote under the word floor is: an element the model marked present or
+        partial with fewer than grade.quote_min_words words refuses the item (evidence_missing), tested on the
+        model's verdict before the effective one (plan 31). The message names a count, never a quote.
     Inputs:
         answer: dict - The prepared answer.
         item: dict - The rubric item, with its max_points, its optional flag and its checklist or criteria.
@@ -817,15 +819,18 @@ def check_grade_answer(
     if len(elements) < checklist_count(item):
         return "elements_too_few", "the item asks for more elements than the answer names"
 
+    # Plan 31, Task 1 (review round 1, finding 1): an element the model marked present or partial must carry a quote
+    # of at least grade.quote_min_words words. The test reads the model's verdict, never the effective one: an
+    # unverified partial is effectively absent and an unverified present may be too (unverified_as), and neither
+    # would reach `engaged`. A short quote never verifies, so the refusal stands even when another element verifies,
+    # and it precedes the all-absent exit so an all-partial item with no quotes and a missing text is refused too.
+    if any(entry.get("quote_short") for entry in elements if entry.get("verdict") in PRESENT_VERDICTS):
+        return "evidence_missing", "a present or partial element has no quote of the minimum length"
     engaged = [entry for entry in elements if entry.get("effective") in PRESENT_VERDICTS]
     if not engaged:
         if isinstance(answer.get("missing"), str) and answer["missing"].strip():
             return "ok", ""
         return "evidence_missing", "every element is absent: the item needs its missing text"
-    # Plan 31, Task 1: an element marked present or partial must carry a quote of at least grade.quote_min_words
-    # words. A quote under the floor never verifies, so the refusal stands even when another element verifies.
-    if any(entry.get("quote_short") for entry in engaged):
-        return "evidence_missing", "no present or partial element has a quote found on its page"
     if not any(entry.get("verified") for entry in engaged):
         return "evidence_missing", "no present or partial element has a quote found on its page"
     return "ok", ""
@@ -976,7 +981,7 @@ def _no_answer_record(
     }
 
 
-def _retry_note(ctx: StepContext, code: str, language: str) -> str:
+def _retry_note(ctx: StepContext, code: str, language: str, min_words: Optional[int] = None) -> str:
     """
     Purpose: Build the note that asks the model again after a refusal that names its missing part. The wording lives in
         the retry_grade_item prompt file, never in code (R6).
@@ -991,7 +996,10 @@ def _retry_note(ctx: StepContext, code: str, language: str) -> str:
     """
     section = RETRY_SECTION_BY_CODE[code]
     template = prompt_section(ctx.prompts["retry_grade_item"], f"{language}_{section}")
-    return fill(template, {}).strip()
+    # The evidence note names the configured quote floor (review round 1, finding 3); a section with no slot takes
+    # no value, and a slot with no value is a PromptError (R3), never a guessed number.
+    values = {"MIN_WORDS": str(min_words)} if "{{MIN_WORDS}}" in template and min_words is not None else {}
+    return fill(template, values).strip()
 
 
 def _verified_count(answer: dict) -> int:
@@ -1273,7 +1281,7 @@ def grade_item(
         if best is None or support >= best[2]:
             best = (answer, code, support)
         last_error_reason = message
-        last_retry_note = _retry_note(ctx, code, language) if code in RETRY_SECTION_BY_CODE else ""
+        last_retry_note = _retry_note(ctx, code, language, quote_settings["min_words"]) if code in RETRY_SECTION_BY_CODE else ""
 
     attempts = ctx.grade_retries + 1
     # Review round 1, finding 3: an answer that fails only on the comment scope or on the minimum elements is kept as

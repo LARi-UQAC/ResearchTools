@@ -8,11 +8,11 @@ Your previous answer names too few of the elements this item asks for. List ever
 
 ## fr_evidence
 
-Aucun élément de ta réponse précédente n'est appuyé par une citation trouvée sur sa page, et l'élément n'est pas absent de tout. Relis les pages, et pour chaque élément present ou partial donne sa page et une citation exacte de douze mots au plus, copiée telle quelle.
+Dans ta réponse précédente, au moins un élément present ou partial n'a pas de citation utilisable : elle est absente, trop courte, ou introuvable sur sa page. Relis les pages, et pour chaque élément present ou partial donne sa page et une citation exacte, copiée telle quelle, d'au moins {{MIN_WORDS}} mots et de douze mots au plus.
 
 ## en_evidence
 
-None of the elements of your previous answer is backed by a quote found on its page, and not every element is absent. Read the pages again, and for each present or partial element give its page and a quote of twelve words at most, copied exactly.
+In your previous answer, at least one present or partial element has no usable quote: it is missing, too short, or not found on its page. Read the pages again, and for each present or partial element give its page and a quote copied exactly, of at least {{MIN_WORDS}} words and of twelve words at most.
 
 ## fr_not_applicable
 

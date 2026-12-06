@@ -177,9 +177,9 @@ def figure_item_schema(base: Dict[str, Any], sent_ids: List[str]) -> Dict[str, A
         The same defect class the per-item grading schema closed for element ids (review round 3, fa518f7), closed
         here for figure criteria: an answer omitting a sent criterion can no longer validate. The static schema file
         stays unchanged for every other caller; a call with no sent criteria (a table_image judged on its kind
-        alone) keeps the base schema. A base without a criteria array to constrain (the test harness passes an empty
-        dict) is returned unchanged rather than refused: _valid_figure_answer remains the acceptance gate, and the
-        schema is an additional constraint the real schema file carries.
+        alone) keeps the base schema. When criteria are sent, a base with no criteria array to constrain is an
+        explicit error (R3, as item_schema does), never a silent return: the constraint would vanish unnoticed.
+        _valid_figure_answer remains the acceptance gate beside the schema.
 
     Inputs:
         base (dict): the figure schema of schemas.json; never changed.
@@ -189,7 +189,8 @@ def figure_item_schema(base: Dict[str, Any], sent_ids: List[str]) -> Dict[str, A
         schema (dict): the schema to send with this figure's call.
 
     Raises:
-        None.
+        ValueError: when criteria are sent and the base schema has no properties.criteria.items.properties to
+            constrain.
     --------------------------------------------------------------------------
     """
     if not sent_ids:
@@ -200,7 +201,8 @@ def figure_item_schema(base: Dict[str, Any], sent_ids: List[str]) -> Dict[str, A
         entry = criteria["items"]
         entry["properties"]
     except (KeyError, TypeError):
-        return base
+        raise ValueError("the figure schema has no properties.criteria.items.properties: "
+                         "the sent criteria cannot be forced (prompts/schemas.json, key figure)") from None
     criteria["minItems"] = len(sent_ids)
     criteria["maxItems"] = len(sent_ids)
     required = list(entry.get("required", []))
@@ -350,6 +352,8 @@ def _judge_figure(record: Dict[str, Any], fig: Dict[str, Any], criteria: List[Di
         if "all" not in crit["applies_to"] and record["kind"] not in crit["applies_to"]:
             record["criteria"][cid] = {"verdict": "not_applicable", "reason": "not_applicable_to_kind"}
         elif item is None:
+            # Defensive only: an accepted answer holds every sent id exactly once (_valid_figure_answer), so this
+            # branch is not reachable from a model answer; it stays so a future relaxation fails visibly, not silently.
             record["criteria"][cid] = {"verdict": "not_run", "reason": "no_answer"}
         else:
             reason = item.get("reason", "")

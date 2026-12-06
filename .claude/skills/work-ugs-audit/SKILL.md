@@ -95,7 +95,10 @@ found in order) and a fuzzy tier (accent-folded words in order, share `grade.quo
 `grade.quote_min_chars` and `grade.quote_min_words`; the page searched is the named page within `grade.quote_page_window`;
 a quote over `grade.quote_max_words` skips the fuzzy tier; at most `grade.max_elements` elements are verified. An unverified
 present element counts as `grade.unverified_present_counts_as`, an unverified partial one counts as absent, so a quote that
-cannot be found costs that element and never refuses the item. The code computes the level from the verdicts (`assets/grade_levels.json`):
+cannot be found costs that element and never refuses the item. A quote that is absent or shorter than `grade.quote_min_words`
+words on a present or partial element is different (plan 31): the model is asked again once, naming the floor, and a second
+failure refuses the item with `evidence_missing`, even when another element verifies, so an item once graded `ok` with such a
+quote can now be `not_run`. The code computes the level from the verdicts (`assets/grade_levels.json`):
 all present gives `complete_correct`, none present or partial gives `absent`, otherwise the share of present elements (a
 partial one counts `partial_weight`) selects a band. `exemplary` comes only from an explicit `exceptional` claim, and only when
 every element is present and every quote is verified; a refused proof never keeps it. The points come from the elements, not

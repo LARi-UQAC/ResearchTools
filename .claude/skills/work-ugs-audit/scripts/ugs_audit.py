@@ -48,46 +48,71 @@ def audit_item(
         NotRun: If the model fails with an unretryable error.
         PromptError: If the audit prompt holds the language slot and no language is given.
     """
-    # Review round 2, item 5: the cited pages are always joined with the pages the selection keeps within the budget,
-    # so an auditor never judges a grade on the cited pages alone; each quote is paired with its element name.
-    budget = ctx.window_tokens - ctx.reserve_tokens
-    cited = []
-    for ev in record.get("evidence") or []:
-        page = ev.get("page") if isinstance(ev, dict) else None
-        if isinstance(page, int) and not isinstance(page, bool):
-            cited.append(page)
-    selected = select_pages(item, pages, budget, ctx.count, ctx.min_word_len)
-    evidence_pages = sorted(set(cited) | set(selected))
-    evidence_text = page_blocks(pages, evidence_pages) if evidence_pages else ""
-    quotes = []
-    for ev in record.get("evidence") or []:
-        if isinstance(ev, dict) and isinstance(ev.get("quote"), str):
-            quotes.append(f"- {ev.get('element', '(element)')} (page {ev.get('page')}): {ev['quote']}")
-    if quotes:
-        evidence_text = evidence_text + "\n\nQuotes by element:\n" + "\n".join(quotes)
-
     # The auditor judges the grade, not the bookkeeping of its validation (plan 12, R12): these keys stay in the
     # saved record, which audit_report copies, and never reach the prompt.
     record_for_prompt = {k: v for k, v in record.items()
                          if k not in ("audit", "flag", "validation", "attempts", "model_score", "audit_reason",
                                       "audit_regrade_reason")}
-    
+
     prompt_template = ctx.prompts["audit_item"]
     schema = ctx.schemas["audit_item"]
     values = {
         "ITEM": item_prompt_text(item),
-        "GRADE_RECORD": json.dumps(record_for_prompt),
-        "EVIDENCE_PAGES": evidence_text
+        "GRADE_RECORD": json.dumps(record_for_prompt)
     }
     if "{{%s}}" % LANGUAGE_SLOT in prompt_template:
         if not language:
             raise PromptError(f"audit prompt needs the report language for slot {LANGUAGE_SLOT}")
         values[LANGUAGE_SLOT] = language
 
+    # Plan 34 (2026-12-06): the budget is what the WHOLE prompt may hold, as grade_item budgets its own. The template,
+    # the record and the quotes are counted once and taken off the window first; the pages get the rest.
+    budget = ctx.window_tokens - ctx.reserve_tokens
+    quotes = _quotes_block(record)
+
+    def build(numbers: List[int]) -> str:
+        """
+        --------------------------------------------------------------------------
+        Purpose:
+            The audit prompt with the given 1-based page numbers in its evidence slot, followed by the quotes.
+        Inputs:
+            numbers (List[int]): the pages to show, in the order given.
+        Outputs:
+            prompt (str): the filled audit prompt.
+        Raises:
+            PromptError: If the template and the values do not match.
+        --------------------------------------------------------------------------
+        """
+        evidence = (page_blocks(pages, numbers) if numbers else "") + quotes
+        return fill(prompt_template, {**values, "EVIDENCE_PAGES": evidence})
+
+    overhead = _count_or_none(ctx.count, build([]))
+    if overhead is None or overhead > budget:
+        return _not_run_over_budget()
+    page_budget = budget - overhead
+
+    whole = _count_or_none(ctx.count, page_blocks(pages, list(range(1, len(pages) + 1))))
+    if whole is not None and whole <= page_budget:
+        cited_kept, extra = [], list(range(1, len(pages) + 1))
+    else:
+        cited_kept, extra = _budgeted_pages(item, record, pages, page_budget, ctx)
+
+    # The final prompt is counted once. A few tokens of joins can separate the sum of the parts from the whole, so
+    # the least important page goes first: a keyword page, then the highest cited page, until the prompt fits.
+    while True:
+        prompt_tokens = _count_or_none(ctx.count, build(sorted(cited_kept + extra)))
+        if prompt_tokens is not None and prompt_tokens <= budget:
+            break
+        if extra:
+            extra.pop()
+        elif cited_kept:
+            cited_kept.pop()
+        else:
+            return _not_run_over_budget()
+    prompt = build(sorted(cited_kept + extra))
+
     last_error = None
     for attempt in range(ctx.audit_retries + 1):
-        prompt = fill(prompt_template, values)
-        
         try:
             answer = call(prompt, schema)
             verdict = answer.get("verdict")
@@ -98,15 +123,134 @@ def audit_item(
                 "reason": answer.get("reason", "")
             }
         except NotRun as e:
+            # The bridge refused the prompt as over_budget (the window of the model): asking again sends the same
+            # prompt, so the item is recorded not_run and the run goes on, as grade_item does (plan 34).
+            if e.kind == "over_budget":
+                return _not_run_over_budget()
             if not e.retryable:
                 raise
             last_error = e
             continue
-            
+
     return {
         "verdict": "not_run",
         "reason": last_error.reason if last_error else "exhausted retries"
     }
+
+
+def _quotes_block(record: dict) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The "Quotes by element" block of an audit prompt, one line per quote, each paired with its element name.
+    Inputs:
+        record (dict): a grade record whose evidence entries may carry an element, a page and a quote.
+    Outputs:
+        block (str): the block with its leading blank lines, or "" when no evidence entry holds a quote.
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    quotes = []
+    for ev in record.get("evidence") or []:
+        if isinstance(ev, dict) and isinstance(ev.get("quote"), str):
+            quotes.append(f"- {ev.get('element', '(element)')} (page {ev.get('page')}): {ev['quote']}")
+    return ("\n\nQuotes by element:\n" + "\n".join(quotes)) if quotes else ""
+
+
+def _cited_pages(record: dict) -> List[int]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The pages the evidence of a grade record cites, in ascending order, without duplicates.
+    Inputs:
+        record (dict): a grade record; an evidence page that is not an int, or is a bool, is ignored.
+    Outputs:
+        pages (List[int]): the cited page numbers, ascending.
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    cited = set()
+    for ev in record.get("evidence") or []:
+        page = ev.get("page") if isinstance(ev, dict) else None
+        if isinstance(page, int) and not isinstance(page, bool):
+            cited.add(page)
+    return sorted(cited)
+
+
+def _count_or_none(count: Callable[[str], int], text: str) -> Optional[int]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The token count of a text, or None when the bridge refuses the text as over_budget (the truncation signature).
+    Inputs:
+        count (Callable[[str], int]): the token counter of the step context.
+        text (str): the text to count.
+    Outputs:
+        tokens (int or None): the count, or None for an over_budget refusal.
+    Raises:
+        NotRun: For any refusal other than over_budget (an unreachable daemon, for example).
+    --------------------------------------------------------------------------
+    """
+    try:
+        return count(text)
+    except NotRun as e:
+        if e.kind == "over_budget":
+            return None
+        raise
+
+
+def _not_run_over_budget() -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The audit result of an item whose prompt cannot fit the window, whatever pages are kept.
+    Inputs:
+        None.
+    Outputs:
+        result (dict): {verdict: "not_run", reason: "over_budget"}.
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    return {"verdict": "not_run", "reason": "over_budget"}
+
+
+def _budgeted_pages(item: dict, record: dict, pages: List[str], page_budget: int, ctx: StepContext) -> tuple:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Choose the pages of an audit prompt that does not fit whole: the cited pages first, in page order, until the
+        first one that no longer fits; then the keyword pages with the budget left.
+    Details:
+        The keyword pages come from select_pages run on the pages not yet kept, so its own block labels can differ
+        by a few characters from the final prompt. The caller counts the final prompt and trims if needed.
+    Inputs:
+        item (dict): the rubric item, for its keywords.
+        record (dict): the grade record, for its cited pages.
+        pages (List[str]): the page texts.
+        page_budget (int): the tokens the pages may use, after the template, the record and the quotes.
+        ctx (StepContext): the context of the step.
+    Outputs:
+        result (tuple): (cited_kept, extra), two ascending lists of 1-based page numbers.
+    Raises:
+        NotRun: For any refusal other than over_budget, from the counter.
+    --------------------------------------------------------------------------
+    """
+    cited_kept: List[int] = []
+    used = 0
+    for number in _cited_pages(record):
+        if not 1 <= number <= len(pages):
+            continue
+        tokens = _count_or_none(ctx.count, page_blocks(pages, [number]))
+        if tokens is None or used + tokens > page_budget:
+            break
+        cited_kept.append(number)
+        used += tokens
+    rest = [n for n in range(1, len(pages) + 1) if n not in cited_kept]
+    chosen = select_pages(item, [pages[n - 1] for n in rest], page_budget - used, ctx.count, ctx.min_word_len)
+    return cited_kept, sorted(rest[i - 1] for i in chosen)
 
 def audit_fingerprint(record: Dict[str, Any]) -> str:
     """

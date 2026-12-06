@@ -275,6 +275,28 @@ class PreparationTests(unittest.TestCase):
         self.assertIn("Le réseau", self.report_file("pages", "p002.md").read_text(encoding="utf-8"))
         self.assertFalse(self.report_file("excluded", "p002.md").exists())
 
+    def test_a_page_whose_markdown_is_far_longer_than_its_pdf_text_is_warned_and_recorded(self):
+        # Owner, 2026-12-06: a table of 3417 PDF characters became 178541 Markdown characters on a real report.
+        with patch.object(report_prepare, "enrich_page_text", side_effect=lambda text, *a, **k: text * 400):
+            results = prepare(self.reports, self.work, hooks=_hooks())
+        meta = json.loads(self.report_file("report_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual([w["page"] for w in meta["page_warnings"]], [2])
+        self.assertEqual(meta["page_warnings"][0]["kind"], "too_long")
+        self.assertEqual(results[0]["warnings"], meta["page_warnings"])
+
+    def test_ordinary_pages_give_no_character_warning(self):
+        results = prepare(self.reports, self.work, hooks=_hooks())
+        meta = json.loads(self.report_file("report_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["page_warnings"], [])
+        self.assertEqual(results[0]["warnings"], [])
+
+    def test_the_excluded_pages_are_not_compared(self):
+        # The cover and the signature page hold a marker in place of their text: the ratio would be near zero.
+        prepare(self.reports, self.work, hooks=_hooks())
+        meta = json.loads(self.report_file("report_meta.json").read_text(encoding="utf-8"))
+        self.assertNotIn(1, [w["page"] for w in meta["page_warnings"]])
+        self.assertNotIn(3, [w["page"] for w in meta["page_warnings"]])
+
     def test_front_roles_written_to_meta(self):
         """Issue 126 plan 10 F1: the front-matter pages are recorded in report_meta.json (fictitious list page)."""
         list_text = "Liste des figures\nFigure 1 Schema du montage ........ 4\nFigure 2 Courbe mesuree ........ 6\nFigure 3 Bloc ........ 8"

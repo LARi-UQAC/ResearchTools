@@ -31,6 +31,7 @@ import count_check  # noqa: E402
 import count_loop  # noqa: E402
 import front_matter  # noqa: E402
 import front_pages  # noqa: E402
+import page_check  # noqa: E402
 import page_roles  # noqa: E402
 import text_quality  # noqa: E402
 import ugs_config  # noqa: E402
@@ -69,6 +70,9 @@ CONFIG_KEYS = (
     "text.min_words_per_page",
     "text.ocr_dpi",
     "pages.small_image_max_area_ratio",
+    "pages.char_ratio_min",
+    "pages.char_ratio_max",
+    "pages.char_check_min_pdf_chars",
 )
 
 
@@ -1063,7 +1067,9 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
         hooks (PrepHooks): the OCR page call and the element finder.
     Outputs:
         dict: 'report_id', 'pages' (count), 'empty_pages' (1-based numbers of the pages with no text layer before
-        repair) and, for a refused report only, 'refused' (the reason, which names the id and never the file).
+        repair), 'warnings' (the pages whose Markdown holds far more or far fewer characters than their PDF page,
+        from page_check, also kept in report_meta.json under 'page_warnings') and, for a refused report only,
+        'refused' (the reason, which names the id and never the file).
         Side effects: writes the page files, the excluded folder, elements.json and report_meta.json of the report
         (none for a refused report). report_meta.json lists the empty pages still unreadable after OCR under
         'unreadable_pages'.
@@ -1163,23 +1169,32 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
     _write_atomic(report_dir / settings["reports.elements_file_name"],
                   json.dumps(elements, indent=2, ensure_ascii=False))
 
+    final_texts: List[str] = []
     for number, text in enumerate(new_texts, start=1):
         page_path = report_dir / PAGES_FOLDER / f"{PAGE_FILE_PREFIX}{number:0{settings['reports.page_digits']}d}.md"
         if number in reasons:
             marker = settings["text.excluded_marker"].format(reason=reasons[number])
             _write_atomic(page_path, marker)
             _write_atomic(excluded_dir / page_path.name, texts[number - 1])
+            final_texts.append(marker)
         else:
-            _write_atomic(page_path, enrich_page_text(text, tables_on_page(elements, number), language,
-                                                      minimum_anchor, table_texts))
+            final = enrich_page_text(text, tables_on_page(elements, number), language, minimum_anchor, table_texts)
+            _write_atomic(page_path, final)
+            final_texts.append(final)
+    # Owner, 2026-12-06: each converted page is compared with the characters of its PDF page, before anything is
+    # graded; a page far outside the usual ratio is a warning (recorded here, printed by the driver).
+    page_warnings = page_check.check_pages(
+        page_check.pdf_page_chars(pdf_file), final_texts, set(reasons), settings["pages.char_ratio_min"],
+        settings["pages.char_ratio_max"], settings["pages.char_check_min_pdf_chars"])
 
     unreadable_pages = [entry["page"] for entry in quality if entry["empty"]]
     meta = {"language": language, "excluded_pages": excluded, "text_quality": quality,
+            "page_warnings": page_warnings,
             "tables_dropped": _tables_dropped(report_dir),
             "unreadable_pages": unreadable_pages, "front_roles": front_roles, **declared,
             "figure_attempts": figure_attempts, **count_check.compare_counts(declared, elements)}
     _write_atomic(report_dir / settings["reports.meta_file_name"], json.dumps(meta, indent=2, ensure_ascii=False))
-    return {"report_id": report_id, "pages": len(texts), "empty_pages": empty_pages}
+    return {"report_id": report_id, "pages": len(texts), "empty_pages": empty_pages, "warnings": page_warnings}
 
 
 def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None) -> list[dict]:

@@ -8,10 +8,7 @@
 .DESCRIPTION
     Load it with dot-sourcing (. .\scripts\local\claude-switch.ps1). Run
     directly, it loads no function, prints the two correct lines in red and
-    exits 2, naming any argument it ignored (2026-11-28). A dot-sourced load in
-    an interactive shell then shows a numbered menu (Show-ClaudeSwitchMenu) that
-    launches the chosen identity; set RT_CLAUDE_SWITCH_NO_MENU to any value to
-    load the functions without the menu.
+    exits 2, naming any argument it ignored (2026-11-28).
 
     Three dot-sourced functions: claude-ollama (alias claude-local) redirects
     Claude Code to a model served locally by Ollama, claude-augure switches to
@@ -885,60 +882,8 @@ function claude-cloud {
 
 Set-Alias claude-local claude-ollama   # both names work
 
-function Show-ClaudeSwitchMenu {
-    <#
-    .SYNOPSIS
-        Offers the identities as a numbered menu, reads one answer and launches the chosen one.
-
-    .DESCRIPTION
-        The entries are data: a label and the scriptblock that calls the function directly
-        (claude-cloud, claude-ollama, claude-augure with its profile). The answer goes through
-        Read-AugureChoice and ConvertTo-AugureIndex. An answer that is not a whole number from
-        1 to the entry count is refused in red: nothing is launched, nothing is repeated and
-        no default is taken (R8). The last entry launches nothing and leaves the three functions
-        loaded.
-
-    Inputs:
-        None. Reads one answer from the operator through Read-AugureChoice.
-
-    Outputs:
-        None. Launches claude through the chosen function, or prints the refusal or the
-        stay-in-this-shell line and returns.
-    #>
-    $entries = @(
-        [pscustomobject]@{ Label = 'Anthropic cloud (claude-cloud)';               Action = { claude-cloud } },
-        [pscustomobject]@{ Label = 'Local Ollama (claude-local)';                  Action = { claude-ollama } },
-        [pscustomobject]@{ Label = 'AugureAI dev (claude-augure -Profile dev)';    Action = { claude-augure -Profile 'dev' } },
-        [pscustomobject]@{ Label = 'AugureAI chat (claude-augure -Profile chat)';  Action = { claude-augure -Profile 'chat' } },
-        [pscustomobject]@{ Label = 'Stay in this shell (nothing launched)';        Action = $null }
-    )
-    $stayIndex = $entries.Count - 1
-
-    Write-Host "Which identity should Claude Code use?" -ForegroundColor Magenta
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        Write-Host ("  {0}. {1}" -f ($i + 1), $entries[$i].Label)
-    }
-    $answer = Read-AugureChoice -Prompt "Identity number"
-    $index = ConvertTo-AugureIndex -Answer $answer -Count $entries.Count
-    if ($index -lt 0) {
-        Write-Host "'$answer' is not a number between 1 and $($entries.Count). Nothing was launched and nothing was switched; the three functions stay loaded." -ForegroundColor Red
-        return
-    }
-    if ($index -eq $stayIndex) {
-        Write-Host "Nothing was switched. The three functions stay loaded: claude-cloud, claude-local, claude-augure -Profile dev." -ForegroundColor Green
-        return
-    }
-    & $entries[$index].Action
-}
-
 # --- Confirmation (owner, 2026-11-28: never silent) ---
-# A dot-source that prints nothing reads like a failure. Say what loaded.
-# The three functions stay loaded after the menu, whatever is chosen.
-Write-Host "claude-switch loaded into this shell: claude-local, claude-augure, claude-cloud stay available after the menu below, whatever you choose. Loading itself launches nothing: a menu answer starts claude, and a non-interactive shell is offered no menu." -ForegroundColor Green
-
-# --- Menu (interactive dot-source only) ---
-# Shown only when the shell can answer (UserInteractive, stdin not redirected) and the
-# operator has not set RT_CLAUDE_SWITCH_NO_MENU (the verifier sets it so its dot-sources never prompt).
-if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and [string]::IsNullOrEmpty($env:RT_CLAUDE_SWITCH_NO_MENU)) {
-    Show-ClaudeSwitchMenu
-}
+# A dot-source that prints nothing reads like a failure. Say what loaded,
+# and how to undo it. Echoed on every dot-source by design: cheap, and a
+# shell with the functions already loaded is rare enough to accept a repeat.
+Write-Host "claude-switch loaded into this shell: claude-local, claude-augure, claude-cloud available (claude-cloud returns to the cloud). Loading does NOT switch: exit the running Claude Code first, then type claude-cloud, claude-local or claude-augure -Profile dev (each starts a new claude)." -ForegroundColor Green

@@ -440,5 +440,30 @@ class TestCommentLanguage(unittest.TestCase):
         self.assertEqual(record["comment_language_replaced"], 0)
 
 
+class TestFinalResultKeepsPages(unittest.TestCase):
+    """The final result of a language run carries `pages`, so --retry-blocked can remove only the pages not run."""
+
+    def test_final_result_has_every_page_and_marks_the_failed_one(self):
+        """
+        Purpose: a run where page 1 fails and page 2 answers returns `pages` with both records; only page 1 is not_run.
+        Inputs: fictitious pages, a fake model failing page 1 three times (retryable) and answering page 2.
+        Outputs: asserts the `pages` keys and their not_run flags on the function's own return value.
+        Raises: AssertionError when the final result lacks `pages` or flags the wrong page.
+        """
+        ctx = make_ctx(retries=2)
+        entries = [{"code": "SP", "label_fr": "Ortho", "label_en": "Spelling", "severity": "minor"}]
+        call = FakeCall([
+            NotRun("unparsable", "Bad JSON"),
+            NotRun("unparsable", "Bad JSON"),
+            NotRun("unparsable", "Bad JSON"),
+            {"findings": []},
+        ])
+        result = ugs_language.language_report(["Page 1", "Page 2"], call, ctx, entries, "en")
+        self.assertEqual(sorted(result["pages"]), ["1", "2"])
+        self.assertTrue(result["pages"]["1"]["not_run"])
+        self.assertFalse(result["pages"]["2"]["not_run"])
+        self.assertEqual(result["not_run"], [1])
+
+
 if __name__ == "__main__":
     unittest.main()

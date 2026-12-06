@@ -252,6 +252,30 @@ def _budgeted_pages(item: dict, record: dict, pages: List[str], page_budget: int
     chosen = select_pages(item, [pages[n - 1] for n in rest], page_budget - used, ctx.count, ctx.min_word_len)
     return cited_kept, sorted(rest[i - 1] for i in chosen)
 
+def _unflagged(record: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        A copy of a grade record with the outcome of an earlier audit removed: the flag is False and the reasons of
+        the auditor are dropped, so the verdict about to be written is the only one the record carries.
+    Details:
+        A record saved flagged without a reason is audited again (plan 30); without this, an auditor that now agrees
+        would leave `audit: agree` beside `flag: true`, and the audit line would block on a contradiction.
+    Inputs:
+        record (dict): a grade record.
+    Outputs:
+        copy (dict): the record with `flag` False and no `audit_reason` or `audit_regrade_reason`.
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    copy = dict(record)
+    copy["flag"] = False
+    copy.pop("audit_reason", None)
+    copy.pop("audit_regrade_reason", None)
+    return copy
+
+
 def audit_fingerprint(record: Dict[str, Any]) -> str:
     """
     Purpose: The fingerprint of a graded record as it stood when it was audited: its score and the ids and effective
@@ -332,7 +356,7 @@ def audit_report(
         audit_result = audit_item(item, record, pages, call, ctx, language)
         
         if audit_result["verdict"] == "agree":
-            new_record = dict(record)
+            new_record = _unflagged(record)
             new_record["audit"] = "agree"
             new_record["audit_fingerprint"] = audit_fingerprint(record)
             items.append(new_record)
@@ -364,7 +388,7 @@ def audit_report(
                 # If grade_item raises NotRun, it means it failed completely.
                 # Let's mark as not_run and flag? Or just not_run?
                 # Let's mark as not_run to be safe, as we don't have a valid regrade.
-                new_record = dict(record)
+                new_record = _unflagged(record)
                 new_record["audit"] = "not_run"
                 items.append(new_record)
                 if on_item:
@@ -384,7 +408,7 @@ def audit_report(
             elif audit_result_2["verdict"] == "not_run":
                 # Plan 34, review round 1: a second audit that did not run is a run failure, not a disagreement. The
                 # first record is kept unflagged, with no reason and no fingerprint, so the next run audits it again.
-                new_record = dict(record)
+                new_record = _unflagged(record)
                 new_record["audit"] = "not_run"
                 items.append(new_record)
                 if on_item:
@@ -405,7 +429,7 @@ def audit_report(
                 
         else:
             # not_run
-            new_record = dict(record)
+            new_record = _unflagged(record)
             new_record["audit"] = "not_run"
             items.append(new_record)
             if on_item:

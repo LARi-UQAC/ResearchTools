@@ -13,23 +13,62 @@ import batch_stats
 import ugs_ledger
 from ugs_run import STEPS, _load_json
 
-OPEN = " "
-BLOCKED = "!"
+# The ledger owns its marks: the first is an open line and the last a blocked one.
+OPEN, BLOCKED = ugs_ledger.MARKS[0], ugs_ledger.MARKS[-1]
 GRADE_PREFIX = "grade "
 FIGURE_PREFIX = "figure "
 
 
 def _empty() -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The result of reopen_blocked when nothing was reopened.
+    Inputs:
+        None.
+    Outputs:
+        result (dict): `grade`, `language` and `figures` as empty lists, `audit` and `assemble` as False.
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
     return {"grade": [], "language": [], "figures": [], "audit": False, "assemble": False}
 
 
 def _save(path: Path, data: Any, dry_run: bool) -> None:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Write a result file atomically, unless this is a dry run.
+    Inputs:
+        path (Path): the file to write.
+        data (Any): the JSON document.
+        dry_run (bool): True writes nothing.
+    Outputs:
+        None. The file is replaced as a side effect when dry_run is False.
+    Raises:
+        OSError: when the file cannot be written.
+    --------------------------------------------------------------------------
+    """
     if not dry_run:
         batch_stats.write_json_atomic(path, data)
 
 
 def _retry_grade(loop_dir: Path, ids: List[str], dry_run: bool) -> None:
-    """Remove the not_run records of the blocked grade lines; a rated record is never removed."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Remove the not_run records of the blocked grade lines; a rated record is never removed.
+    Inputs:
+        loop_dir (Path): the loop folder of the report.
+        ids (List[str]): the item ids of the blocked grade lines.
+        dry_run (bool): True writes nothing.
+    Outputs:
+        None. grade.json is rewritten without those records when any was removed.
+    Raises:
+        OSError: when grade.json cannot be written.
+    --------------------------------------------------------------------------
+    """
     path = loop_dir / "grade.json"
     doc = _load_json(path)
     if not doc:
@@ -41,7 +80,19 @@ def _retry_grade(loop_dir: Path, ids: List[str], dry_run: bool) -> None:
 
 
 def _retry_language(loop_dir: Path, dry_run: bool) -> List[int]:
-    """Remove the pages that did not run from language.json and return their numbers."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Remove the pages that did not run from language.json and return their numbers.
+    Inputs:
+        loop_dir (Path): the loop folder of the report.
+        dry_run (bool): True writes nothing.
+    Outputs:
+        failed (List[int]): the page numbers removed, ascending; language.json is rewritten without them.
+    Raises:
+        OSError: when language.json cannot be written.
+    --------------------------------------------------------------------------
+    """
     path = loop_dir / "language.json"
     doc = _load_json(path)
     if not doc:
@@ -55,13 +106,31 @@ def _retry_language(loop_dir: Path, dry_run: bool) -> List[int]:
 
 
 def _retry_figures(loop_dir: Path, ids: List[str], dry_run: bool) -> None:
-    """Remove the records of the blocked figure lines that hold a not_run criterion; a clean record is kept."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Remove the records of the blocked figure lines that hold a not_run criterion; a clean record is kept.
+    Inputs:
+        loop_dir (Path): the loop folder of the report.
+        ids (List[str]): the figure ids of the blocked figure lines.
+        dry_run (bool): True writes nothing.
+    Outputs:
+        None. figures.json is rewritten without those records when any was removed.
+    Raises:
+        OSError: when figures.json cannot be written.
+    --------------------------------------------------------------------------
+    """
     path = loop_dir / "figures.json"
     doc = _load_json(path)
     if not doc:
         return
 
     def has_not_run(record: dict) -> bool:
+        """
+        Purpose: True when a figure record holds a criterion that did not run.
+        Inputs: record (dict): a figure record.
+        Outputs: result (bool): the answer.
+        """
         return any(result.get("verdict") == "not_run" for result in (record.get("criteria") or {}).values())
 
     kept = [record for record in doc.get("figures", [])

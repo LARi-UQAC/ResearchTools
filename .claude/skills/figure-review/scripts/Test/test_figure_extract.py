@@ -216,7 +216,7 @@ class _StubTable:
             raise ValueError("min() arg is an empty sequence")
         return self._bbox
 
-    def to_markdown(self):
+    def to_markdown(self, clean=False, fill_empty=True):
         if not self.cells:
             raise ValueError("min() arg is an empty sequence")
         return self._markdown
@@ -233,12 +233,47 @@ class TestTablesWithoutCells(unittest.TestCase):
 
     def test_table_whose_markdown_fails_is_dropped(self):
         broken = _StubTable([(0, 0, 1, 1)])
-        broken.to_markdown = lambda: (_ for _ in ()).throw(ValueError("empty"))
+        broken.to_markdown = lambda **kwargs: (_ for _ in ()).throw(ValueError("empty"))
         kept, dropped = figure_extract._usable_tables([broken])
         self.assertEqual((kept, dropped), ([], 1))
 
     def test_no_table_gives_no_drop(self):
         self.assertEqual(figure_extract._usable_tables([]), ([], 0))
+
+
+class TestMergedCellIsWrittenOnce(unittest.TestCase):
+    """Owner, 2026-12-06: a full-page table of 36 rows and 46 columns with merged cells became 173024 characters
+    instead of 5555, because PyMuPDF `to_markdown` copies the text of a merged cell into every cell it spans by
+    default. The page then exceeded the window and stopped the run. Fictitious PDF only (R34)."""
+
+    LABEL = "Group label"
+
+    def _table(self):
+        import fitz
+        page = fitz.open().new_page(width=600, height=400)
+        x0, y0, cols, rows, width, height = 50, 50, 6, 5, 70, 40
+        for r in range(rows + 1):
+            for c in range(cols):
+                if r in (0, rows) or c > 0:  # the first column has no line inside: its cell spans every row
+                    page.draw_line((x0 + c * width, y0 + r * height), (x0 + (c + 1) * width, y0 + r * height))
+        for c in range(cols + 1):
+            page.draw_line((x0 + c * width, y0), (x0 + c * width, y0 + rows * height))
+        page.insert_text((x0 + 4, y0 + 2 * height), self.LABEL)
+        for r in range(rows):
+            for c in range(1, cols):
+                page.insert_text((x0 + c * width + 8, y0 + r * height + 25), f"r{r}c{c}")
+        return page.find_tables().tables
+
+    def test_the_text_of_a_merged_cell_appears_once_in_the_markdown(self):
+        kept, dropped = figure_extract._usable_tables(self._table())
+        self.assertEqual((len(kept), dropped), (1, 0))
+        self.assertEqual(kept[0][1].count(self.LABEL), 1)
+
+    def test_the_other_cells_are_still_all_there(self):
+        kept, _ = figure_extract._usable_tables(self._table())
+        for r in range(5):
+            for c in range(1, 6):
+                self.assertIn(f"r{r}c{c}", kept[0][1])
 
 
 if __name__ == '__main__':

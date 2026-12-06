@@ -201,7 +201,7 @@ or an error text.
 ## Scripts
 
 `ugs_driver.py` (command line), `ugs_run.py` (the steps of one report), `ugs_ledger.py` (the step ledger),
-`ugs_grade.py`, `ugs_audit.py`, `ugs_retry.py` (`run --retry-blocked`), `ugs_language.py`, `ugs_figures.py`, `ugs_assemble.py` (one module per step),
+`ugs_grade.py`, `ugs_audit.py`, `ugs_retry.py` (`run --retry-blocked`), `ugs_blocked.py` (the lines under a `failed` or `blocked` report in the `auto` output: the blocked ledger line, its code, why and which file, from `assets/blocked_reasons.json`), `ugs_language.py`, `ugs_figures.py`, `ugs_assemble.py` (one module per step),
 `ugs_bridge.py` (the model call, reusing the bridge helpers of `loop-engineer`), `ugs_text.py`, `ugs_config.py`,
 `report_prepare.py`, `rubric_check.py`, `grade_total.py`, `batch_stats.py`, `ref_check.py`, `pdf_annotate.py`,
 `pdf_annex.py`, `vision_probe.py`, `crossref_checks.py`, `front_pages.py`, `front_matter.py`, `count_check.py`,

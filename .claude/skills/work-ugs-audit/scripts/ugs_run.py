@@ -26,6 +26,7 @@ from ugs_bridge import NotRun
 from ugs_config import load as load_config, default_path as default_config_path
 from ugs_tables import load_elements
 from page_roles import LANGUAGES
+from ugs_blocked import raised_in
 
 STEPS = ("grade", "language", "figures", "audit", "assemble")
 DEFAULT_LANGUAGE = "en"
@@ -552,7 +553,8 @@ def run_report(
 
     Outputs:
         summary (dict): `report_id`, `status` (`done` or `failed`) and `steps`, a map of each step to
-        `done`, `blocked` or `skipped`. It holds no text of the report. A report whose metadata is refused
+        `done`, `blocked` or `skipped`, and, for a step that raised, `error` (`type` and `where`, a file name and a
+        line of the toolkit, never the message). It holds no text of the report. A report whose metadata is refused
         is `failed` with a `reason` naming the key or the file (never report text) and no step run. A report
         whose language cannot be decided is `failed` with the reason `<report id>: language undecidable`. A report
         with no pages folder, or an empty one, is `failed` with the reason `<report id>: pages missing`.
@@ -596,5 +598,8 @@ def run_report(
             note = getattr(exc, "ledger_note", None) or "error=" + getattr(exc, "code", type(exc).__name__)
             job.mark(_failure_label(job, name), "!", note)
             steps[name] = "blocked"
-            return {"report_id": report_id, "status": "failed", "steps": steps}
+            # The type and the place of the exception, never its message (which can hold report text): the terminal
+            # says what failed and where to look (owner request, 2026-12-06).
+            return {"report_id": report_id, "status": "failed", "steps": steps,
+                    "error": {"type": type(exc).__name__, "where": raised_in(exc)}}
     return {"report_id": report_id, "status": "done", "steps": steps}

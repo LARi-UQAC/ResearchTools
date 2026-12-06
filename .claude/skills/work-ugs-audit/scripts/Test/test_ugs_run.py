@@ -253,6 +253,19 @@ class TestRunReport(unittest.TestCase):
         mocks["figures"].assert_not_called()
         self.assertIn("- [!] language - error=ValueError", self.ledger())
 
+    def test_a_failed_report_names_the_exception_type_and_the_place_but_not_its_message(self):
+        with self.steps() as mocks:
+            mocks["language"].side_effect = ValueError(MARKER)
+            result = self.run_it()
+        self.assertEqual(result["error"]["type"], "ValueError")
+        self.assertRegex(result["error"]["where"], r"^[A-Za-z0-9_]+\.py:\d+$")
+        self.assertNotIn("SECRET", json.dumps(result))
+
+    def test_a_report_that_ends_done_has_no_error_key(self):
+        with self.steps():
+            result = self.run_it()
+        self.assertNotIn("error", result)
+
     def test_an_ordinary_error_in_the_grade_step_marks_the_first_open_grade_line(self):
         with self.steps() as mocks:
             mocks["grade"].side_effect = KeyError("rubric")

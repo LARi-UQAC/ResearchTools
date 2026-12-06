@@ -427,6 +427,19 @@ class PreparationTests(unittest.TestCase):
         self.assertTrue(self.report_file("figures", "untitled", "T-i01.png").exists())
         self.assertFalse(self.report_file("figures", "F-u01.png").exists())
 
+    def test_a_page_whose_table_was_read_from_an_image_is_not_compared_with_the_pdf_text(self):
+        # Owner, 2026-12-06: page 82 of a real report is a scanned table. Its text layer holds 14 words and the table
+        # read by OCR holds 4894 characters, which is expected, not a conversion fault.
+        words = lambda pdf, page, rect, lang: self._grid_words(3, 3)
+        hooks = report_prepare.PrepHooks(preflight=lambda languages: None, ocr_page=_no_ocr,
+                                         find_elements=self._untitled_region_finder(), ocr_words=words)
+        with patch.object(report_prepare, "enrich_page_text", side_effect=lambda text, *a, **k: text * 400):
+            prepare(self.reports, self.work, hooks=hooks)
+        meta = json.loads(self.report_file("report_meta.json").read_text(encoding="utf-8"))
+        elements = json.loads(self.report_file("elements.json").read_text(encoding="utf-8"))
+        self.assertEqual([(e["element_type"], e["page"]) for e in elements], [("table_image", 2)])
+        self.assertNotIn(2, [w["page"] for w in meta["page_warnings"]])
+
     def test_count_match_with_wrong_numbers_is_rerun(self):
         """Review I2: two figures numbered 1 and 3 against a declared 1 and 2 is a mismatch, so the loop re-runs."""
         self._two_figures_declared()

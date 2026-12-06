@@ -1189,8 +1189,12 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
             final_texts.append(final)
     # Owner, 2026-12-06: each converted page is compared with the characters of its PDF page, before anything is
     # graded; a page far outside the usual ratio is a warning (recorded here, printed by the driver).
+    # A page whose table was read from an image by OCR holds far more text than its text layer: it is not compared.
+    image_table_pages = {element["page"] for element in elements
+                         if element.get("element_type") == TABLE_IMAGE_TYPE and element.get("markdown")}
     page_warnings = page_check.check_pages(
-        page_check.pdf_page_chars(pdf_file), final_texts, set(reasons), settings["pages.char_ratio_min"],
+        page_check.pdf_page_chars(pdf_file), final_texts, set(reasons) | image_table_pages,
+        settings["pages.char_ratio_min"],
         settings["pages.char_ratio_max"], settings["pages.char_check_min_pdf_chars"])
 
     unreadable_pages = [entry["page"] for entry in quality if entry["empty"]]

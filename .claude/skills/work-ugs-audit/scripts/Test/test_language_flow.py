@@ -226,8 +226,9 @@ class TestLanguageResume(unittest.TestCase):
         self.assertEqual(final["not_run"], [])
         # N1: the result also counts the spelling findings refused as correct words (rejected_correct).
         # Plan 22 task 1: comment_language_replaced counts the comments replaced for their language
+        # Plan 31 review: the final file keeps `pages` so run --retry-blocked can remove only the pages not run.
         self.assertEqual(set(final), {"annotations", "rejected", "rejected_correct", "dropped_scope",
-                                      "comment_language_replaced", "not_run"})
+                                      "comment_language_replaced", "not_run", "pages"})
         self.assertIn("- [x] language", self.ledger_path.read_text(encoding="utf-8"))
 
     def test_language_partial_is_saved_per_page(self):

@@ -85,7 +85,10 @@ for an optional item (Issue #126 plan 22). A score that is not finite gives `mod
 absent or wrong in the report and cost the points, in the report language, empty at the maximum score, cut at
 `grade.missing_max_chars` characters. It is model text saved in
 `grade.json` only; it never reaches the ledger, a log or the dashboard. The ledger line carries the code as its note,
-and `attempts` counts the tries. The auditor receives `missing` and `comment`, never the validation fields.
+and `attempts` counts the tries. The auditor receives `missing` and `comment`, never the validation fields. When the auditor
+still disagrees after the regrade, the item is flagged and keeps both reasons of the auditor in `grade.json` only, `audit_reason`
+(about the record kept) and `audit_regrade_reason` (about the regrade dropped), so a flag explains itself. Like the comment, they
+are model text: they never reach the ledger, a log or the dashboard. A disagreement saved without its reason is audited again once.
 
 Elements and levels (Issue #126 plan 25, review round 1). The model lists the elements a rubric item asks for and gives each
 a verdict: `present`, `partial` or `absent`; a present or partial element carries its page and a quote, checked on the page
@@ -145,7 +148,7 @@ text is recorded. `rt-observe` shows them as the steps of the role's lane.
 | Subcommand | Does |
 |---|---|
 | `prepare --reports DIR --rubric FILE --type T` | ids and pages of every PDF, takes the rubric as written (JSON is validated, a Markdown or text grid with numbered sections is split by the code and every section keeps its exact text, an unnumbered or PDF rubric is restructured by the model, which may not remove a line), writes the rubric, its Markdown and the ledger. There is no confirmation step |
-| `run --work DIR --reports DIR [--loop N] [--resume] [--only R01] [--steps a,b]` | runs the steps of every report in id order, resumable; `--steps` runs only the named steps (an unknown or empty list is refused before any write) |
+| `run --work DIR --reports DIR [--loop N] [--resume] [--only R01] [--steps a,b] [--retry-blocked]` | runs the steps of every report in id order, resumable; `--steps` runs only the named steps (an unknown or empty list is refused before any write); `--retry-blocked` (`ugs_retry.py`, owner, 2026-12-06) first reopens what the last run left blocked for a reason a rerun can lift: it removes the `not_run` grade records, the figure records holding a `not_run` criterion and the language pages that did not run, opens their ledger lines and opens the audit and assemble lines that depend on them, then runs. A resume reuses every saved record, a `not_run` one included, so without the flag a block never lifts. A flagged audit disagreement stays flagged. One JSON line per report names what was reopened (ids and page numbers), and `--dry-run` prints the same plan and writes nothing |
 | `run --work DIR --continue` | after a crash or a reboot: restarts the stopped run at its most recent state, with the arguments saved in `run_state.json` (plan 30). Refused with `--loop`, `--only`, `--steps` or `--reports`, and without that file; the audit resumes at the first item not audited, and an unreachable model is retried by the driver itself (`driver.unreachable_retries`, `driver.unreachable_pause_s`) |
 | `batch --work DIR --loop N [--allow-third]` | spread of the totals against the calibration targets, opens the next loop when out of band |
 | `status --work DIR` | ledger counts and the first open step |
@@ -198,7 +201,7 @@ or an error text.
 ## Scripts
 
 `ugs_driver.py` (command line), `ugs_run.py` (the steps of one report), `ugs_ledger.py` (the step ledger),
-`ugs_grade.py`, `ugs_audit.py`, `ugs_language.py`, `ugs_figures.py`, `ugs_assemble.py` (one module per step),
+`ugs_grade.py`, `ugs_audit.py`, `ugs_retry.py` (`run --retry-blocked`), `ugs_language.py`, `ugs_figures.py`, `ugs_assemble.py` (one module per step),
 `ugs_bridge.py` (the model call, reusing the bridge helpers of `loop-engineer`), `ugs_text.py`, `ugs_config.py`,
 `report_prepare.py`, `rubric_check.py`, `grade_total.py`, `batch_stats.py`, `ref_check.py`, `pdf_annotate.py`,
 `pdf_annex.py`, `vision_probe.py`, `crossref_checks.py`, `front_pages.py`, `front_matter.py`, `count_check.py`,

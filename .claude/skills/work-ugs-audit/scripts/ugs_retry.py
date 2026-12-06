@@ -1,0 +1,145 @@
+"""
+ugs_retry - `run --retry-blocked` of the work-ugs-audit driver (2026-12-06, owner decision after the R01 acceptance).
+
+A resume reuses every record it saved, a not_run one included, so a block caused by a model that did not answer could
+only be lifted by editing the result files by hand. This module does that edit, and only that: it removes the records
+a rerun can redo, opens the ledger lines of what it removed, and opens the steps that depend on them. It calls no model
+and reads no report text: it holds ids, page numbers and marks only.
+"""
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import batch_stats
+import ugs_ledger
+from ugs_run import STEPS, _load_json
+
+OPEN = " "
+BLOCKED = "!"
+GRADE_PREFIX = "grade "
+FIGURE_PREFIX = "figure "
+
+
+def _empty() -> Dict[str, Any]:
+    return {"grade": [], "language": [], "figures": [], "audit": False, "assemble": False}
+
+
+def _save(path: Path, data: Any, dry_run: bool) -> None:
+    if not dry_run:
+        batch_stats.write_json_atomic(path, data)
+
+
+def _retry_grade(loop_dir: Path, ids: List[str], dry_run: bool) -> None:
+    """Remove the not_run records of the blocked grade lines; a rated record is never removed."""
+    path = loop_dir / "grade.json"
+    doc = _load_json(path)
+    if not doc:
+        return
+    kept = [record for record in doc.get("items", [])
+            if not (record.get("item_id") in ids and record.get("status") == "not_run")]
+    if len(kept) != len(doc.get("items", [])):
+        _save(path, dict(doc, items=kept), dry_run)
+
+
+def _retry_language(loop_dir: Path, dry_run: bool) -> List[int]:
+    """Remove the pages that did not run from language.json and return their numbers."""
+    path = loop_dir / "language.json"
+    doc = _load_json(path)
+    if not doc:
+        return []
+    pages = doc.get("pages") or {}
+    failed = sorted(int(number) for number, record in pages.items() if record.get("not_run"))
+    if failed:
+        kept = {number: record for number, record in pages.items() if not record.get("not_run")}
+        _save(path, dict(doc, pages=kept), dry_run)
+    return failed
+
+
+def _retry_figures(loop_dir: Path, ids: List[str], dry_run: bool) -> None:
+    """Remove the records of the blocked figure lines that hold a not_run criterion; a clean record is kept."""
+    path = loop_dir / "figures.json"
+    doc = _load_json(path)
+    if not doc:
+        return
+
+    def has_not_run(record: dict) -> bool:
+        return any(result.get("verdict") == "not_run" for result in (record.get("criteria") or {}).values())
+
+    kept = [record for record in doc.get("figures", [])
+            if not (record.get("figure_id") in ids and has_not_run(record))]
+    if len(kept) != len(doc.get("figures", [])):
+        _save(path, dict(doc, figures=kept), dry_run)
+
+
+def reopen_blocked(work_dir: Path, loop: int, report_id: str, steps: Optional[List[str]] = None,
+                   dry_run: bool = False) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Reopen what the last run left blocked for a reason a rerun can lift, so the next run does it again.
+
+    Details:
+        Blocked grade lines lose their not_run record, blocked figure lines lose the figure records that hold a
+        not_run criterion, a blocked language line loses the pages that did not run, and a blocked audit or assemble
+        line is opened. Opening the grade, language or figures also opens the audit (for the grade) and the assemble
+        (for all three), because a settled step is skipped and would never see the new result. Only the chosen steps
+        are touched, and an audit disagreement is a verdict, not a failure: it is opened as a line but no record is
+        removed, so an item that was audited keeps its audit unless its fingerprint changed. The result files are
+        written before the ledger, so an interruption leaves lines the next call opens again.
+
+    Inputs:
+        work_dir (Path): the work folder holding ledger.md and loop-N/
+        loop (int): the loop number
+        report_id (str): the report id, for example R01
+        steps (list[str] | None): the steps of `run --steps`, None for every step
+        dry_run (bool): True computes the same result and writes nothing (R16)
+
+    Outputs:
+        reopened (dict): `grade` (item ids), `language` (page numbers), `figures` (figure ids), `audit` and
+        `assemble` (True when that line was opened). Ids and numbers only, never report text (R17).
+
+    Raises:
+        OSError: a result file or the ledger cannot be written.
+    --------------------------------------------------------------------------
+    """
+    wanted = list(steps) if steps is not None else list(STEPS)
+    ledger_path = Path(work_dir) / "ledger.md"
+    text = ugs_ledger.read(ledger_path)
+    lines = [line for line in ugs_ledger.parse(text) if line["report_id"] == report_id]
+    labels = {line["label"] for line in lines}
+    blocked = {line["label"] for line in lines if line["mark"] == BLOCKED}
+    loop_dir = Path(work_dir) / f"loop-{loop}" / report_id
+    result = _empty()
+    to_open: List[str] = []
+
+    if "grade" in wanted:
+        ids = sorted(label[len(GRADE_PREFIX):] for label in blocked if label.startswith(GRADE_PREFIX))
+        if ids:
+            _retry_grade(loop_dir, ids, dry_run)
+            result["grade"] = ids
+            to_open += [GRADE_PREFIX + item_id for item_id in ids]
+    if "language" in wanted and "language" in blocked:
+        result["language"] = _retry_language(loop_dir, dry_run)
+        to_open.append("language")
+    if "figures" in wanted:
+        ids = sorted(label[len(FIGURE_PREFIX):] for label in blocked if label.startswith(FIGURE_PREFIX))
+        if ids:
+            _retry_figures(loop_dir, ids, dry_run)
+            result["figures"] = ids
+            to_open += [FIGURE_PREFIX + figure_id for figure_id in ids]
+        if ids or "figures" in blocked:
+            to_open.append("figures")
+    changed = bool(result["grade"] or result["language"] or result["figures"] or to_open)
+    if "audit" in wanted and ("audit" in blocked or result["grade"]):
+        result["audit"] = True
+        to_open.append("audit")
+    if "assemble" in wanted and ("assemble" in blocked or changed):
+        result["assemble"] = True
+        to_open.append("assemble")
+
+    if not dry_run:
+        for label in dict.fromkeys(to_open):  # each line once, in order
+            if label in labels:
+                text = ugs_ledger.set_mark(text, report_id, label, OPEN)
+        if to_open:
+            ugs_ledger.write(ledger_path, text)
+    return result

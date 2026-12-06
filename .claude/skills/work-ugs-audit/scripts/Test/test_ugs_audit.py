@@ -195,6 +195,56 @@ class TestAuditReport(unittest.TestCase):
         self.assertEqual(item["score"], 8.0) # Original score
         self.assertTrue(item["flag"])
 
+    def test_a_flagged_disagreement_keeps_both_reasons_of_the_auditor(self):
+        # 2026-12-06 (R01 acceptance, owner): a flag must explain itself. The reason of the first audit is about the
+        # record that is kept, the reason of the second one is about the regrade that was dropped.
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "still bad"},
+        ])
+        item = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit_reason"], "bad")
+        self.assertEqual(item["audit_regrade_reason"], "still bad")
+
+    def test_an_agreement_carries_no_reason(self):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        item = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")["items"][0]
+        self.assertNotIn("audit_reason", item)
+        self.assertNotIn("audit_regrade_reason", item)
+
+    def test_a_disagreement_settled_by_the_regrade_carries_no_stale_reason(self):
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "agree", "reason": "ok"},
+        ])
+        item = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit"], "agree")
+        self.assertNotIn("audit_reason", item)
+
+    def test_a_disagreement_with_its_reason_is_not_audited_again(self):
+        record = dict(self.grade["items"][0], audit="disagree", flag=True, audit_reason="bad")
+        record["audit_fingerprint"] = audit_fingerprint(record)
+        grade = dict(self.grade, items=[record])
+        item = audit_report(self.rubric, self.pages, grade, FakeCall([]), self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit_reason"], "bad")
+
+    def test_a_disagreement_saved_without_its_reason_is_audited_again(self):
+        # A grade written before the reason was kept: no model call would give the reason, so the item is audited
+        # again once and the reason lands in the record.
+        record = dict(self.grade["items"][0], audit="disagree", flag=True)
+        record["audit_fingerprint"] = audit_fingerprint(record)
+        grade = dict(self.grade, items=[record])
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "found now"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "found again"},
+        ])
+        item = audit_report(self.rubric, self.pages, grade, call, self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit_reason"], "found now")
+        self.assertEqual(item["audit_regrade_reason"], "found again")
+
     def test_not_applicable_and_not_run_items_are_not_audited(self):
         grade_na = {
             "report_id": "R01",

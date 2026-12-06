@@ -1,0 +1,211 @@
+"""
+Tests of ugs_retry.py (2026-12-06, R01 acceptance, owner decision): `run --retry-blocked` reopens what a run left
+blocked for a reason a rerun can lift. A record the resume would reuse (a not_run grade item, a figure with a
+not_run criterion, a language page that did not run) is removed so the step does it again, the ledger lines are
+opened, and the steps that depend on it are opened too. A flagged audit disagreement is a verdict, not a failure:
+it stays flagged. Fictitious ids and codes only (R34); no model runs (R21).
+"""
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SCRIPTS))
+_LOOP_ENGINEER = SCRIPTS.parent.parent / "loop-engineer" / "scripts"
+if _LOOP_ENGINEER.exists() and str(_LOOP_ENGINEER) not in sys.path:
+    sys.path.insert(0, str(_LOOP_ENGINEER))
+
+import ugs_ledger  # noqa: E402
+import ugs_retry  # noqa: E402
+
+REPORT = "R01"
+
+
+def _grade_record(item_id, status="rated", **extra):
+    return dict({"item_id": item_id, "status": status, "audit": "agree" if status == "rated" else "not_run",
+                 "flag": False}, **extra)
+
+
+def _figure_record(figure_id, not_run=False):
+    criteria = {"axis_titles": {"verdict": "pass", "reason": ""}}
+    if not_run:
+        criteria["legend"] = {"verdict": "not_run", "reason": "no_answer"}
+    return {"figure_id": figure_id, "kind": "chart", "criteria": criteria}
+
+
+class RetryFixture(unittest.TestCase):
+    """A work folder with one report: items I01 and I02, figures F1 and F2, a language file of two pages."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.loop_dir = self.tmp / "loop-1" / REPORT
+        self.loop_dir.mkdir(parents=True)
+        text = ugs_ledger.new_ledger("fictitious")
+        text = ugs_ledger.add_report(text, REPORT, ["I01", "I02"])
+        text = ugs_ledger.add_figures(text, REPORT, ["F1", "F2"])
+        for label in ("prepare", "grade I01", "grade I02", "language", "figures", "figure F1", "figure F2", "audit",
+                      "assemble"):
+            text = ugs_ledger.set_mark(text, REPORT, label, "x")
+        ugs_ledger.write(self.ledger_path, text)
+
+    @property
+    def ledger_path(self):
+        return self.tmp / "ledger.md"
+
+    def mark(self, label, mark, note=None):
+        ugs_ledger.write(self.ledger_path, ugs_ledger.set_mark(ugs_ledger.read(self.ledger_path), REPORT, label,
+                                                               mark, note))
+
+    def marks(self):
+        return {line["label"]: line["mark"] for line in ugs_ledger.parse(ugs_ledger.read(self.ledger_path))
+                if line["report_id"] == REPORT}
+
+    def write(self, name, data):
+        (self.loop_dir / name).write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def read(self, name):
+        return json.loads((self.loop_dir / name).read_text(encoding="utf-8"))
+
+    def snapshot(self):
+        return {path.name: path.read_bytes() for path in [self.ledger_path, *self.loop_dir.iterdir()]}
+
+    def reopen(self, steps=None, dry_run=False, report=REPORT):
+        return ugs_retry.reopen_blocked(self.tmp, 1, report, steps, dry_run=dry_run)
+
+
+class TestGradeRetry(RetryFixture):
+
+    def setUp(self):
+        super().setUp()
+        self.write("grade.json", {"report_id": REPORT, "loop": 1,
+                                  "items": [_grade_record("I01"), _grade_record("I02", "not_run",
+                                                                                validation="evidence_missing")]})
+        self.mark("grade I02", "!", "evidence_missing")
+
+    def test_a_not_run_item_is_removed_and_its_line_opened_and_the_rest_is_kept(self):
+        result = self.reopen()
+        self.assertEqual(result["grade"], ["I02"])
+        self.assertEqual([r["item_id"] for r in self.read("grade.json")["items"]], ["I01"])
+        marks = self.marks()
+        self.assertEqual((marks["grade I01"], marks["grade I02"]), ("x", " "))
+
+    def test_the_steps_that_depend_on_the_grade_are_opened_with_it(self):
+        result = self.reopen()
+        marks = self.marks()
+        self.assertEqual((marks["audit"], marks["assemble"]), (" ", " "))
+        self.assertTrue(result["audit"] and result["assemble"])
+
+    def test_a_steps_filter_leaves_the_other_steps_alone(self):
+        result = self.reopen(steps=["figures"])
+        self.assertEqual(result["grade"], [])
+        self.assertEqual(self.marks()["grade I02"], "!")
+        self.assertEqual(len(self.read("grade.json")["items"]), 2)
+
+    def test_the_cascade_stays_inside_the_chosen_steps(self):
+        result = self.reopen(steps=["grade"])
+        self.assertEqual(result["grade"], ["I02"])
+        self.assertEqual((self.marks()["audit"], self.marks()["assemble"]), ("x", "x"))
+        self.assertFalse(result["audit"] or result["assemble"])
+
+
+class TestFiguresRetry(RetryFixture):
+
+    def setUp(self):
+        super().setUp()
+        self.write("figures.json", {"report_id": REPORT, "figures": [_figure_record("F1"),
+                                                                      _figure_record("F2", not_run=True)],
+                                    "report_criteria": {}})
+        self.mark("figure F2", "!", "not_run")
+
+    def test_a_figure_with_a_not_run_criterion_is_removed_and_the_clean_one_kept(self):
+        result = self.reopen()
+        self.assertEqual(result["figures"], ["F2"])
+        self.assertEqual([f["figure_id"] for f in self.read("figures.json")["figures"]], ["F1"])
+        marks = self.marks()
+        self.assertEqual((marks["figure F1"], marks["figure F2"], marks["figures"]), ("x", " ", " "))
+        self.assertEqual(marks["assemble"], " ")
+
+    def test_a_figures_line_blocked_without_a_record_is_opened(self):
+        # `vision_not_ok` leaves no record to remove: the next run judges the figures once vision is validated.
+        self.write("figures.json", {"report_id": REPORT, "figures": [_figure_record("F1"), _figure_record("F2")],
+                                    "report_criteria": {}})
+        self.mark("figure F2", "x")
+        self.mark("figures", "!", "vision_not_ok")
+        result = self.reopen()
+        self.assertEqual(self.marks()["figures"], " ")
+        self.assertEqual(result["figures"], [])
+        self.assertEqual(len(self.read("figures.json")["figures"]), 2)
+
+
+class TestLanguageRetry(RetryFixture):
+
+    def test_the_pages_that_did_not_run_are_removed_and_the_answered_ones_kept(self):
+        self.write("language.json", {"annotations": [], "rejected": 0, "not_run": [2], "pages": {
+            "1": {"annotations": [], "rejected": 0, "not_run": False},
+            "2": {"annotations": [], "rejected": 0, "not_run": True}}})
+        self.mark("language", "!", "pages=1")
+        result = self.reopen()
+        self.assertEqual(result["language"], [2])
+        self.assertEqual(sorted(self.read("language.json")["pages"]), ["1"])
+        self.assertEqual((self.marks()["language"], self.marks()["assemble"]), (" ", " "))
+
+
+class TestAuditRetry(RetryFixture):
+
+    def test_a_blocked_audit_line_is_opened_and_no_record_is_removed(self):
+        self.write("grade.json", {"report_id": REPORT, "loop": 1, "items": [
+            _grade_record("I01", audit="disagree", flag=True, audit_reason="bad"), _grade_record("I02")]})
+        self.mark("audit", "!", "flags=1")
+        before = self.read("grade.json")
+        result = self.reopen()
+        self.assertTrue(result["audit"])
+        self.assertEqual(self.marks()["audit"], " ")
+        self.assertEqual(self.read("grade.json"), before)
+
+
+class TestNothingToRetry(RetryFixture):
+
+    def test_a_report_with_no_blocked_line_changes_nothing(self):
+        self.write("grade.json", {"report_id": REPORT, "loop": 1, "items": [_grade_record("I01"),
+                                                                           _grade_record("I02")]})
+        before = self.snapshot()
+        result = self.reopen()
+        self.assertEqual(result, {"grade": [], "language": [], "figures": [], "audit": False, "assemble": False})
+        self.assertEqual(self.snapshot(), before)
+
+    def test_an_unknown_report_changes_nothing_and_raises_nothing(self):
+        before = self.snapshot()
+        result = self.reopen(report="R99")
+        self.assertEqual(result["grade"], [])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_missing_result_file_is_not_an_error(self):
+        self.mark("grade I02", "!", "evidence_missing")  # no grade.json at all
+        result = self.reopen()
+        self.assertEqual(result["grade"], ["I02"])
+        self.assertEqual(self.marks()["grade I02"], " ")
+
+
+class TestDryRun(RetryFixture):
+
+    def test_a_dry_run_reports_the_same_plan_and_writes_nothing(self):
+        self.write("grade.json", {"report_id": REPORT, "loop": 1, "items": [
+            _grade_record("I01"), _grade_record("I02", "not_run", validation="evidence_missing")]})
+        self.write("figures.json", {"report_id": REPORT, "figures": [_figure_record("F1", not_run=True)],
+                                    "report_criteria": {}})
+        self.mark("grade I02", "!", "evidence_missing")
+        self.mark("figure F1", "!", "not_run")
+        before = self.snapshot()
+        planned = self.reopen(dry_run=True)
+        self.assertEqual(self.snapshot(), before)
+        real = self.reopen()
+        self.assertEqual(planned, real)
+        self.assertEqual((planned["grade"], planned["figures"]), (["I02"], ["F1"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,6 +20,7 @@ import report_prepare
 import text_quality
 import ugs_driver
 import ugs_tables
+import ugs_ledger
 from ugs_ledger import parse as parse_ledger
 from _pdf_fixtures import make_report
 from text_quality import OcrUnavailable
@@ -952,6 +953,76 @@ class RunContinueTests(unittest.TestCase):
         code, _, _ = self.drv(["run", "--work", str(self.work), "--continue"])
         self.assertEqual(code, 0)
         self.assertEqual(self.marker()["continued_from"], stopped)
+
+
+class RetryBlockedTests(unittest.TestCase):
+    """2026-12-06 (R01 acceptance, owner decision): `run --retry-blocked` reopens what a run left blocked for a reason
+    a rerun can lift, and a run without it leaves the block alone."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    run_loop = TestUgsDriver.run_loop
+    ledger = TestUgsDriver.ledger
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        self.run_loop()
+        self.grade_path = self.work / "loop-1" / "R01" / "grade.json"
+        document = json.loads(self.grade_path.read_text(encoding="utf-8"))
+        self.item_id = document["items"][0]["item_id"]
+        document["items"][0] = {"item_id": self.item_id, "status": "not_run", "score": None, "comment": "",
+                                "evidence": [], "missing": "", "audit": "not_run", "flag": True,
+                                "validation": "evidence_missing", "attempts": 2}
+        self.grade_path.write_text(json.dumps(document), encoding="utf-8")
+        ledger_path = self.work / "ledger.md"
+        ugs_ledger.write(ledger_path, ugs_ledger.set_mark(ugs_ledger.read(ledger_path), "R01",
+                                                          "grade " + self.item_id, "!", "evidence_missing"))
+
+    def status_of(self):
+        return json.loads(self.grade_path.read_text(encoding="utf-8"))["items"][0]["status"]
+
+    def test_a_plain_run_leaves_the_blocked_item_alone(self):
+        code, _, _ = self.run_loop()
+        self.assertEqual(code, 0)
+        self.assertIn(f"- [!] grade {self.item_id} - evidence_missing", self.ledger())
+        self.assertEqual(self.status_of(), "not_run")
+
+    def test_retry_blocked_grades_the_item_again_and_says_what_it_reopened(self):
+        code, lines, _ = self.run_loop(extra=["--retry-blocked"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.status_of(), "rated")
+        self.assertIn(f"- [x] grade {self.item_id}", self.ledger())
+        reopened = [line for line in lines if line.get("step") == "retry_blocked"]
+        self.assertEqual(len(reopened), 1)
+        self.assertEqual(reopened[0]["report_id"], "R01")
+        self.assertEqual(reopened[0]["reopened"]["grade"], [self.item_id])
+        self.assertNotIn("comment", json.dumps(reopened[0]))
+
+    def test_retry_blocked_with_a_steps_filter_leaves_the_other_steps_blocked(self):
+        code, _, _ = self.run_loop(extra=["--retry-blocked", "--steps", "language"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.status_of(), "not_run")
+        self.assertIn(f"- [!] grade {self.item_id}", self.ledger())
+
+    def test_a_dry_run_names_the_plan_and_writes_nothing(self):
+        ledger_before = self.ledger()
+        grade_before = self.grade_path.read_bytes()
+        code, lines, _ = self.run_loop(extra=["--retry-blocked", "--dry-run"])
+        self.assertEqual(code, 0)
+        plan = [line for line in lines if line.get("step") == "retry_blocked"]
+        self.assertEqual([entry["reopened"]["grade"] for entry in plan], [[self.item_id]])
+        self.assertTrue(all(entry.get("dry_run") for entry in plan))
+        self.assertEqual(self.ledger(), ledger_before)
+        self.assertEqual(self.grade_path.read_bytes(), grade_before)
+
+    def test_the_flag_is_in_the_help_of_run(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), self.assertRaises(SystemExit):
+            ugs_driver.main(["run", "--help"])
+        self.assertIn("--retry-blocked", buffer.getvalue())
 
 
 IN_BAND = [9, 8.5, 9.5, 8.8, 9, 8.8, 9.5, 8.5]  # the in-band batch of test_batch_in_band_exits_0_and_writes_batch_json

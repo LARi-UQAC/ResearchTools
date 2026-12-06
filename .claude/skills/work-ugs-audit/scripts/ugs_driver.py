@@ -35,6 +35,7 @@ import rubric_split
 from ugs_run import STEPS, run_report
 from ugs_blocked import blocked_lines, format_entry
 import ugs_preflight
+import page_check
 from ugs_retry import reopen_blocked
 from ugs_ledger import (new_ledger, add_report, set_mark, reopen_all, add_note, read as read_ledger,
                         write as write_ledger, counts as ledger_counts, first_open, parse as parse_ledger)
@@ -385,6 +386,44 @@ def _rubric_for(args: argparse.Namespace, config: dict, work: Path, call, window
     return rubric
 
 
+def _prepare_token_warnings(config: dict, work: Path, results: list, rubric: dict, call, window, count) -> None:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        After the conversion, estimate the tokens of every page and warn of each page that does not fit the context
+        window. It only warns: the run refuses the same pages before it grades (ugs_preflight).
+
+    Inputs:
+        config (dict): the configuration.
+        work (Path): the work folder, holding the pages just written.
+        results (list): the results of report_prepare.prepare.
+        rubric (dict): the rubric, for the size of the grader prompt.
+        call, window, count: injected (tests), or None.
+
+    Outputs:
+        None. One JSON line `step: token_check` and one `Warning:` line per page over the limit. When the window or
+        the counter is not available the check is skipped and a line says so, with the error type only.
+
+    Raises:
+        None: a failure of the check is reported, never raised.
+    --------------------------------------------------------------------------
+    """
+    ready = [result["report_id"] for result in results if "refused" not in result]
+    try:
+        _model_call, model_window, model_count = _inputs(call, window, count, config, work)
+        ctx = _context(config, model_window, model_count, None)
+        counter, token_config = ugs_preflight.default_counter()
+        check = ugs_preflight.check_reports(work, ready, ctx, rubric, "", "en", counter, token_config)
+    except Exception as error:  # noqa: BLE001 - a warning step never stops the preparation; the type is printed
+        _say(f"Token check skipped: {type(error).__name__}")
+        return
+    for found in check["oversize"]:
+        _emit({"report_id": found["report_id"], "step": "token_check", "status": "warning", "page": found["page"],
+               "tokens": found["tokens"], "limit": check["limit"]})
+        _say(f"Warning: {found['report_id']} page {found['page']}: about {found['tokens']} tokens, over the "
+             f"{check['limit']} one page may take (window {ctx.window_tokens}); it cannot be graded as it is")
+
+
 def cmd_prepare(args, call, window, count) -> int:
     """
     --------------------------------------------------------------------------
@@ -447,6 +486,10 @@ def cmd_prepare(args, call, window, count) -> int:
                    "reason": result["refused"]})
         else:
             _emit({"report_id": result["report_id"], "pages": result["pages"], "step": "prepare", "status": "done"})
+        for warning in result.get("warnings", []):  # owner, 2026-12-06: a converted page that does not match its PDF
+            _emit({"report_id": result["report_id"], "step": "page_check", "status": "warning", **warning})
+            _say("Warning: " + page_check.warning_text(result["report_id"], warning))
+    _prepare_token_warnings(config, work, results, rubric, call, window, count)
     return EXIT_OK
 
 
@@ -741,8 +784,9 @@ def _preflight(work: Path, wanted: List[str], ctx: StepContext, rubric: dict, no
         note (str): the calibration note of the loop.
 
     Outputs:
-        result (dict): `limit`, `pages` and `largest` of ugs_preflight.check_reports; one JSON line and one progress
-        line say them.
+        result (dict): `limit`, `pages` and `largest` of ugs_preflight.check_reports. Only the plain progress line
+        says them: the JSON lines of a run keep their one-line-per-report shape, and the `preflight` command prints
+        the JSON line.
 
     Raises:
         DriverError: a page is over the limit (the message names report, page and numbers), or the check cannot be
@@ -758,7 +802,6 @@ def _preflight(work: Path, wanted: List[str], ctx: StepContext, rubric: dict, no
     if result["oversize"]:
         raise DriverError(ugs_preflight.refusal_message(result["oversize"], result["limit"], ctx.window_tokens))
     largest = result["largest"]
-    _emit({"step": "preflight", "status": "ok", "pages": result["pages"], "limit": result["limit"], "largest": largest})
     if largest:
         _say(f"Pages checked: {result['pages']}, the largest is {largest['report_id']} page {largest['page']} "
              f"({largest['tokens']} tokens, limit {result['limit']})")
@@ -792,7 +835,9 @@ def cmd_preflight(args, call, window, count) -> int:
     rubric = _read_json(work / "rubric.json", "rubric")
     _model_call, model_window, model_count = _inputs(call, window, count, config, work)
     ctx = _context(config, model_window, model_count, None)
-    _preflight(work, wanted, ctx, rubric, _calibration_note(work, _current_loop(work), ctx.prompts))
+    result = _preflight(work, wanted, ctx, rubric, _calibration_note(work, _current_loop(work), ctx.prompts))
+    _emit({"step": "preflight", "status": "ok", "pages": result["pages"], "limit": result["limit"],
+           "largest": result["largest"]})
     return EXIT_OK
 
 

@@ -105,6 +105,18 @@
     "value": 0.1,
     "provenance": "starting value, adjustable by the professor (largest share of the page area an image may cover to count as a small image, such as a logo, when a page is excluded)"
   },
+  "pages.char_ratio_min": {
+    "value": 0.3,
+    "provenance": "measured 2026-12-06 on the 95 pages of one real report (E1.pdf): the converted pages held 0.93 to 8.06 times the characters of their PDF page, the cover excluded; a page under 0.3 has lost most of its text. Adjustable by the professor"
+  },
+  "pages.char_ratio_max": {
+    "value": 15.0,
+    "provenance": "measured 2026-12-06 on the same 95 pages: the largest honest ratio was 8.06 (tables with many empty cells), and the page whose merged table cells were copied into every cell reached 52.2, so 15 sits between the two. Adjustable by the professor"
+  },
+  "pages.char_check_min_pdf_chars": {
+    "value": 50,
+    "provenance": "chosen 2026-12-06, unmeasured: a PDF page with fewer non-whitespace characters than this (a scanned page repaired by OCR, a page that is one title) is not compared, because its PDF count says nothing about the Markdown"
+  },
   "batch.outlier_z": {
     "value": 2.0,
     "provenance": "chosen by the professor (a grade whose |z| exceeds this value is an outlier)"

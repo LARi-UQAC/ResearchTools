@@ -1072,6 +1072,14 @@ class PreflightTests(unittest.TestCase):
         self.pages = self.work / "R01" / "pages"
         self.first_page = sorted(self.pages.glob("*.md"))[0]
 
+    def plain(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1",
+                                    "--plain"], call=self.model, fetch=None, window=100000,
+                                   count=lambda text: len(text.split()))
+        return code, buffer.getvalue()
+
     def make_page_huge(self):
         # 150000 words against a window of 100000: far over, whatever the tokenizer.
         self.first_page.write_text("word " * 150000, encoding="utf-8")
@@ -1092,13 +1100,25 @@ class PreflightTests(unittest.TestCase):
         self.run_loop()
         self.assertFalse((self.work / "loop-1" / "R02" / "grade.json").exists())
 
-    def test_normal_pages_pass_and_the_run_says_the_largest_page(self):
+    def test_normal_pages_pass_and_the_plain_run_says_the_largest_page(self):
+        code, out = self.plain()
+        self.assertEqual(code, 0)
+        self.assertIn("Pages checked: 2", out)
+        self.assertRegex(out, r"the largest is R0[12] page \d+ \(\d+ tokens, limit \d+\)")
+
+    def test_a_json_run_keeps_one_line_per_report_and_no_preflight_line(self):
         code, lines, _ = self.run_loop()
         self.assertEqual(code, 0)
-        check = [line for line in lines if line.get("step") == "preflight"]
-        self.assertEqual(len(check), 1)
-        self.assertEqual(check[0]["status"], "ok")
-        self.assertEqual(check[0]["largest"]["report_id"] in ("R01", "R02"), True)
+        self.assertEqual([line for line in lines if line.get("step") == "preflight"], [])
+        self.assertEqual(lines[0]["report_id"], "R01")
+
+    def test_the_preflight_command_prints_the_ok_line(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["preflight", "--work", str(self.work), "--reports", str(self.reports)],
+                                   call=self.model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        line = json.loads(buffer.getvalue().strip().splitlines()[-1])
+        self.assertEqual((code, line["step"], line["status"], line["pages"]), (0, "preflight", "ok", 2))
 
     def test_a_dry_run_names_the_check_and_writes_nothing(self):
         self.make_page_huge()
@@ -1116,6 +1136,52 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("R01", buffer.getvalue())
         self.assertEqual(self.model.calls, [])
+
+
+class PrepareWarningTests(unittest.TestCase):
+    """Owner, 2026-12-06: the conversion warns of a page whose Markdown does not match its PDF page, then of a page
+    that does not fit the window. Warnings never stop the preparation."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    prepare = TestUgsDriver.prepare
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.add_reports([9])
+
+    def inflated(self, words):
+        return patch.object(report_prepare, "enrich_page_text", side_effect=lambda text, *a, **k: "word " * words)
+
+    def test_a_page_whose_markdown_is_far_longer_than_its_pdf_is_warned_and_the_preparation_goes_on(self):
+        with self.inflated(20000):
+            code, lines, _ = self.prepare()
+        self.assertEqual(code, 0)
+        warnings = [line for line in lines if line.get("step") == "page_check"]
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual((warnings[0]["status"], warnings[0]["report_id"], warnings[0]["page"], warnings[0]["kind"]),
+                         ("warning", "R01", 1, "too_long"))
+        self.assertEqual([line["status"] for line in lines if line.get("step") == "prepare"], ["done"])
+
+    def test_a_page_larger_than_the_window_is_warned_at_conversion_time(self):
+        with self.inflated(150000):
+            code, lines, _ = self.prepare()
+        self.assertEqual(code, 0)
+        tokens = [line for line in lines if line.get("step") == "token_check"]
+        self.assertEqual(len(tokens), 1)
+        self.assertEqual((tokens[0]["status"], tokens[0]["report_id"], tokens[0]["page"]), ("warning", "R01", 1))
+        self.assertGreater(tokens[0]["tokens"], tokens[0]["limit"])
+
+    def test_ordinary_pages_give_neither_warning(self):
+        code, lines, _ = self.prepare()
+        self.assertEqual(code, 0)
+        self.assertEqual([line for line in lines if line.get("step") in ("page_check", "token_check")], [])
+
+    def test_the_warnings_name_no_report_text(self):
+        with self.inflated(150000):
+            _, _, raw = self.prepare()
+        self.assertNotIn(MARKER, raw)
 
 
 IN_BAND = [9, 8.5, 9.5, 8.8, 9, 8.8, 9.5, 8.5]  # the in-band batch of test_batch_in_band_exits_0_and_writes_batch_json

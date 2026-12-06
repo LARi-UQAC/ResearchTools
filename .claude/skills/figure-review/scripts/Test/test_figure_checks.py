@@ -194,16 +194,22 @@ class TestFigureChecks(unittest.TestCase):
         crit_id = "source_cited"
         self.assertEqual(results[0]["criteria"][crit_id]["verdict"], "pass")
 
-    def test_missing_caption_makes_the_source_check_not_run(self):
+    def test_missing_caption_makes_the_caption_dependent_checks_not_applicable(self):
+        # Plan 31 (R01 acceptance, 2026-12-06): an untitled figure (F-u01, F-u02) left two criteria not_run for
+        # "No caption" and blocked its ledger line for good, a block no rerun can lift. Like numbered_in_sequence,
+        # a check that needs a caption has nothing to judge without one: not_applicable, never not_run.
         figures = [
             {"figure_id": "F01", "page": 1, "rect": [0,0,10,10], "source": "raster", "pixel_size": [10,10], "drawing_area_ratio": 0.8, "caption": None}
         ]
         pages = ["Page 1"]
         body_font_size = 10.0
         results = figure_checks.check(figures, pages, body_font_size, self.criteria_doc)
-        
-        crit_id = "source_cited"
-        self.assertEqual(results[0]["criteria"][crit_id]["verdict"], "not_run")
+
+        for crit_id in ("source_cited", "called_before_appearing"):
+            self.assertEqual(results[0]["criteria"][crit_id]["verdict"], "not_applicable", crit_id)
+            self.assertEqual(results[0]["criteria"][crit_id]["reason"], "No caption", crit_id)
+        self.assertNotIn("not_run", [v["verdict"] for v in results[0]["criteria"].values()
+                                     if v.get("reason") == "No caption"])
 
     def test_reason_carries_the_measured_number(self):
         figures = [

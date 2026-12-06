@@ -489,5 +489,104 @@ class TestAuditItemOverBudgetFallThrough(unittest.TestCase):
         self.assertEqual(len(call.prompts), 1)
 
 
+class TestAuditItemBudgetsItsWholePrompt(unittest.TestCase):
+    """2026-12-06 (plan 34): the audit of a report larger than the window budgets the template, the record JSON, the
+    quotes and the cited pages together, not the pages alone. Fictitious text only (R34)."""
+
+    @staticmethod
+    def _large_report(count_pages=10):
+        # Each page is 300 characters, 75 tokens with len // 4: ten pages are far over a 380-token budget.
+        # A heading that holds the item keyword ("Intro") makes every page a keyword match, so the keyword fill runs.
+        return [f"# Intro section {n}\n" + ("lorem ipsum dolor " * 17) for n in range(1, count_pages + 1)]
+
+    @staticmethod
+    def _small_ctx():
+        from dataclasses import replace
+        return replace(make_ctx(), window_tokens=400, reserve_tokens=20)
+
+    @staticmethod
+    def _record(cited_pages, quote="a fictitious quote of the grade"):
+        return {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0,
+                "comment": "Good", "audit": "not_run", "flag": False,
+                "evidence": [{"element": "Method", "page": n, "quote": quote} for n in cited_pages]}
+
+    def test_the_audit_prompt_of_a_large_report_stays_within_the_window_minus_reserve(self):
+        ctx = self._small_ctx()
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = self._large_report()
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record([2, 7]), pages, call, ctx)
+        self.assertLessEqual(ctx.count(call.prompts[0]), ctx.window_tokens - ctx.reserve_tokens)
+
+    def test_the_cited_pages_are_in_the_prompt_in_ascending_page_order(self):
+        import re
+        ctx = self._small_ctx()
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = self._large_report()
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record([7, 2]), pages, call, ctx)
+        shown = [int(n) for n in re.findall(r"### Page (\d+)", call.prompts[0])]
+        self.assertIn(2, shown)
+        self.assertIn(7, shown)
+        self.assertEqual(shown, sorted(shown))
+
+    def test_a_report_that_fits_whole_is_still_sent_whole(self):
+        # Control: the early path must not change for a report that fits with its template and record.
+        import re
+        ctx = self._small_ctx()
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = ["short page one", "short page two"]
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record([1]), pages, call, ctx)
+        shown = [int(n) for n in re.findall(r"### Page (\d+)", call.prompts[0])]
+        self.assertEqual(shown, [1, 2])
+
+    def test_cited_pages_alone_over_budget_are_bounded_and_the_first_are_kept(self):
+        # Ten evidence entries make the record and the quotes about 400 tokens, so this window leaves room for the
+        # cited pages that come first (about eight of ten), and the rest is dropped.
+        import re
+        from dataclasses import replace
+        ctx = replace(make_ctx(), window_tokens=1000, reserve_tokens=20)
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = self._large_report()
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record(list(range(1, 11))), pages, call, ctx)
+        prompt = call.prompts[0]
+        self.assertLessEqual(ctx.count(prompt), ctx.window_tokens - ctx.reserve_tokens)
+        shown = [int(n) for n in re.findall(r"### Page (\d+)", prompt)]
+        self.assertIn(1, shown)
+        self.assertEqual(shown, list(range(1, len(shown) + 1)))
+        self.assertLess(len(shown), 10)
+
+    def test_a_prompt_that_cannot_fit_degrades_to_not_run_without_a_call(self):
+        # The template and the record alone exceed the window: no page can help, so the item is not run
+        # (over_budget), and no model call is made with a prompt the window cannot hold.
+        from dataclasses import replace
+        ctx = replace(make_ctx(), window_tokens=40, reserve_tokens=0)
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        record = self._record([1], quote="fictitious words " * 60)
+        call = FakeCall([])
+        result = audit_item(item, record, self._large_report(2), call, ctx)
+        self.assertEqual(result["verdict"], "not_run")
+        self.assertEqual(call.prompts, [])
+
+    def test_a_call_refused_as_over_budget_degrades_and_the_run_goes_on(self):
+        # The live failure of 2026-12-06: the bridge refused the prompt as over_budget, which is not retryable and
+        # stopped the whole run. The item is now recorded not_run and the next item is audited.
+        rubric = {"assessment_type": "lab_report", "total_points": 20,
+                  "items": [{"id": "I01", "title": "Intro", "max_points": 10},
+                            {"id": "I02", "title": "Body", "max_points": 10}]}
+        rated = lambda i: {"item_id": i, "status": "rated", "level": "complete_correct", "score": 8.0,
+                           "comment": "Good", "evidence": [{"page": 1, "quote": "text"}],
+                           "audit": "not_run", "flag": False}
+        grade = {"report_id": "R01", "loop": 1, "items": [rated("I01"), rated("I02")]}
+        call = FakeCall([NotRun("over_budget", "prompt exceeds the window"),
+                         {"verdict": "agree", "reason": "ok"}])
+        result = audit_report(rubric, ["text on page 1"], grade, call, make_ctx(), "en", "")
+        by_id = {record["item_id"]: record for record in result["items"]}
+        self.assertEqual(by_id["I01"]["audit"], "not_run")
+        self.assertEqual(by_id["I02"]["audit"], "agree")
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -40,6 +40,12 @@ $RepoRoot  = Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 
 $ScriptUnderTest = Join-Path $RepoRoot "scripts\local\claude-switch.ps1"
 $failures  = 0
 
+# The interactive menu of claude-switch.ps1 is shown on every interactive dot-source. This
+# verifier dot-sources the script many times, so it sets the guard for its whole run and
+# restores the caller's prior value at the end (see the finally block).
+$priorNoMenu = $env:RT_CLAUDE_SWITCH_NO_MENU
+$env:RT_CLAUDE_SWITCH_NO_MENU = '1'
+
 function Check([string]$name, [bool]$ok) {
     if ($ok) { Write-Host "  PASS  $name" -ForegroundColor DarkGray }
     else     { Write-Host "  FAIL  $name" -ForegroundColor Red; $script:failures++ }
@@ -904,6 +910,78 @@ try {
         }
     }
 
+    # --- Interactive menu (Show-ClaudeSwitchMenu) ---
+    function Invoke-DotSourceChild {
+        param([bool]$WithNoMenuVar)
+        $psi = [System.Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = "powershell.exe"
+        $psi.Arguments = "-NoProfile -NonInteractive -Command `". '$ScriptUnderTest'`""
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        if ($WithNoMenuVar) { $psi.EnvironmentVariables["RT_CLAUDE_SWITCH_NO_MENU"] = "1" }
+        else { [void]$psi.EnvironmentVariables.Remove("RT_CLAUDE_SWITCH_NO_MENU") }
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $proc.StandardInput.Close()
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit(30000)) { try { $proc.Kill() } catch { }; return @{ Exited = $false; Out = "" } }
+        return @{ Exited = $true; Out = $outTask.Result; Err = $errTask.Result }
+    }
+
+    $childGuarded = Invoke-DotSourceChild -WithNoMenuVar $true
+    Check "(a) dot-source with RT_CLAUDE_SWITCH_NO_MENU set returns within 30 s" $childGuarded.Exited
+    Check "(a) ... and prints the loaded line" ($childGuarded.Exited -and $childGuarded.Out -match 'claude-switch loaded')
+    Check "(a) ... and shows no menu" ($childGuarded.Exited -and $childGuarded.Out -notmatch 'Which identity')
+
+    $childRedirected = Invoke-DotSourceChild -WithNoMenuVar $false
+    Check "(a) dot-source with stdin redirected and no guard variable returns within 30 s" $childRedirected.Exited
+    Check "(a) ... and shows no menu when stdin is redirected" ($childRedirected.Exited -and $childRedirected.Out -match 'claude-switch loaded' -and $childRedirected.Out -notmatch 'Which identity')
+
+    # Recording stubs for the three launchers. The menu calls them by name, so the stubs replace
+    # the real functions for this block only; the real bodies are put back right after it.
+    $realMenuFns = @{
+        "claude-cloud"  = ${function:claude-cloud}
+        "claude-ollama" = ${function:claude-ollama}
+        "claude-augure" = ${function:claude-augure}
+    }
+    $script:MenuLaunched = @()
+    function claude-cloud  { $script:MenuLaunched += "cloud" }
+    function claude-ollama { $script:MenuLaunched += "ollama" }
+    function claude-augure { param([string]$Profile, [string]$Model, [string]$SessionName) $script:MenuLaunched += "augure:$Profile" }
+
+    function Invoke-MenuWithAnswer {
+        param([string]$Answer)
+        $script:MenuLaunched = @()
+        $script:AugureChoice = $Answer
+        $text = (Show-ClaudeSwitchMenu *>&1 | Out-String)
+        return @{ Launched = @($script:MenuLaunched); Text = $text }
+    }
+
+    $expectedLaunch = @{ "1" = "cloud"; "2" = "ollama"; "3" = "augure:dev"; "4" = "augure:chat" }
+    foreach ($answer in @("1", "2", "3", "4")) {
+        $r = Invoke-MenuWithAnswer -Answer $answer
+        Check "(b) answer '$answer' launches $($expectedLaunch[$answer]) and nothing else" (((@($r.Launched)) -join ',') -eq $expectedLaunch[$answer])
+    }
+    $r5 = Invoke-MenuWithAnswer -Answer "5"
+    Check "(b) answer '5' launches nothing and says so" ((@($r5.Launched).Count -eq 0) -and ($r5.Text -match 'Nothing was switched'))
+
+    foreach ($answer in @("abc", "0", "6", "")) {
+        $rBad = Invoke-MenuWithAnswer -Answer $answer
+        Check "(c) answer '$answer' launches nothing (R20 control)" (@($rBad.Launched).Count -eq 0)
+        Check "(c) answer '$answer' prints the red range message" ($rBad.Text -match 'between 1 and 5')
+    }
+
+    Set-Item -Path "function:claude-cloud"  -Value $realMenuFns["claude-cloud"]
+    Set-Item -Path "function:claude-ollama" -Value $realMenuFns["claude-ollama"]
+    Set-Item -Path "function:claude-augure" -Value $realMenuFns["claude-augure"]
+    $script:AugureChoice = "1"
+
+    $menuSource = Get-Content -Raw -Encoding UTF8 $ScriptUnderTest
+    Check "(d) static: the script text carries the RT_CLAUDE_SWITCH_NO_MENU guard" ($menuSource -match 'RT_CLAUDE_SWITCH_NO_MENU')
+
     $fictitiousKey = "fictitious-master-key-0001"
     $answer200 = Invoke-PreflightAgainstListener -Status 200 -Key $fictitiousKey
     Check "(a) real function returns true when the proxy answers 200 (child said: $($answer200.Result))" ($answer200.Result -eq "True")
@@ -921,6 +999,8 @@ try {
     Check "(c) the refusal is quick (under 20 s, child start-up included)" ($closedSeconds -lt 20)
 } finally {
     Restore-RealEnv $realEnv
+    if ($null -eq $priorNoMenu) { Remove-Item Env:\RT_CLAUDE_SWITCH_NO_MENU -ErrorAction SilentlyContinue }
+    else { $env:RT_CLAUDE_SWITCH_NO_MENU = $priorNoMenu }
 }
 
 Write-Host ""

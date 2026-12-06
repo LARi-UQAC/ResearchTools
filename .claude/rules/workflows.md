@@ -133,7 +133,11 @@ Three-step process, always in this order:
    `local-models.json`: that file's candidates feed `--matrix`, which checks every entry
    against `local-model-config.json`'s GPU-residency sweep, and a thread-sweep-measured tag has
    no entry there - declaring it would print a false "NOT RUNNABLE".
-3. **Switch.** `. .\scripts\local\claude-switch.ps1` once per shell, then:
+3. **Switch.** `. .\scripts\local\claude-switch.ps1` once per shell. In an interactive terminal it
+   then shows a numbered menu (cloud, local, AugureAI dev, AugureAI chat, stay in the shell) and
+   launches the chosen identity at once; an answer outside the list is refused and launches
+   nothing. A shell with redirected input, or one with `RT_CLAUDE_SWITCH_NO_MENU` set, only loads
+   the functions. The three commands below stay available after the menu:
    - `claude-local` (or `claude-ollama -Model <tag>`) - with no `-Model`, resolves the
      adopted `session` tag; refuses to switch, and never launches `claude`, when Ollama is not
      reachable, when the resolver has nothing to offer and no `-Model` was given either, or

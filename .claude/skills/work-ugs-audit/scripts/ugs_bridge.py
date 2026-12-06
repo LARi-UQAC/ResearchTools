@@ -278,11 +278,10 @@ class OllamaDeps:
         """
         Purpose: Count tokens in a prompt.
         Details: When the prompt exceeds the window the bridge's truncation guard (R56 in
-            ollama_bridge) raises its own BridgeError whose __cause__ carries the truncation
-            point (32 771 = 65 536 // 2 + 2).  Catch that specific exception and translate it to
-            NotRun("over_budget") so the grader falls through to keyword page selection rather
-            than dying as "unreachable".  Any other transport error still flows through
-            classify_transport_error unchanged.
+            ollama_bridge) raises PromptTruncatedError (32 771 = 65 536 // 2 + 2 is the signature).
+            Only that subclass is translated to NotRun("over_budget"), so the grader falls through
+            to keyword page selection. Every other error, a plain BridgeError included (a dead
+            daemon, a timeout, a bad reply), still flows through classify_transport_error unchanged.
         Inputs:
             prompt (str): The prompt text.
             tag (str): The model tag.
@@ -299,9 +298,11 @@ class OllamaDeps:
             # Already classified by the bridge itself; propagate without rewrapping.
             raise
         except Exception as e:
+            # Only the truncation refusal (PromptTruncatedError, a BridgeError subclass) is over_budget.
+            # A plain BridgeError from a dead daemon, a timeout or a bad reply keeps its kind.
             bridge = self._get_bridge()
-            bridge_cls = getattr(bridge, "BridgeError", None)
-            if bridge_cls is not None and isinstance(e, bridge_cls):
+            truncated_cls = getattr(bridge, "PromptTruncatedError", None)
+            if truncated_cls is not None and isinstance(e, truncated_cls):
                 return _truncate_count_over_budget(window)
             raise classify_transport_error(e) from e
 

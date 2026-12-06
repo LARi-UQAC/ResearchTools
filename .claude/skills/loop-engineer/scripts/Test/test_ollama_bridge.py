@@ -590,6 +590,33 @@ class TestTruncationSignatureRefusesExactMatch(unittest.TestCase):
                 self.assertEqual(result, legitimate_count)
 
 
+class TestOnlyTheTruncationRefusalIsPromptTruncated(unittest.TestCase):
+    """Plan 33 review round 1: the subclass marks the truncation refusal alone, so a caller can
+    translate it to over_budget without translating a dead daemon or a bad reply too."""
+
+    def test_the_signature_refusal_is_prompt_truncated_and_still_a_bridge_error(self):
+        num_ctx = 8192
+        with mock.patch.object(ob, "_post_generate",
+                               return_value={"prompt_eval_count": ob._truncation_signature(num_ctx)}):
+            with self.assertRaises(ob.PromptTruncatedError) as ctx:
+                ob.probe_prompt_tokens("prompt", "vendor-a:9b", num_ctx)
+        self.assertIsInstance(ctx.exception, ob.BridgeError)
+        self.assertIn("truncation signature", str(ctx.exception))
+
+    def test_a_missing_count_is_a_plain_bridge_error_not_truncated(self):
+        with mock.patch.object(ob, "_post_generate", return_value={}):
+            with self.assertRaises(ob.BridgeError) as ctx:
+                ob.probe_prompt_tokens("prompt", "vendor-a:9b", 8192)
+        self.assertNotIsInstance(ctx.exception, ob.PromptTruncatedError)
+
+    def test_a_transport_failure_is_a_plain_bridge_error_not_truncated(self):
+        transport = ob.BridgeError("[BRIDGE] cannot reach the Ollama daemon")
+        with mock.patch.object(ob, "_post_generate", side_effect=transport):
+            with self.assertRaises(ob.BridgeError) as ctx:
+                ob.probe_prompt_tokens("prompt", "vendor-a:9b", 8192)
+        self.assertNotIsInstance(ctx.exception, ob.PromptTruncatedError)
+
+
 class TestProbeSendsNumPredictOne(unittest.TestCase):
     def test_probe_sends_num_predict_one_on_the_wire(self):
         # Fix round 2, R57: measured directly that num_predict=0 made the daemon

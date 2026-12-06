@@ -513,6 +513,54 @@ class TestTransportKinds(unittest.TestCase):
         self.assertNotIn("SECRET-REPORT-TEXT", ctx.exception.reason)
 
 
+class TestCountKindsWithTheRealBridgeClasses(unittest.TestCase):
+    """Plan 33 review round 1: only the truncation refusal is over_budget; transport errors keep their kind.
+
+    The classes are the real ones from loop-engineer's ollama_bridge, so a rename there fails here.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import ollama_bridge  # resolved through ugs_bridge's sys.path insertion
+        cls.bridge = ollama_bridge
+
+    def _count_kind(self, count_exc):
+        deps = _ollama_deps_with(count_exc=count_exc)
+        # The fake must expose the real BridgeError, as the real module does, or count() never reaches
+        # the translation branch and the test would pass for the wrong reason.
+        deps._bridge.BridgeError = self.bridge.BridgeError
+        deps._bridge.PromptTruncatedError = getattr(self.bridge, "PromptTruncatedError", None)
+        with self.assertRaises(ugs_bridge.NotRun) as ctx:
+            deps.count("prompt", "fake-tag", 65536)
+        return ctx.exception.kind
+
+    def test_a_read_timeout_wrapped_in_a_bridge_error_stays_timeout(self):
+        exc = _chained(self.bridge.BridgeError("[BRIDGE] Ollama request timed out"), TimeoutError("read timed out"))
+        self.assertEqual(self._count_kind(exc), "timeout")
+
+    def test_a_refused_connection_wrapped_in_a_bridge_error_stays_unreachable(self):
+        exc = _chained(self.bridge.BridgeError("[BRIDGE] cannot reach the Ollama daemon"),
+                       urllib.error.URLError(ConnectionRefusedError("refused")))
+        self.assertEqual(self._count_kind(exc), "unreachable")
+
+    def test_the_truncation_refusal_is_over_budget(self):
+        exc = self.bridge.PromptTruncatedError("[BRIDGE] token probe reported 32771 tokens")
+        self.assertEqual(self._count_kind(exc), "over_budget")
+
+    def test_the_truncation_refusal_is_a_bridge_error(self):
+        # Callers that already catch BridgeError (check_budget, the CLI) must keep catching it.
+        self.assertTrue(issubclass(self.bridge.PromptTruncatedError, self.bridge.BridgeError))
+
+    def test_the_over_budget_reason_names_no_report_text(self):
+        exc = self.bridge.PromptTruncatedError("SECRET-REPORT-TEXT in the prompt")
+        deps = _ollama_deps_with(count_exc=exc)
+        deps._bridge.BridgeError = self.bridge.BridgeError
+        deps._bridge.PromptTruncatedError = self.bridge.PromptTruncatedError
+        with self.assertRaises(ugs_bridge.NotRun) as ctx:
+            deps.count("prompt", "fake-tag", 65536)
+        self.assertNotIn("SECRET-REPORT-TEXT", ctx.exception.reason)
+
+
 class TestCall(unittest.TestCase):
     def test_call_returns_only_answer(self):
         deps = FakeDeps(post_result={"response": '{"a": "hello"}', "prompt_eval_count": 10, "eval_count": 5})

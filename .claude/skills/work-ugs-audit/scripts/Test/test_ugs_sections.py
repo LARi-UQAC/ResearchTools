@@ -129,6 +129,13 @@ class DepthAndSpanTests(unittest.TestCase):
         found = ugs_sections.build_headings([text])
         self.assertEqual([h["depth"] for h in found], [1, 2, 3, 3, 1])
 
+    def test_a_year_at_the_start_of_a_title_is_not_a_chapter_number(self):
+        # Review round 1 (2026-12-07): "2024 Rapport de laboratoire" was read as chapter 2024, so every later chapter
+        # became a list item and every boundary after it moved.
+        text = "## 1 A\n\nx\n\n## 2 B\n\nx\n\n## 2024 Rapport de laboratoire\n\nx\n\n## 3 C\n\nx\n\n## 4 D\n\nx"
+        found = ugs_sections.build_headings([text])
+        self.assertEqual([h["depth"] for h in found], [1, 1, 2, 1, 1])
+
     def test_a_chapter_number_may_skip_but_never_go_back(self):
         text = "## 1 A\n\n## 3 C\n\n## 10 J\n\n## 2. liste"
         found = ugs_sections.build_headings([text])

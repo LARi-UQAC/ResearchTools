@@ -128,8 +128,9 @@ professor accepts the items that have no section. Its JSON lines hold ids only (
 unresolved item ids and the map path), because the headings of a report are report text: the agent never opens the map, the
 professor does, or reads it in the terminal with `--plain` (always in `auto`). `run` and `auto` locate any report that has no
 file and refuse to grade (exit 2, `sections-review`, `run_done.json` `stopped_at` step `sections`) while a report has an item
-without a section that is neither assigned nor confirmed; `--steps` that name none of grade, audit and assemble skip that check. An
-item left without a section after the confirmation stays a named block.
+without a section that is neither assigned nor confirmed; `--steps` that name none of grade, audit and assemble skip that check. A new loop takes the `sections.json` of the nearest earlier loop (the same pages, the same assignments and confirmation), so the model is not
+asked again and nothing is lost. An item left without a section after the confirmation stays a named block (`section_not_found`,
+`section_conflict`, `section_invalid`, or `section_pages_missing` when no page of its section is in the report).
 
 Elements and levels (Issue #126 plan 25, review round 1). The model lists the elements a rubric item asks for and gives each
 a verdict: `present`, `partial` or `absent`; a present or partial element carries its page and a quote, checked on the page

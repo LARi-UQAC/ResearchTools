@@ -50,6 +50,14 @@ def _element(kind: str, title: str) -> dict:
     return {"element_id": "X", "element_type": kind, "title": {"text": title}}
 
 
+class UntitledSummaryTests(unittest.TestCase):
+
+    def test_an_untitled_element_with_no_page_is_counted_and_never_breaks_the_summary(self):
+        # Review round 1 (2026-12-07): sorting a None beside an int raised TypeError.
+        records = [{"page": 3}, {"page": None}, {"page": 1}, {"page": 3}]
+        self.assertEqual(count_check._untitled_summary(records), {"count": 4, "pages": [1, 3]})
+
+
 class CompareTests(unittest.TestCase):
     """The comparison per type, with the numbers listed."""
 

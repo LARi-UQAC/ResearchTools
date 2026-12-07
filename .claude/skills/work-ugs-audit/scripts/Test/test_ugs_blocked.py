@@ -76,6 +76,17 @@ class TestBlockedLines(unittest.TestCase):
         self.assertTrue(all(r["prefix"] and r["text"] for r in table["reasons"]))
         self.assertTrue(all("/" not in name and "\\" not in name for name in table["files"].values()))
 
+    def test_every_section_code_tells_the_professor_how_to_give_the_item_a_heading(self):
+        # Plan 41 (2026-12-07): the remedy of a section block is `sections --assign` then `--retry-blocked`, not a new locate.
+        table = json.loads((Path(ugs_blocked.__file__).resolve().parent.parent / "assets"
+                            / "blocked_reasons.json").read_text(encoding="utf-8"))
+        texts = {r["prefix"]: r["text"] for r in table["reasons"] if r["prefix"].startswith("section_")}
+        self.assertEqual(set(texts), {"section_too_large", "section_not_found", "section_conflict", "section_invalid",
+                                      "section_pages_missing"})
+        for code in ("section_not_found", "section_conflict", "section_invalid", "section_pages_missing"):
+            self.assertIn("sections --assign", texts[code], code)
+            self.assertNotIn("locate the sections again", texts[code], code)
+
     def test_a_missing_table_is_a_named_error(self):
         with self.assertRaises(ugs_blocked.BlockedTableError) as caught:
             ugs_blocked.load_table(Path("does-not-exist.json"))

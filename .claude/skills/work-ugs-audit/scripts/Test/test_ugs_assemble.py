@@ -894,9 +894,10 @@ class TestSectionTitleNotes(unittest.TestCase):
     COLOURS = {"technical": "#0072B2", "figure": "#E69F00"}
     RUBRIC = {"items": [{"id": "I01", "title": "Intro", "max_points": 2}, {"id": "I02", "title": "Body", "max_points": 3}]}
 
-    def sections(self, **titles):
-        """A section map: item id -> (page, title)."""
-        return {"headings": [], "items": {item_id: {"status": "ok", "ranges": [], "pages": [page], "title_id": "S0",
+    def sections(self, shared_id=None, **titles):
+        """A section map: item id -> (page, title). Each item has its own heading id unless `shared_id` is given."""
+        return {"headings": [], "items": {item_id: {"status": "ok", "ranges": [], "pages": [page],
+                                                    "title_id": shared_id or "S-" + item_id,
                                                     "title": title, "page": page}
                                           for item_id, (page, title) in titles.items()}}
 
@@ -930,12 +931,22 @@ class TestSectionTitleNotes(unittest.TestCase):
                                                      sections=self.sections(I01=(1, "1 Summary")))
         self.assertEqual(len([a for a in annotations if not a.get("fallback")]), 1)
 
-    def test_two_items_on_the_same_title_are_refused(self):
+    def test_two_items_on_the_same_heading_are_refused(self):
         with self.assertRaises(ValueError) as caught:
             ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01", "I02"), "en",
-                                           sections=self.sections(I01=(2, "2 Intro"), I02=(2, "2 Intro")))
+                                           sections=self.sections(shared_id="S3", I01=(2, "2 Intro"), I02=(2, "2 Intro")))
         self.assertIn("I01", str(caught.exception))
         self.assertIn("I02", str(caught.exception))
+
+    def test_two_headings_with_the_same_text_on_one_page_keep_a_note_each_the_second_on_the_page(self):
+        # Review round 1 (2026-12-07): two "Conclusion" subsections on one page made the assemble step fail.
+        annotations = ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01", "I02"), "en",
+                                                     sections=self.sections(I01=(2, "2 Conclusion"), I02=(2, "2 Conclusion")))
+        by_item = {}
+        for annotation in annotations:
+            by_item.setdefault(annotation["code"], []).append((annotation.get("quote"), bool(annotation.get("fallback"))))
+        self.assertEqual(by_item["I01"], [("2 Conclusion", False), (None, True)])
+        self.assertEqual(by_item["I02"], [(None, True)])
 
     def test_the_pdf_gets_one_highlight_on_the_title_with_the_note(self):
         import pdf_annotate

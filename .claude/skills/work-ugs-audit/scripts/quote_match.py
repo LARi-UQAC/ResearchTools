@@ -283,8 +283,12 @@ def verify_element(quote: Any, named_page: Any, pages: List[str], settings: Dict
     words = word_count(quote)
     if words < settings["min_words"]:  # review round 2, item 2: a short quote never verifies, in any tier
         return result
-    named = named_page if isinstance(named_page, int) and not isinstance(named_page, bool) else 0
-    candidates = _candidates(named, pages, settings["page_window"])
+    if isinstance(named_page, int) and not isinstance(named_page, bool):
+        named = named_page
+        candidates = _candidates(named, pages, settings["page_window"])
+    else:  # no page named: the quote is searched on every page, as the docstring says (review round 1, 2026-12-07)
+        named = 0
+        candidates = _candidates(1, pages, len(pages))
     for tier in TIERS:
         if tier == FUZZY_TIER and words > settings["max_words"]:  # review round 2, item 3: no fuzzy on a long quote
             continue

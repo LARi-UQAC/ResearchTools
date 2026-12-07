@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 SKILLS = ("language-review", "figure-review", "work-ugs-audit")
 # Files that hold student text or a grade. The agent must not name any of them as something to read.
-FORBIDDEN_READ_TARGETS = ("grade.json", "annotations.json", "pages/", "annotated.pdf", "ids.json")
+FORBIDDEN_READ_TARGETS = ("grade.json", "annotations.json", "pages/", "annotated.pdf", "ids.json", "sections.json")
 TRIGGER_WORDS = (("grading",), ("correction",), ("rubric", "grille"), ("undergraduate", "premier cycle"), ("PDF",))
 
 
@@ -95,10 +95,19 @@ class TestWorkUgsAuditContract(unittest.TestCase):
         self.assertIn("run_done.json", command)
         self.assertRegex(command, r"(?i)never polls")
 
-    def test_the_command_names_third_loop_as_its_only_pause(self):
+    def test_the_command_names_its_two_pauses_and_no_rubric_confirmation(self):
         command = (ROOT / ".claude" / "commands" / "work-ugs-audit.md").read_text(encoding="utf-8")
-        self.assertIn("only pause is `third-loop`", command)
+        self.assertIn("pauses are `sections-review` and `third-loop`", command)
         self.assertNotIn("rubric-confirmation", command)
+
+    def test_the_agent_pauses_for_the_sections_review_and_never_opens_the_map(self):
+        # Plan 41 (owner, 2026-12-07): the professor confirms the item to section map before any grading, and the agent
+        # stays blind to the headings of the reports, which only the map file holds.
+        self.assertIn("PIPELINE-PAUSED @ sections-review", self.agent)
+        self.assertIn("sections --assign", self.agent)
+        self.assertIn("sections --confirm", self.agent)
+        self.assertRegex(self.agent, r"(?i)never open the map")
+        self.assertLess(self.agent.index("Step 2b"), self.agent.index("**Step 3 - Run.**"))
 
     def test_agent_starts_no_third_loop_on_its_own(self):
         self.assertIn("--allow-third", self.agent)

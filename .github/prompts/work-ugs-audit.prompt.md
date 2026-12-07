@@ -11,7 +11,7 @@ Procedure:
    text or PDF) and the assessment type.
 2. Dispatch the `work-ugs-audit` agent with those three values. Do not restate or reduce its pipeline.
 3. A grading run takes hours: the agent starts it in the background and ends its turn; after a crash, a reboot or a stopped model server, the restart is `ugs_driver.py run --work WORK --continue` (plan 30), never a new run with the arguments again; a step blocked by a `not_run` stays blocked on a resume, and `run --retry-blocked` (`ugs_retry.py`) reopens only what did not run once its cause is fixed (`--dry-run` shows the plan); the orchestrator never polls it. It reads `run_done.json` once when the run's exit notification arrives or when the professor asks. When the agent ends with `PIPELINE-PAUSED @ <step>`, relay it verbatim to the user, then send the answer back
-   to the same agent with SendMessage. The only pause is `third-loop`, a cost bound: there is no rubric confirmation.
+   to the same agent with SendMessage. The pauses are `sections-review` and `third-loop`: the first lets the professor read the item to section map and confirm or assign the items with no section before any grading, the second is a cost bound. There is no rubric confirmation.
 4. Before presenting the result, check the agent's exit checklist. If it is missing or carries an unsanctioned
    ✗, send the agent back to finish instead of reporting.
 

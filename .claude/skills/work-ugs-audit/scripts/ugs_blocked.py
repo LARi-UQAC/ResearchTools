@@ -57,11 +57,20 @@ def _step_of(label: str) -> str:
 
 
 def _reason_for(note: str, table: Dict[str, Any]) -> str:
-    """The plain sentence of the first table prefix the note starts with, else an empty string."""
-    for row in table["reasons"]:
-        if note.startswith(row["prefix"]):
-            return row["text"]
-    return ""
+    """
+    The plain sentence of every table prefix a word of the note starts with, joined; empty when none does.
+
+    A note can carry several counts, such as `not_run=1 disagree=2`, and each one needs its sentence. A note with no
+    space is one word, so the first matching prefix still gives its sentence alone.
+    """
+    sentences: List[str] = []
+    for word in note.split():
+        for row in table["reasons"]:
+            if word.startswith(row["prefix"]):
+                if row["text"] not in sentences:
+                    sentences.append(row["text"])
+                break
+    return "; ".join(sentences)
 
 
 def blocked_lines(ledger_text: str, report_id: str, loop: int, table: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:

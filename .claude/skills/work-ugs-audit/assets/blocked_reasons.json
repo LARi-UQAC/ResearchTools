@@ -9,7 +9,8 @@
   },
   "reasons": [
     {"prefix": "error=", "text": "an unexpected error stopped this step; a plain resume runs it again"},
-    {"prefix": "flags=", "text": "the auditor still disagrees after the regrade: professor check needed, the reasons are in grade.json"},
+    {"prefix": "flags=", "text": "an older ledger line: the auditor disagreed after the regrade; since 2026-12-07 a disagreement no longer blocks, run --retry-blocked to close this line"},
+    {"prefix": "disagree=", "text": "the auditor disagrees with these items after the regrade: both notes are kept and the professor decides, the reasons are in grade.json"},
     {"prefix": "not_run=", "text": "the audit did not run for these items; run --retry-blocked to audit them again"},
     {"prefix": "pages=", "text": "language pages did not run; run --retry-blocked to send only those pages again"},
     {"prefix": "vision_not_ok", "text": "the vision model is not validated, so the figures were judged by script only"},

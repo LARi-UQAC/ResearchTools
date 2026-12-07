@@ -169,6 +169,15 @@ class TestAuditRetry(RetryFixture):
         self.assertEqual(self.marks()["audit"], " ")
         self.assertEqual(self.read("grade.json"), before)
 
+    def test_a_done_audit_line_with_a_disagreement_note_is_not_reopened(self):
+        # Plan 35: a disagreement leaves the line done, so a retry has nothing to open there.
+        self.write("grade.json", {"report_id": REPORT, "loop": 1, "items": [
+            _grade_record("I01", audit="disagree", flag=True, audit_reason="bad"), _grade_record("I02")]})
+        self.mark("audit", "x", "disagree=1")
+        result = self.reopen()
+        self.assertFalse(result["audit"])
+        self.assertEqual(self.marks()["audit"], "x")
+
     def test_the_assemble_is_opened_with_the_audit_because_the_audit_can_change_a_grade(self):
         # R01 acceptance, 2026-12-06: the rerun of a blocked audit regraded I12 and left the totals and the annex
         # of the first assembly in place. An audit that runs can change a record, so the assemble follows it.

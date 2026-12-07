@@ -205,12 +205,15 @@ class TestRunReport(unittest.TestCase):
         existing = mocks["figures"].call_args[0][9]
         self.assertEqual(list(existing), ["F01"])
 
-    def test_flagged_item_blocks_the_audit_line_with_a_count(self):
+    def test_a_disagreement_leaves_the_audit_line_done_with_its_count(self):
+        # Plan 35, owner 2026-12-07: a disagreement must not stop a note. The auditor's own note sits beside the
+        # corrector's and the professor decides, so the line is done and the count is only a note.
         flagged = grade_doc(grade_record(audit="disagree", flag=True))
         with self.steps(audit=flagged):
             result = self.run_it()
-        self.assertIn("- [!] audit - flags=1", self.ledger())
-        self.assertEqual(result["steps"]["audit"], "blocked")
+        self.assertIn("- [x] audit - disagree=1", self.ledger())
+        self.assertNotIn("- [!] audit", self.ledger())
+        self.assertEqual(result["steps"]["audit"], "done")
 
     def test_a_rated_item_whose_audit_did_not_run_blocks_the_audit_line_with_a_count(self):
         # Plan 34 follow-up (owner, 2026-12-06): an unaudited item is not a finished audit.
@@ -229,21 +232,22 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(result["steps"]["audit"], "done")
         self.assertIn("- [x] audit", self.ledger())
 
-    def test_flags_and_unaudited_items_are_both_counted_on_one_line(self):
+    def test_an_unaudited_item_still_blocks_a_line_that_also_has_a_disagreement(self):
         mixed = grade_doc(grade_record(item_id="I01", audit="disagree", flag=True),
                           grade_record(item_id="I02", audit="not_run"))
         with self.steps(audit=mixed):
-            self.run_it()
-        self.assertIn("- [!] audit - flags=1 not_run=1", self.ledger())
+            result = self.run_it()
+        self.assertIn("- [!] audit - not_run=1 disagree=1", self.ledger())
+        self.assertEqual(result["steps"]["audit"], "blocked")
 
-    def test_a_grade_that_did_not_run_is_not_counted_as_an_audit_flag(self):
+    def test_a_grade_that_did_not_run_is_not_counted_as_an_audit_disagreement(self):
         # R05 of a real batch: the item I11 was not graded (evidence_missing) and its record carries a flag. Its own
         # grade line is already blocked; the audit line must not call it an auditor disagreement.
         not_graded = grade_record(item_id="I01", status="not_run", audit="not_run", flag=True)
         flagged = grade_record(item_id="I02", audit="disagree", flag=True)
         with self.steps(audit=grade_doc(not_graded, flagged)):
             self.run_it()
-        self.assertIn("- [!] audit - flags=1", self.ledger())
+        self.assertIn("- [x] audit - disagree=1", self.ledger())
 
     def test_only_a_not_graded_item_leaves_the_audit_line_done(self):
         not_graded = grade_record(item_id="I01", status="not_run", audit="not_run", flag=True)

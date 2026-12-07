@@ -109,7 +109,8 @@ class FakeModel:
             answer["comment"] = comment
             return answer
         if schema == SCHEMAS["audit_item"]:
-            return {"verdict": "agree", "reason": "r"}
+            # Plan 35: the auditor gives a verdict for each of the eight elements the fake grader writes.
+            return {"verdict": "agree", "reason": "r", "elements": ["present"] * 8}
         if schema == SCHEMAS["language"]:
             return {"findings": []}
         if schema == SCHEMAS["rubric"]:

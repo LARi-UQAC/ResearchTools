@@ -93,6 +93,14 @@
     "value": 10,
     "provenance": "measured 2026-11-26 on R01 (plan 20 review 6): the regions of the owner-listed titled figures hold 22 to 450 words where a table has text, and the one region with no text layer and no OCR words (F7) holds none; a region under ten words is unreadable, and the smallest measured figure with words holds 17"
   },
+  "tables.titled_min_text_share": {
+    "value": 0.3,
+    "provenance": "measured 2026-12-07 on R01 and R02 (owner review: raster time-curve charts were flagged as tables): the OCR of the owner-confirmed R01 tables gives 0.49 to 0.68 of words holding at least three letters or digits, the OCR of the R02 raster chart F20 (a grid by chance of 44 noise fragments) gives 0.0; a titled region under 0.3 is not read as a grid"
+  },
+  "tables.text_word_min_chars": {
+    "value": 3,
+    "provenance": "chosen 2026-12-07 with the text-share measurement of tables.titled_min_text_share: a word of at least this many letters or digits counts as text; the OCR noise of the R02 chart F20 holds none, the R01 tables 0.49 to 0.68 of such words"
+  },
   "tables.image_row_overlap_ratio": {
     "value": 0.5,
     "provenance": "proposal 2026-11-25 (review M2), two words join one row when their boxes overlap vertically by this share of the smaller box; tune on the real reports"

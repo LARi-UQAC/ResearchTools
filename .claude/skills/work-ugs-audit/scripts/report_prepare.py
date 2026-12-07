@@ -765,7 +765,7 @@ def _decide_in_image_titles(records: List[Dict[str, Any]], folder: Path, pdf_fil
 def _decide_title_kinds(records: List[Dict[str, Any]], pdf_file: Path, page_words: Optional[Callable],
                         tesseract_language: Callable[[], str], image_settings: table_image.ImageSettings,
                         strong_rows: int, strong_cols: int, weak_rows: int, weak_cols: int,
-                        min_words: int) -> List[Dict[str, Any]]:
+                        min_words: int, min_text_share: float, text_min_chars: int) -> List[Dict[str, Any]]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -786,6 +786,9 @@ def _decide_title_kinds(records: List[Dict[str, Any]], pdf_file: Path, page_word
         strong_rows, strong_cols (int): the minimum rows and columns of a grid that is a table (titled minimums).
         weak_rows, weak_cols (int): the minimums of a weak grid, the untitled ones (review 6).
         min_words (int): the fewest words of a region; fewer make it unreadable (review 6).
+        min_text_share (float): the smallest share of text-like words (table_image.text_share); a region under it is
+            read as "none", never as a grid, since the OCR of a chart is noise that can fall in rows by chance.
+        text_min_chars (int): the fewest letters or digits that make a word text-like.
 
     Outputs:
         list[dict]: the same records. title_grid_reading is strong, weak, none, or None when unreadable; title_grid is
@@ -807,7 +810,11 @@ def _decide_title_kinds(records: List[Dict[str, Any]], pdf_file: Path, page_word
             record["title_grid"] = None
             record["title_grid_reading"] = None
             continue
-        reading = table_image.grid_reading(words, image_settings, (strong_rows, strong_cols), (weak_rows, weak_cols))
+        if table_image.text_share(words, text_min_chars) < min_text_share:  # 2026-12-07: R02 F20, a chart whose OCR is noise
+            reading = "none"
+        else:
+            reading = table_image.grid_reading(words, image_settings, (strong_rows, strong_cols),
+                                               (weak_rows, weak_cols))
         record["title_grid_reading"] = reading
         record["title_grid"] = reading == "strong"
         if reading == "strong" and record["element_type"] == "figure" and not record.get("title_kind_mismatch"):
@@ -1101,6 +1108,8 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
         untitled_rows, untitled_cols = table_image.load_untitled_settings()
         titled_rows, titled_cols = table_image.load_titled_settings()
         titled_words = table_image.load_titled_min_words()
+        titled_text_share = table_image.load_titled_min_text_share()
+        text_min_chars = table_image.load_text_word_min_chars()
     except table_image.TableImageError as error:
         raise PrepareError(str(error)) from None
 
@@ -1168,7 +1177,7 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
                                                             classify=classify, declared=declared)
     elements = _decide_title_kinds(elements, pdf_file, _memoized_page_ocr(hooks.ocr_words), tesseract_language,
                                    image_settings, titled_rows, titled_cols, untitled_rows, untitled_cols,
-                                   titled_words)  # review A: final records only; D and 6: the keys
+                                   titled_words, titled_text_share, text_min_chars)  # review A: final records only; D and 6: the keys
     elements = _read_table_images(elements, pdf_file, memo_hooks, language, context["ocr"]["language_codes"],
                                   image_settings)
     _write_atomic(report_dir / settings["reports.elements_file_name"],

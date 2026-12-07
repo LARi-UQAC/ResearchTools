@@ -694,6 +694,42 @@ class TitleKindMismatchTest(unittest.TestCase):
         self.assertIsNone(records[0]["title_kind_mismatch"])
         self.assertIsNone(records[0]["title_kind_source"])
 
+    def test_a_figure_title_between_a_chart_and_an_untitled_table_belongs_to_the_chart(self):
+        # R02 pages 49, 57, 66 and 71 (2026-12-07): the caption sits just under the chart and above an untitled
+        # data table. The table used to take it, so the chart became untitled and a figure was reported a table.
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        page.insert_image(fitz.Rect(100, 300, 400, 480), stream=_grid_png())
+        _centred_text(page, 250, 496, "Figure 3: Courbes de la tension")
+        _ruled_table(page, 72, 530, 120, 25, [["Mesure", "Valeur", "Unite"],
+                                               ["Masse", "12.5", "kg"],
+                                               ["Longueur", "3.2", "m"]])
+        self._save(doc)
+        by_type = {}
+        for record in self._extract():
+            by_type.setdefault(record["element_type"], []).append(record)
+        self.assertEqual([r["element_id"] for r in by_type["figure"]], ["F3"])
+        self.assertIsNone(by_type["figure"][0]["title_kind_mismatch"])
+        self.assertEqual(len(by_type["table"]), 1)
+        self.assertIsNone(by_type["table"][0]["title"])
+        self.assertIsNone(by_type["table"][0]["title_kind_mismatch"])
+
+    def test_a_figure_title_far_below_a_chart_still_goes_to_the_nearer_untitled_table(self):
+        # Negative control: when the chart is not the nearer region the old rule still holds (R01 pages 42 and 44).
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        page.insert_image(fitz.Rect(100, 100, 400, 200), stream=_grid_png())
+        _ruled_table(page, 72, 400, 120, 25, [["Mesure", "Valeur", "Unite"],
+                                               ["Masse", "12.5", "kg"],
+                                               ["Longueur", "3.2", "m"]])
+        _centred_text(page, 200, 490, "Figure 4: Schema du montage")
+        self._save(doc)
+        by_type = {}
+        for record in self._extract():
+            by_type.setdefault(record["element_type"], []).append(record)
+        flagged = [r for r in by_type.get("figure", []) if r["title_kind_mismatch"] == "table_titled_figure"]
+        self.assertEqual([r["element_id"] for r in flagged], ["F4"])
+
     def test_every_record_carries_both_keys(self):
         doc = fitz.open()
         page = doc.new_page(width=612, height=792)

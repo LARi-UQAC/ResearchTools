@@ -216,6 +216,48 @@ class TitledSettingsTests(unittest.TestCase):
             table_image.load_titled_min_words(config)
         self.assertIn(table_image.TITLED_WORDS_KEY, str(ctx.exception))
 
+    def test_the_shipped_minimum_text_share_is_a_share_between_zero_and_one(self):
+        value = table_image.load_titled_min_text_share()
+        self.assertGreater(value, 0)
+        self.assertLessEqual(value, 1)
+
+    def test_a_missing_or_bad_minimum_text_share_is_named(self):
+        raw = json.loads(table_image.DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+        for label, change in (("missing", None), ("zero", 0), ("above one", 1.5), ("text", "0.3"), ("bool", True)):
+            with self.subTest(label):
+                config = Path(tempfile.mkdtemp()) / "config.json"
+                edited = json.loads(json.dumps(raw))
+                if change is None:
+                    del edited[table_image.TITLED_TEXT_SHARE_KEY]
+                else:
+                    edited[table_image.TITLED_TEXT_SHARE_KEY]["value"] = change
+                config.write_text(json.dumps(edited), encoding="utf-8")
+                with self.assertRaises(table_image.TableImageError) as ctx:
+                    table_image.load_titled_min_text_share(config)
+                self.assertIn(table_image.TITLED_TEXT_SHARE_KEY, str(ctx.exception))
+
+    def test_the_text_share_counts_words_of_three_alphanumeric_characters(self):
+        words = [(0, 0, 1, 1, t, 0, 0, 0) for t in ("abc", "12", "a1b", "~", "Temps", "i")]
+        self.assertEqual(table_image.text_share(words, 3), 3 / 6)
+        self.assertEqual(table_image.text_share(words, 2), 4 / 6)
+        self.assertEqual(table_image.text_share([], 3), 0.0)
+
+    def test_the_shipped_word_minimum_is_three_and_a_bad_one_is_named(self):
+        self.assertEqual(table_image.load_text_word_min_chars(), 3)
+        raw = json.loads(table_image.DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+        for label, change in (("missing", None), ("zero", 0), ("text", "3")):
+            with self.subTest(label):
+                config = Path(tempfile.mkdtemp()) / "config.json"
+                edited = json.loads(json.dumps(raw))
+                if change is None:
+                    del edited[table_image.TEXT_CHARS_KEY]
+                else:
+                    edited[table_image.TEXT_CHARS_KEY]["value"] = change
+                config.write_text(json.dumps(edited), encoding="utf-8")
+                with self.assertRaises(table_image.TableImageError) as ctx:
+                    table_image.load_text_word_min_chars(config)
+                self.assertIn(table_image.TEXT_CHARS_KEY, str(ctx.exception))
+
     def test_the_grid_reading_is_strong_weak_or_none(self):
         settings = table_image.ImageSettings(column_gap_pt=8.0, min_rows=3, row_overlap_ratio=0.5)
         grid = [(x, y, x + 20, y + 10, t, 0, 0, 0) for x, y, t in

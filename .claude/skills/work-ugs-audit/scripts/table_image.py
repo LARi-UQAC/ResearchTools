@@ -18,6 +18,8 @@ UNTITLED_COLS_KEY = "tables.untitled_min_cols"
 TITLED_ROWS_KEY = "tables.titled_min_rows"  # review D: the grid rule of a titled figure
 TITLED_COLS_KEY = "tables.titled_min_cols"
 TITLED_WORDS_KEY = "tables.titled_min_words"  # review 6: fewer words make a region unreadable
+TITLED_TEXT_SHARE_KEY = "tables.titled_min_text_share"  # 2026-12-07: a region of OCR noise is no grid
+TEXT_CHARS_KEY = "tables.text_word_min_chars"  # 2026-12-07: letters or digits that make a word text-like
 
 
 class ImageSettings(NamedTuple):
@@ -284,6 +286,80 @@ def load_titled_min_words(path: Optional[Path] = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise TableImageError(f"key '{TITLED_WORDS_KEY}' in {config_path.name} must be a positive integer")
     return value
+
+
+def load_text_word_min_chars(path: Optional[Path] = None) -> int:
+    """
+    Purpose: Read the fewest letters or digits that make an OCR word count as text (see text_share).
+    Inputs:
+        path (Path | None): the configuration file; None means the work-ugs-audit assets file.
+    Outputs:
+        int: the minimum character count, a positive integer.
+    Raises:
+        TableImageError: when the file is unreadable, or the key is missing or not a positive integer (named).
+    """
+    config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+    try:
+        raw = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise TableImageError(f"configuration {config_path.name} is not readable JSON: {exc}") from None
+    value = _read_entry(raw, TEXT_CHARS_KEY, config_path)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise TableImageError(f"key '{TEXT_CHARS_KEY}' in {config_path.name} must be a positive integer")
+    return value
+
+
+def load_titled_min_text_share(path: Optional[Path] = None) -> float:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Read the smallest share of text-like words a titled region must hold for its grid to be read as a table
+        (2026-12-07: the OCR of a raster chart is noise that can fall in rows and columns by chance).
+
+    Inputs:
+        path (Path | None): the configuration file; None means the work-ugs-audit assets file.
+
+    Outputs:
+        float: the share, above 0 and at most 1.
+
+    Raises:
+        TableImageError: when the file is unreadable, or the key is missing or not a number in (0, 1] (named).
+    --------------------------------------------------------------------------
+    """
+    config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+    try:
+        raw = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise TableImageError(f"configuration {config_path.name} is not readable JSON: {exc}") from None
+    value = _read_entry(raw, TITLED_TEXT_SHARE_KEY, config_path)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        raise TableImageError(f"key '{TITLED_TEXT_SHARE_KEY}' in {config_path.name} must be a number above 0 "
+                              "and at most 1")
+    return float(value)
+
+
+def text_share(words: Sequence[tuple], min_chars: int) -> float:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Measure the share of words that look like text: at least min_chars letters or digits. A table
+        read by OCR is mostly such words, a chart read by OCR is mostly fragments of curves and ticks.
+
+    Inputs:
+        words (Sequence[tuple]): PyMuPDF word tuples (x0, y0, x1, y1, text, ...).
+        min_chars (int): the fewest letters or digits that make a word text-like (tables.text_word_min_chars).
+
+    Outputs:
+        float: the share from 0 to 1, 0.0 for no word.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if not words:
+        return 0.0
+    texty = sum(1 for word in words if sum(1 for char in str(word[4]) if char.isalnum()) >= min_chars)
+    return texty / len(words)
 
 
 def grid_reading(words: Sequence[tuple], image_settings: "ImageSettings", strong: Tuple[int, int],

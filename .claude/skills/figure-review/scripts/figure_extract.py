@@ -977,6 +977,47 @@ def _take_title(available: List[tuple], rect: "fitz.Rect", element_type: str,
     return title
 
 
+def _title_belongs_to_a_region_above(available: List[tuple], grid_rect: "fitz.Rect", items: List[Dict[str, Any]],
+                                     markers: Dict[str, Any], column: Optional[Tuple[float, float]],
+                                     line_boxes: Optional[List[tuple]], reach_pt: float) -> bool:
+    """
+    Purpose: Say whether the figure title a ruled grid would take lies just under another, still untitled,
+        figure region, within reach, which makes it that region's caption (a figure caption sits below its
+        figure, a table title above its table).
+    Details: Nothing is removed from `available`. The region must lie wholly above the title, and the title
+        wins over the grid even when the grid is a little nearer (R02 page 57: 6 pt to the chart, 4 pt to the
+        table), since a table below a chart is usually its data and carries no figure title.
+    Inputs:
+        available (List[tuple]): the page blocks still free.
+        grid_rect (fitz.Rect): the rectangle of the untitled ruled grid.
+        items (List[Dict[str, Any]]): the page items; only untitled items of kind figure are candidates.
+        markers (Dict[str, Any]): the data returned by element_labels.load_markers.
+        column (Optional[Tuple[float, float]]): the text column, as for find_title.
+        line_boxes (Optional[List[tuple]]): the line boxes of the page, as for find_title.
+        reach_pt (float): the largest gap in points between the region and its caption (settings fragment_gap_pt).
+    Outputs:
+        bool: True when an untitled figure region lies above the title within reach_pt.
+    Raises:
+        MarkerError: If the markers are incomplete.
+    """
+    title = element_labels.find_title(available, grid_rect, "figure", markers, column, line_boxes)
+    if title is None:
+        return False
+    blocks = [block for block in available if element_labels._clean(block[4]) == title["text"]]
+    if not blocks:
+        return False
+    block = min(blocks, key=lambda b: (element_labels._gap_and_position(b, grid_rect) or (float("inf"),))[0])
+    for other in items:
+        if other["kind"] != "figure" or other["title"] is not None or other["rect"] == grid_rect:
+            continue
+        placement = element_labels._gap_and_position(block, other["rect"])
+        if placement is None or placement[1] != element_labels.POSITION_BELOW:
+            continue
+        if placement[0] <= reach_pt:
+            return True
+    return False
+
+
 def _printed_number(title: Optional[Dict[str, str]]) -> Optional[str]:
     """
     Purpose: Read the number printed in an element title, such as 2.3 in "Figure 2.3: Schema" (plan 12 N2).
@@ -1117,7 +1158,13 @@ def extract_elements(pdf: Path, out_dir: Path, settings: Dict[str, Any], markers
                     # Review R1 (R01 pages 42 and 44): a ruled grid with no table title but an unclaimed figure
                     # title within reach is a figure, and takes that title.
                     if item["title"] is None:
-                        figure_title = _take_title(available, item["rect"], "figure", markers, column, scan["line_boxes"])
+                        figure_title = None
+                        # R02 pages 49, 57, 66, 71 (2026-12-07): a caption lying just under an untitled chart is that
+                        # chart's caption, whatever ruled grid sits below it.
+                        if not _title_belongs_to_a_region_above(available, item["rect"], items, markers, column,
+                                                                scan["line_boxes"], settings["fragment_gap_pt"]):
+                            figure_title = _take_title(available, item["rect"], "figure", markers, column,
+                                                       scan["line_boxes"])
                         if figure_title is not None:
                             item["kind"] = "figure"
                             item["title"] = figure_title

@@ -944,9 +944,11 @@ class TitledGridSignalTests(unittest.TestCase):
         base.update(extra)
         return base
 
-    def decide(self, records, page_words=None, strong=(3, 3), weak=(3, 3), min_words=1):
+    def decide(self, records, page_words=None, strong=(3, 3), weak=(3, 3), min_words=1, min_text_share=0.0,
+               text_min_chars=3):
         return report_prepare._decide_title_kinds(records, self.pdf, page_words, lambda: "eng", self.settings,
-                                                 strong[0], strong[1], weak[0], weak[1], min_words)
+                                                 strong[0], strong[1], weak[0], weak[1], min_words, min_text_share,
+                                                 text_min_chars)
 
     def test_a_vector_grid_under_a_figure_title_is_flagged_by_the_script(self):
         records = self.decide([self.record("F3", self.RECT)])
@@ -986,6 +988,32 @@ class TitledGridSignalTests(unittest.TestCase):
     def test_without_ocr_a_raster_is_left_unflagged(self):
         records = self.decide([self.record("F8", self.RECT, source="raster")], page_words=None)
         self.assertIsNone(records[0].get("title_kind_mismatch"))
+
+    def test_a_raster_chart_whose_ocr_reads_only_noise_is_not_a_table(self):
+        # R02 F20 (2026-12-07): the OCR of a raster chart returned 44 one- and two-character fragments that fall in
+        # rows and columns by chance, so the grid rule read the chart as a table under a figure title.
+        noise = [(60 + 70 * c, 130 + 30 * r, "i" if (r + c) % 2 else "~") for r in range(3) for c in range(5)]
+
+        def page_words(pdf, page, codes):
+            return [(x, y, x + 20, y + 10, t, 0, 0, 0) for x, y, t in noise]
+
+        for share, expected in ((0.0, "table_titled_figure"), (0.3, None)):
+            with self.subTest(min_text_share=share):
+                records = self.decide([self.record("F20", self.RECT, source="raster")], page_words,
+                                      strong=(3, 5), weak=(3, 5), min_text_share=share)
+                self.assertEqual(records[0].get("title_kind_mismatch"), expected)
+        self.assertEqual(records[0]["title_grid_reading"], "none")
+        self.assertIs(records[0]["title_grid"], False)
+
+    def test_a_grid_of_real_words_is_still_a_table_with_the_text_share_rule(self):
+        real = [(60 + 70 * c, 130 + 30 * r, "mot%d%d" % (r, c)) for r in range(3) for c in range(5)]
+
+        def page_words(pdf, page, codes):
+            return [(x, y, x + 20, y + 10, t, 0, 0, 0) for x, y, t in real]
+
+        records = self.decide([self.record("F6", self.RECT, source="raster")], page_words,
+                              strong=(3, 5), weak=(3, 5), min_text_share=0.3)
+        self.assertEqual(records[0]["title_kind_mismatch"], "table_titled_figure")
 
     def test_a_table_image_records_its_grid_reading_without_a_flag(self):
         record = self.record("T-i01", self.RECT, source="raster", title="Tableau 1: x", element_type="table_image")

@@ -1391,6 +1391,176 @@ class LauncherTests(unittest.TestCase):
             self.assertNotIn(word, text.split("rem", 1)[0])
 
 
+TWO_ITEMS = {"assessment_type": "lab_report", "total_points": 10,
+             "items": [{"id": "I01", "title": "Method", "max_points": 6, "criteria": ["The method is clear."],
+                        "checklist": ["Equipment is listed."]},
+                       {"id": "I02", "title": "Notes", "max_points": 4, "criteria": ["The notes are clear."],
+                        "checklist": ["Notes are dated."]}]}
+GAP_HEADINGS = [{"id": "S01", "page": 1, "line": 0, "level": 2, "title": "1 Fictitious method", "first_on_page": True,
+                 "snippet": "", "depth": 1},
+                {"id": "S02", "page": 1, "line": 5, "level": 2, "title": "2 Fictitious notes", "first_on_page": False,
+                 "snippet": "", "depth": 1}]
+
+
+def _located_with_a_gap(rubric, pages, call, ctx):
+    """Stand in for the locate call: I01 has a section, every other item is not found (a gap for the owner)."""
+    ok = {"status": "ok", "ranges": [{"start": "S01", "stop": "S02"}], "pages": list(range(1, len(pages) + 1)),
+          "title_id": "S01", "title": "1 Fictitious method", "page": 1, "how": "model"}
+    return {"headings": [dict(h) for h in GAP_HEADINGS],
+            "items": {item["id"]: dict(ok) if item["id"] == "I01" else
+                      {"status": "section_not_found", "reason": "no heading holds this item",
+                       "suggestion": {"title_id": "S02", "title": "2 Fictitious notes", "page": 1}}
+                      for item in rubric["items"]}}
+
+
+class SectionsCommandTests(unittest.TestCase):
+    """Plan 41 (owner, 2026-12-07): the owner sees the map of item to section and confirms it before any grading."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        self.rubric_file = self.tmp / "rubric.json"
+        self.rubric_file.write_text(json.dumps(TWO_ITEMS), encoding="utf-8")
+        self.model = FakeModel()
+        self.locate_calls = []
+
+        def counting(rubric, pages, call, ctx):
+            self.locate_calls.append(1)
+            return _located_with_a_gap(rubric, pages, call, ctx)
+
+        for patcher in (patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author"),
+                        patch("ugs_driver.time.sleep"), patch("ugs_run.locate_sections", counting)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for index in (1, 2):
+            make_report(self.reports / f"student{index}.pdf",
+                        [{"text": f"Introduction text of the fictitious report. {MARKER}"}])
+        self.drv(["prepare", "--reports", str(self.reports), "--rubric", str(self.rubric_file), "--type", "lab_report"])
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def drv(self, argv):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(argv, call=self.model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line.strip().startswith("{")], buffer.getvalue()
+
+    def sections(self, *extra):
+        return self.drv(["sections", "--work", str(self.work), *extra])
+
+    def run_all(self, *extra):
+        return self.drv(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1", *extra])
+
+    def saved(self, report_id="R01"):
+        return json.loads((self.work / "loop-1" / report_id / "sections.json").read_text(encoding="utf-8"))
+
+    def test_a_report_with_a_gap_is_reported_as_needing_review_with_ids_only(self):
+        code, lines, text = self.sections()
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"report_id": "R01", "step": "sections", "status": "needs_review",
+                                    "unresolved": ["I02"], "map": "loop-1/sections_map.md"})
+        self.assertEqual([line["report_id"] for line in lines], ["R01", "R02"])
+        self.assertNotIn("Fictitious method", text)  # a heading title is report text: the agent never sees it
+        self.assertNotIn(MARKER, text)
+
+    def test_the_map_file_holds_the_items_the_guess_and_the_heading_list_for_the_owner(self):
+        self.sections()
+        text = (self.work / "loop-1" / "sections_map.md").read_text(encoding="utf-8")
+        self.assertIn("## R01", text)
+        self.assertIn("I01  Method -> 1 Fictitious method (S01, p1) [model]", text)
+        self.assertIn("I02  Notes -> NOT FOUND", text)
+        self.assertIn("guess: 2 Fictitious notes (S02, p1)", text)
+        self.assertIn("S02", text.split("Headings")[1])
+        self.assertIn("--assign R01:I02=S02", text)
+
+    def test_run_stops_before_any_grading_while_a_gap_is_not_confirmed(self):
+        code, lines, _ = self.run_all()
+        self.assertEqual(code, 2)
+        self.assertEqual(lines[-1]["status"], "refused")
+        self.assertIn("sections", lines[-1]["error"])
+        self.assertIn("R01", lines[-1]["error"])
+        self.assertIn("I02", lines[-1]["error"])
+        self.assertEqual(self.model.calls, [])
+        self.assertIn("- [ ] grade I01", (self.work / "ledger.md").read_text(encoding="utf-8"))
+
+    def test_a_confirmed_gap_lets_the_run_go_on_and_the_item_stays_blocked_by_name(self):
+        self.sections("--confirm")
+        code, lines, _ = self.run_all()
+        self.assertEqual(code, 0)
+        ledger = (self.work / "ledger.md").read_text(encoding="utf-8")
+        self.assertIn("[x] grade I01", ledger)
+        self.assertIn("[!] grade I02", ledger)
+        self.assertIn("section_not_found", ledger)
+
+    def test_the_confirmation_is_shown_as_a_status(self):
+        _, lines, _ = self.sections("--confirm")
+        self.assertEqual(lines[0]["status"], "confirmed")
+        self.assertEqual(lines[0]["unresolved"], ["I02"])
+
+    def test_an_assignment_gives_the_item_its_section_and_clears_the_gap(self):
+        code, lines, _ = self.sections("--only", "R01", "--assign", "R01:I02=S02")
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0]["status"], "ok")
+        self.assertEqual(lines[0]["unresolved"], [])
+        entry = self.saved()["items"]["I02"]
+        self.assertEqual((entry["status"], entry["how"], entry["title_id"]), ("ok", "user", "S02"))
+        self.assertEqual(self.model.calls, [])
+        self.sections("--confirm", "--only", "R02")  # the other report keeps its own gap
+        code, _, _ = self.run_all()
+        self.assertEqual(code, 0)
+
+    def test_an_assignment_to_none_keeps_the_gap_until_it_is_confirmed(self):
+        _, lines, _ = self.sections("--only", "R01", "--assign", "R01:I02=none")
+        self.assertEqual(lines[0]["status"], "needs_review")
+        self.assertEqual(self.saved()["items"]["I02"]["how"], "user")
+
+    def test_the_sections_are_located_once_and_a_second_call_asks_the_model_nothing(self):
+        self.sections()
+        self.sections()
+        self.assertEqual(len(self.locate_calls), 2)  # one per report, not four
+
+    def test_a_refused_assignment_changes_nothing(self):
+        self.sections()
+        before = (self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8")
+        for bad in ("R01:I02=S99", "R01:I99=S02", "R01-I02-S02", "R01:I02=S01"):
+            code, lines, _ = self.sections("--assign", bad)
+            self.assertEqual(code, 2, bad)
+            self.assertEqual(lines[-1]["status"], "refused")
+        self.assertEqual((self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8"), before)
+
+    def test_an_assignment_for_an_unknown_report_is_refused(self):
+        code, lines, _ = self.sections("--assign", "R09:I02=S02")
+        self.assertEqual(code, 2)
+        self.assertIn("R09", lines[-1]["error"])
+
+    def test_a_dry_run_writes_nothing(self):
+        before = snapshot(self.work)
+        code, lines, _ = self.sections("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertTrue(lines[0]["dry_run"])
+        self.assertEqual(snapshot(self.work), before)
+
+    def test_a_run_of_other_steps_does_not_wait_for_the_sections(self):
+        code, lines, _ = self.run_all("--steps", "language")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.locate_calls, [])
+
+    def test_the_plain_run_prints_the_map_for_the_person(self):
+        code, _, text = self.run_all("--plain")
+        self.assertEqual(code, 2)
+        self.assertIn("I02  Notes -> NOT FOUND", text)
+        self.assertIn("--confirm", text)
+
+    def test_a_report_with_every_section_found_is_ok_and_not_asked_for(self):
+        with patch("ugs_run.locate_sections", _every_item_on_every_page):
+            _, lines, _ = self.sections("--only", "R02")
+        self.assertEqual(lines[0]["status"], "ok")
+        self.assertEqual(lines[0]["unresolved"], [])
+
+
 class GpuBusyTests(unittest.TestCase):
     """gpu_busy reads nvidia-smi through an injected runner (R21): other programs only, by file name."""
 

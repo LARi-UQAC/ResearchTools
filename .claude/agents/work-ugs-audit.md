@@ -72,7 +72,7 @@ resume at the first item not done.
 
 A step left blocked by a `not_run` (a grade item, a figure criterion or a language page that did not run) stays blocked on a
 plain resume, since a resume reuses every saved record. Once the cause is fixed, start `run --retry-blocked` with the same
-arguments: it reopens only what did not run, and an audit disagreement stays flagged. Use `--dry-run` to see what it would reopen.
+arguments: it reopens only what did not run, and an audit disagreement stays flagged and no longer blocks the audit line (the auditor's own note sits beside the corrector's in the annex). Use `--dry-run` to see what it would reopen.
 
 **Step 4 - Batch.** Run `ugs_driver.py batch --work WORK --loop N`. Present the verdict from the
 numbers only (mean, spread, the band, the reasons). In band, or out of band (exit 3), the grades of every

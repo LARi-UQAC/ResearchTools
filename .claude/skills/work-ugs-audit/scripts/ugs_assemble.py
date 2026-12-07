@@ -52,7 +52,7 @@ def check_scores(rubric: dict, grade: dict) -> None:
         raise ScoreNotReproduced("stored score not reproduced for items: " + ", ".join(differing)
                                  + "; remedy: " + ScoreNotReproduced.REMEDY)
 from pdf_annotate import annotate
-from pdf_annex import DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, item_comment
+from pdf_annex import AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, item_comment
 from ref_check import check_all, _default_resolver
 from ugs_text import REF_HEADING_RE, split_body_and_references
 from ugs_tables import load_elements
@@ -680,6 +680,67 @@ def run_report_checks(src_pdf: Path, source_dir: Path, pages: List[str]) -> Tupl
     return checks, excluded
 
 
+MODELS_FILE_NAME = "models.json"
+
+
+def _read_models(folder: Path, loop: int) -> Optional[dict]:
+    """The models file of one loop folder, None when the loop ran before the file existed; a named error if unreadable."""
+    path = folder / MODELS_FILE_NAME
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        raise AnnexError(f"the models file of loop {loop} cannot be read ({MODELS_FILE_NAME})") from error
+    if not isinstance(data, dict):
+        raise AnnexError(f"the models file of loop {loop} must hold an object ({MODELS_FILE_NAME})")
+    return data
+
+
+def load_loop_history(report_dir: Path, report_id: str, loop: int, rubric: dict, grade: dict,
+                      totals: dict) -> List[dict]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The loops the annex shows, from the first to the current: each with its grade, its totals and its models, read
+        from the loop's own folder, so the annex lists the notes of every loop side by side (owner, 2026-12-07).
+
+    Details:
+        The current loop is the grade and totals already in memory. An earlier loop is read from its own folder, next
+        to the current one, and its totals are computed again from its grade. A loop that ran before the models file
+        existed has none. A missing earlier grade is a named error, never an empty column.
+
+    Inputs:
+        report_dir (Path): the loop folder of the report, work/loop-N/Rxx.
+        report_id (str): the report id.
+        loop (int): the current loop number, one or more.
+        rubric (dict): the rubric of the report.
+        grade (dict): the grade of the current loop.
+        totals (dict): the totals of the current loop.
+
+    Outputs:
+        history (list[dict]): one {loop, grade, totals, models} per loop, in loop order.
+
+    Raises:
+        AnnexError: when the grade of an earlier loop is missing or unreadable, or a models file is unreadable.
+    --------------------------------------------------------------------------
+    """
+    work = report_dir.parent.parent
+    history = []
+    for earlier in range(1, loop):
+        folder = work / f"loop-{earlier}" / report_id
+        grade_path = folder / "grade.json"
+        try:
+            earlier_grade = json.loads(grade_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise AnnexError(f"the grade of loop {earlier} cannot be read, so the annex of loop {loop} cannot "
+                             f"show it (loop-{earlier}/{report_id}/grade.json)") from error
+        history.append({"loop": earlier, "grade": earlier_grade, "totals": compute(rubric, earlier_grade),
+                        "models": _read_models(folder, earlier)})
+    history.append({"loop": loop, "grade": grade, "totals": totals, "models": _read_models(report_dir, loop)})
+    return history
+
+
 def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, rubric: dict, pages: List[str], language: str, settings: dict, fetch: Optional[Callable], criteria: Optional[List[dict]] = None) -> dict:
     """
     Purpose: Assemble the annotated report PDF with annex and compute totals.
@@ -796,10 +857,12 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     template = settings["annex_template"]
     # The labels come from the report language, through the same label file pdf_annex.main reads.
     labels = load_labels(DEFAULT_LABELS, language)
-    rows = render_rows(rubric, grade, totals, labels)
+    # Plan 36: the annex shows the corrector's and the auditor's note of every loop up to this one.
+    history = load_loop_history(report_dir, report_id, loop, rubric, grade, totals)
+    rows = render_rows(rubric, grade, totals, labels, history=history)
     html_text = build_html(template, rows, report_id, loop, totals.get("total"), labels,
                            excluded_note=build_excluded_note(excluded, labels),
-                           checks_html=render_checks(checks, labels))
+                           checks_html=render_checks(checks, labels), history=history)
     annex_pages = append_annex(dst_pdf, html_text)
 
     return {

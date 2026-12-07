@@ -591,6 +591,96 @@ class TestItemComment(unittest.TestCase):
         self.assertEqual(load(default_path())["grade.element_label_words"], 12)
 
 
+class TestAssembleHistory(unittest.TestCase):
+    """Plan 36, owner 2026-12-07: the annex of loop N shows every loop from 1 to N, read from each loop's own grade
+    and models files. Fictitious data only (R34)."""
+
+    MODELS = {"loop": 1, "corrector": {"role": "role-a", "model": "tag-a"},
+              "auditor": {"role": "role-b", "model": "tag-b"}}
+
+    def setUp(self):
+        TestUgsAssemble.setUp(self)
+        self.work = self.tmp_dir
+
+    def tearDown(self):
+        TestUgsAssemble.tearDown(self)
+
+    def loop_dir(self, loop):
+        folder = self.work / f"loop-{loop}" / "R01"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def write_grade(self, loop, score=45.0, audit_score=None, second=None):
+        item = {"item_id": "I01", "status": "rated", "score": score, "comment": "Good", "evidence": []}
+        if audit_score is not None:
+            item["audit_score"] = audit_score
+        other = dict(self.grade["items"][1])
+        if second is not None:
+            other.update(status="rated", score=second)
+        grade = {"report_id": "R01", "loop": loop, "items": [item, other]}
+        (self.loop_dir(loop) / "grade.json").write_text(json.dumps(grade), encoding="utf-8")
+
+    def assemble(self, loop):
+        """Assemble the report of one loop, with the PDF work stubbed, and return the history given to the annex."""
+        report_dir = self.loop_dir(loop)
+        src = report_dir / "source.pdf"
+        make_report(src, [{"text": "Hello World"}])
+
+        def fake_annotate(source, items, dst, colors, author):
+            import shutil
+            shutil.copy(source, dst)
+            return {"placed": 0, "not_found": [], "duplicates": []}
+
+        with patch("ugs_assemble.annotate", side_effect=fake_annotate), \
+                patch("ugs_assemble.append_annex", return_value=1), \
+                patch("ugs_assemble.check_all", return_value=[]), \
+                patch("ugs_assemble.render_rows", wraps=ugs_assemble.render_rows) as rows, \
+                patch("ugs_assemble.build_html", wraps=ugs_assemble.build_html) as built:
+            ugs_assemble.assemble_report(src, report_dir, "R01", loop, self.rubric, self.pages, self.language,
+                                         self.settings, fetch=None)
+        self.assertIs(rows.call_args.kwargs["history"], built.call_args.kwargs["history"])
+        return rows.call_args.kwargs["history"]
+
+    def test_loop_one_reads_only_itself(self):
+        self.write_grade(1, audit_score=40.0)
+        history = self.assemble(1)
+        self.assertEqual([entry["loop"] for entry in history], [1])
+        self.assertIsNone(history[0]["models"])
+        self.assertEqual(history[0]["grade"]["items"][0]["audit_score"], 40.0)
+
+    def test_loop_two_reads_the_grade_and_models_of_both_loops(self):
+        self.write_grade(1, score=40.0, audit_score=38.0)
+        (self.loop_dir(1) / "models.json").write_text(json.dumps(self.MODELS), encoding="utf-8")
+        self.write_grade(2, score=45.0, audit_score=44.0)
+        (self.loop_dir(2) / "models.json").write_text(json.dumps(dict(self.MODELS, loop=2)), encoding="utf-8")
+        history = self.assemble(2)
+        self.assertEqual([entry["loop"] for entry in history], [1, 2])
+        self.assertEqual(history[0]["grade"]["items"][0]["score"], 40.0)
+        self.assertEqual(history[1]["grade"]["items"][0]["score"], 45.0)
+        self.assertEqual(history[0]["models"]["corrector"]["model"], "tag-a")
+        self.assertEqual(history[1]["models"]["auditor"]["model"], "tag-b")
+
+    def test_each_loop_carries_its_own_totals(self):
+        self.write_grade(1, score=40.0, second=10.0)
+        self.write_grade(2, score=45.0, second=10.0)
+        history = self.assemble(2)
+        self.assertEqual([float(entry["totals"]["total"]) for entry in history], [50.0, 55.0])
+
+    def test_a_missing_earlier_loop_is_a_named_error_and_no_empty_column(self):
+        (self.report_dir / "grade.json").unlink()  # the fixture of the first loop
+        self.write_grade(2)
+        with self.assertRaises(ugs_assemble.AnnexError) as raised:
+            self.assemble(2)
+        self.assertIn("loop 1", str(raised.exception))
+
+    def test_an_unreadable_models_file_is_a_named_error(self):
+        self.write_grade(1)
+        (self.loop_dir(1) / "models.json").write_text("not json", encoding="utf-8")
+        with self.assertRaises(ugs_assemble.AnnexError) as raised:
+            self.assemble(1)
+        self.assertIn("models", str(raised.exception))
+
+
 class TestGroupAComment(unittest.TestCase):
     """Review round 1, group A (findings 4, 6, 10, 11): the comment's sentences, decimals and marks."""
 

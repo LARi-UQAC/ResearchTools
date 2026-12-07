@@ -72,6 +72,8 @@ A step left blocked by a `not_run` (a grade item, a figure criterion or a langua
 plain resume, since a resume reuses every saved record. Once the cause is fixed, start `run --retry-blocked` with the same
 arguments: it reopens only what did not run, and an audit disagreement stays flagged and no longer blocks the audit line (the auditor's own note sits beside the corrector's in the annex). Use `--dry-run` to see what it would reopen.
 
+Each item is graded on the pages of its own section of the report, found from the report's headings. A grade line blocked with `section_not_found`, `section_conflict`, `section_invalid` or `section_too_large` has no section of its own in the report, or one that does not fit the model window. Name the code and the item to the professor, who grades it by hand or fixes the report; `run --retry-blocked` then locates the sections again.
+
 **Step 4 - Batch.** Run `ugs_driver.py batch --work WORK --loop N`. Present the verdict from the
 numbers only (mean, spread, the band, the reasons). In band, or out of band (exit 3), the grades of every
 section are written and you report them: you do not wait. When it is out of band, name the three options as

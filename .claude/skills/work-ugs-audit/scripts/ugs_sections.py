@@ -27,6 +27,10 @@ STATUS_OK = "ok"
 STATUS_NOT_FOUND = "section_not_found"
 STATUS_CONFLICT = "section_conflict"
 STATUS_INVALID = "section_invalid"
+MATCH_CLOSE = "close"
+MATCH_WEAK = "weak"
+HOW_TITLE, HOW_MODEL, HOW_SIMILAR, HOW_USER = "title", "model", "similar", "user"
+NONE_WORD = "none"
 EMPHASIS_RE = re.compile(r"[*_`]+")
 NUMBER_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?(?:\s|$)")
 PAREN_OPEN_RE = re.compile(r"\(\s+")
@@ -252,7 +256,7 @@ def _schema_for(schema: dict, heading_ids: List[str]) -> dict:
     return fixed
 
 
-def _heading_block(headings: List[Dict[str, Any]], page_count: int) -> str:
+def _heading_block(headings: List[Dict[str, Any]], page_count: int, only: Optional[set] = None) -> str:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -262,6 +266,8 @@ def _heading_block(headings: List[Dict[str, Any]], page_count: int) -> str:
     Inputs:
         headings (List[dict]): the result of build_headings.
         page_count (int): the number of pages of the report.
+        only (set or None): the heading ids to show; None shows every heading. The section of a shown heading is
+            still measured on the whole map.
 
     Outputs:
         block (str): the lines joined by a newline.
@@ -272,6 +278,8 @@ def _heading_block(headings: List[Dict[str, Any]], page_count: int) -> str:
     """
     lines = []
     for index, heading in enumerate(headings):
+        if only is not None and heading["id"] not in only:
+            continue
         pages = pages_for_range(headings, heading["id"], section_stop(headings, index), page_count)
         span = f"p{pages[0]}" if len(pages) == 1 else f"p{pages[0]}-{pages[-1]}"
         line = f"{heading['id']} | {span} | {'  ' * (min(heading['depth'], 6) - 1)}{heading['title']}"
@@ -370,29 +378,152 @@ def _ask_item(item: dict, headings_block: str, order: Dict[str, int], call: Call
         NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
     --------------------------------------------------------------------------
     """
+    def prompt_for(note: str) -> str:
+        return fill(ctx.prompts["sections"], {"FEEDBACK": note, "HEADINGS": headings_block, "ITEM": _item_block(item, limit)})
+
+    def validate(answer: Any) -> Tuple[Any, Optional[str]]:
+        starts = answer.get("starts") if isinstance(answer, dict) else None
+        if not isinstance(starts, list) or not all(isinstance(start, str) for start in starts):
+            return None, "`starts` must be a list of heading ids"
+        unknown = [start for start in starts if start not in order]
+        if unknown:
+            return None, "unknown heading " + ", ".join(map(str, unknown))
+        return sorted(set(starts), key=lambda start: order[start]), None
+
+    return _ask_validated(prompt_for, validate, call, schema, ctx, feedback)
+
+
+def _ask_validated(prompt_for: Callable, validate: Callable, call: Callable, schema: dict, ctx: StepContext,
+                   feedback: str) -> Any:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Ask the model one question until the answer is valid or the attempts are used: the one loop of the locate
+        questions, so a refusal is handled the same way in the first and in the second question.
+
+    Details:
+        A retryable refusal is asked again. An answer the validator refuses is asked again with the fault named at
+        the place of the feedback. After ctx.grade_retries + 1 attempts: a model that never answered raises its last
+        refusal, one that answered only invalid things gives None.
+
+    Inputs:
+        prompt_for (Callable): prompt_for(note) -> the prompt, the note being the feedback or the last fault.
+        validate (Callable): validate(answer) -> (value, None) when valid, (None, fault sentence) when not.
+        call (Callable): the model call, call(prompt, schema) -> dict.
+        schema (dict): the schema of the answer.
+        ctx (StepContext): the step context; grade_retries is read.
+        feedback (str): a sentence put in the first prompt, empty for none.
+
+    Outputs:
+        value (Any): the validated value, or None when no valid answer came.
+
+    Raises:
+        NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
+    --------------------------------------------------------------------------
+    """
     note = feedback
     last_error: Optional[NotRun] = None
     answered = False
     for _attempt in range(ctx.grade_retries + 1):
-        prompt = fill(ctx.prompts["sections"], {"FEEDBACK": note, "HEADINGS": headings_block,
-                                                "ITEM": _item_block(item, limit)})
         try:
-            answer = call(prompt, schema)
+            answer = call(prompt_for(note), schema)
         except NotRun as error:
             if not error.retryable:
                 raise
             last_error = error
             continue
         answered = True
-        starts = answer.get("starts") if isinstance(answer, dict) else None
-        unknown = [] if not isinstance(starts, list) else [start for start in starts if start not in order]
-        if isinstance(starts, list) and not unknown:
-            return sorted(set(starts), key=lambda start: order[start])
-        note = ("Your previous answer was refused: " + ("`starts` must be a list of heading ids" if not isinstance(starts, list)
-                else "unknown heading " + ", ".join(map(str, unknown))) + ". Answer again.")
+        value, fault = validate(answer)
+        if fault is None:
+            return value
+        note = "Your previous answer was refused: " + fault + ". Answer again."
     if not answered and last_error is not None:
         raise last_error
     return None
+
+
+def _ask_similar(item: dict, free_block: str, order: Dict[str, int], free: set, call: Callable, ctx: StepContext,
+                 schema: dict, limit: int) -> Optional[Dict[str, Any]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The second question of an item the first one left without a section: the free heading closest to it in
+        meaning, with the model's own word on how close it is.
+
+    Inputs:
+        item (dict): the rubric item.
+        free_block (str): the lines of the free headings only.
+        order (Dict[str, int]): heading id to its position in the report.
+        free (set): the ids of the free headings; an answer outside it is refused.
+        call (Callable): the model call, call(prompt, schema) -> dict.
+        ctx (StepContext): the step context; prompts["sections_similar"] and grade_retries are read.
+        schema (dict): the schema of this report's second question (ids fixed to the free headings).
+        limit (int): the characters of the item text shown.
+
+    Outputs:
+        answer (dict or None): {"starts": ids in document order, "match": "close" or "weak"}, None when no valid
+        answer came.
+
+    Raises:
+        NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
+    --------------------------------------------------------------------------
+    """
+    def prompt_for(note: str) -> str:
+        return fill(ctx.prompts["sections_similar"], {"FEEDBACK": note, "HEADINGS": free_block,
+                                                      "ITEM": _item_block(item, limit)})
+
+    def validate(answer: Any) -> Tuple[Any, Optional[str]]:
+        starts = answer.get("starts") if isinstance(answer, dict) else None
+        match = answer.get("match") if isinstance(answer, dict) else None
+        if not isinstance(starts, list) or not all(isinstance(start, str) for start in starts):
+            return None, "`starts` must be a list of heading ids"
+        if match not in (MATCH_CLOSE, MATCH_WEAK):
+            return None, f"`match` must be {MATCH_CLOSE} or {MATCH_WEAK}"
+        outside = [start for start in starts if start not in free]
+        if outside:
+            return None, ", ".join(map(str, outside)) + " is not in the list of free headings"
+        return {"starts": sorted(set(starts), key=lambda start: order[start]), "match": match}, None
+
+    return _ask_validated(prompt_for, validate, call, schema, ctx, "")
+
+
+def _ok_entry(headings: List[Dict[str, Any]], order: Dict[str, int], starts: List[str], page_count: int,
+              how: str) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The result entry of an item whose section is known: the ranges, the pages they cover and the title the note
+        is placed on, which is the first heading in document order.
+
+    Inputs:
+        headings (List[dict]): the result of build_headings.
+        order (Dict[str, int]): heading id to its position.
+        starts (List[str]): the ids of the headings that open the section, in document order, at least one.
+        page_count (int): the number of pages of the report.
+        how (str): how the section was found (title, model, similar or user).
+
+    Outputs:
+        entry (dict): status ok, ranges, pages, title_id, title, page and how.
+
+    Raises:
+        ValueError: as pages_for_range, for an id the map does not hold.
+    --------------------------------------------------------------------------
+    """
+    covered: set = set()
+    ranges = []
+    for start in starts:
+        stop = section_stop(headings, order[start])
+        covered.update(pages_for_range(headings, start, stop, page_count))
+        ranges.append({"start": start, "stop": stop})
+    first = headings[order[starts[0]]]
+    return {"status": STATUS_OK, "ranges": ranges, "pages": sorted(covered), "title_id": first["id"],
+            "title": first["title"], "page": first["page"], "how": how}
+
+
+def _suggestion(headings: List[Dict[str, Any]], order: Dict[str, int], heading_id: str) -> Dict[str, Any]:
+    """The weak guess of the model, shown to the owner and never assigned: the heading's id, title and page."""
+    heading = headings[order[heading_id]]
+    return {"title_id": heading["id"], "title": heading["title"], "page": heading["page"]}
 
 
 def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepContext) -> Dict[str, Any]:
@@ -410,18 +541,22 @@ def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepCon
         equals the item title (number, accents and case ignored) and is the only one of its depth is assigned by the code
         with no model call (`how` is title, else model) and keeps its heading against any later claim. Two items must not
         share a heading: the later item (rubric order) is asked again naming the earlier one, up to ctx.grade_retries
-        times, then it is section_conflict. An item with no heading is section_not_found, one with no valid answer
-        section_invalid.
+        times. An item that is still without a section (no heading, a conflict, no valid answer) gets a second
+        question, in rubric order, over the headings no item holds: the closest one by meaning. A `close` answer
+        assigns it (`how` is similar); a `weak` one assigns nothing and is kept as a `suggestion` for the owner. What
+        stays unresolved is section_not_found, section_conflict or section_invalid, and the owner decides it before the
+        grading (apply_assignments).
 
     Inputs:
         rubric (dict): the rubric, with items carrying id, title and text.
         pages (List[str]): the page texts.
         call (Callable): the model call, call(prompt, schema) -> dict.
-        ctx (StepContext): the step context; prompts["sections"], schemas["sections"] and grade_retries are read.
+        ctx (StepContext): the step context; prompts and schemas `sections` and `sections_similar`, and
+            grade_retries are read.
 
     Outputs:
         result (dict): headings (the map) and items, a map from item id to {status, and for ok: ranges, pages,
-        title_id, title, page; otherwise reason}. It holds no text of a page.
+        title_id, title, page, how; otherwise reason and, for a weak guess, suggestion}. It holds no text of a page.
 
     Raises:
         NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
@@ -445,17 +580,17 @@ def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepCon
         match = _title_match(item, headings)
         if match is not None and match["id"] not in holder:
             chosen[item["id"]] = [match["id"]]
-            how[item["id"]] = "title"
+            how[item["id"]] = HOW_TITLE
             holder[match["id"]] = item["id"]
     for item in items:
         if item["id"] not in chosen:
             chosen[item["id"]] = _ask_item(item, block, order, call, ctx, schema, limit, "")
-            how[item["id"]] = "model"
+            how[item["id"]] = HOW_MODEL
 
     conflict: Dict[str, str] = {}
     for item in items:
         item_id = item["id"]
-        if how[item_id] == "title":
+        if how[item_id] == HOW_TITLE:
             continue
         for attempt in range(ctx.grade_retries + 1):
             starts = chosen[item_id]
@@ -473,26 +608,185 @@ def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepCon
             ) + ". Choose other headings for this item, or an empty list if no other heading holds it."
             chosen[item_id] = _ask_item(item, block, order, call, ctx, schema, limit, feedback)
 
+    guess: Dict[str, str] = {}
+    for item in items:  # the second question: the closest free heading, in rubric order so each pick leaves fewer
+        item_id = item["id"]
+        if chosen[item_id] and item_id not in conflict:
+            continue
+        free = {heading["id"] for heading in headings if heading["id"] not in holder}
+        if not free:
+            continue
+        free_schema = _schema_for(ctx.schemas["sections_similar"], [h["id"] for h in headings if h["id"] in free])
+        answer = _ask_similar(item, _heading_block(headings, len(pages), free), order, free, call, ctx, free_schema, limit)
+        if answer is None:
+            continue
+        if answer["match"] == MATCH_CLOSE and answer["starts"]:
+            chosen[item_id] = answer["starts"]
+            how[item_id] = HOW_SIMILAR
+            conflict.pop(item_id, None)
+            for start in answer["starts"]:
+                holder[start] = item_id
+        elif answer["starts"]:
+            guess[item_id] = answer["starts"][0]
+
     result: Dict[str, Any] = {}
     for item in items:
         item_id = item["id"]
         starts = chosen[item_id]
         if starts is None:
-            result[item_id] = {"status": STATUS_INVALID, "reason": "no valid answer for this item"}
+            entry: Dict[str, Any] = {"status": STATUS_INVALID, "reason": "no valid answer for this item"}
         elif item_id in conflict:
-            result[item_id] = {"status": STATUS_CONFLICT,
-                               "reason": f"another item ({conflict[item_id]}) opens at the same heading"}
+            entry = {"status": STATUS_CONFLICT, "reason": f"another item ({conflict[item_id]}) opens at the same heading"}
         elif not starts:
-            result[item_id] = {"status": STATUS_NOT_FOUND, "reason": "no heading holds this item"}
+            entry = {"status": STATUS_NOT_FOUND, "reason": "no heading holds this item"}
         else:
-            covered: set = set()
-            ranges = []
-            for start in starts:
-                stop = section_stop(headings, order[start])
-                covered.update(pages_for_range(headings, start, stop, len(pages)))
-                ranges.append({"start": start, "stop": stop})
-            first = headings[order[starts[0]]]
-            result[item_id] = {"status": STATUS_OK, "ranges": ranges, "pages": sorted(covered),
-                               "title_id": first["id"], "title": first["title"], "page": first["page"],
-                               "how": how[item_id]}
+            entry = _ok_entry(headings, order, starts, len(pages), how[item_id])
+        if item_id in guess and entry["status"] != STATUS_OK:
+            entry["suggestion"] = _suggestion(headings, order, guess[item_id])
+        result[item_id] = entry
     return {"headings": headings, "items": result}
+
+
+def unresolved(result: Dict[str, Any]) -> List[str]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The ids of the items that have no section, in the order of the result.
+
+    Inputs:
+        result (dict): the result of locate_sections or apply_assignments.
+
+    Outputs:
+        ids (List[str]): the ids whose status is not ok.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    return [item_id for item_id, entry in result.get("items", {}).items() if entry.get("status") != STATUS_OK]
+
+
+def needs_review(result: Dict[str, Any]) -> bool:
+    """True when an item has no section and the owner has not yet confirmed that (`confirmed` is set by the driver)."""
+    return bool(unresolved(result)) and not result.get("confirmed")
+
+
+def apply_assignments(result: Dict[str, Any], assignments: Dict[str, str], page_count: int) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Apply the owner's choices: an item is given a heading, or none, and the section is computed again by the code,
+        so the owner names a heading and never types a page.
+
+    Details:
+        The assignments are applied together: two items may swap headings, but a heading cannot end up opening the
+        section of two items. A heading given to an item replaces its section (`how` is user, no reason and no
+        suggestion left). `none` leaves the item without a section, marked as chosen by the owner.
+
+    Inputs:
+        result (dict): the result of locate_sections; never changed.
+        assignments (Dict[str, str]): item id to a heading id of the map, or to `none`.
+        page_count (int): the number of pages of the report.
+
+    Outputs:
+        new (dict): a copy of the result with the assigned items rewritten.
+
+    Raises:
+        ValueError: an unknown item or heading id, or a heading that would open the section of two items.
+    --------------------------------------------------------------------------
+    """
+    new = json.loads(json.dumps(result))
+    headings = new["headings"]
+    order = {heading["id"]: index for index, heading in enumerate(headings)}
+    for item_id, target in assignments.items():
+        if item_id not in new["items"]:
+            raise ValueError(f"unknown item {item_id}")
+        if target != NONE_WORD and target not in order:
+            raise ValueError(f"unknown heading {target}")
+    holders: Dict[str, str] = {}
+    for item_id, entry in new["items"].items():
+        if item_id in assignments:
+            continue
+        for found in entry.get("ranges", []):
+            holders[found["start"]] = item_id
+    for item_id, target in assignments.items():
+        if target == NONE_WORD:
+            continue
+        if target in holders:
+            raise ValueError(f"heading {target} already opens the section of item {holders[target]}")
+        holders[target] = item_id
+    for item_id, target in assignments.items():
+        if target == NONE_WORD:
+            new["items"][item_id] = {"status": STATUS_NOT_FOUND, "how": HOW_USER,
+                                     "reason": "no section, as chosen by the owner"}
+        else:
+            new["items"][item_id] = _ok_entry(headings, order, [target], page_count, HOW_USER)
+    return new
+
+
+def _page_span(pages: List[int]) -> str:
+    """The pages of a section as the owner reads them: runs of consecutive pages joined, p3-6, p8."""
+    runs: List[List[int]] = []
+    for page in sorted(pages):
+        if runs and page == runs[-1][-1] + 1:
+            runs[-1].append(page)
+        else:
+            runs.append([page])
+    return ", ".join(f"p{run[0]}" if len(run) == 1 else f"p{run[0]}-{run[-1]}" for run in runs)
+
+
+def render_headings(result: Dict[str, Any]) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The heading list the owner picks an id from when an item has no section: id, page and title indented by depth.
+
+    Inputs:
+        result (dict): the result of locate_sections.
+
+    Outputs:
+        text (str): one line per heading; ids, pages and heading titles only.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    return "\n".join(f"{heading['id']}  p{heading['page']}  {'  ' * (min(heading['depth'], 6) - 1)}{heading['title']}"
+                     for heading in result.get("headings", []))
+
+
+UNRESOLVED_WORDS = {STATUS_NOT_FOUND: "NOT FOUND", STATUS_CONFLICT: "CONFLICT", STATUS_INVALID: "NO ANSWER"}
+
+
+def render_map(result: Dict[str, Any], rubric: dict) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The map the owner reads before the grading: for each item the section it will be graded on, its pages and how
+        it was found, or why it has none and the model's guess.
+
+    Inputs:
+        result (dict): the result of locate_sections or apply_assignments.
+        rubric (dict): the rubric, for the item titles.
+
+    Outputs:
+        text (str): one line per item in rubric order. It holds ids, titles of the rubric and of the headings, and
+        page numbers; no text of a page.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    lines = []
+    for item in rubric["items"]:
+        entry = result["items"].get(item["id"], {"status": STATUS_NOT_FOUND, "reason": "not located"})
+        head = f"{item['id']}  {item.get('title', '')}"
+        if entry["status"] == STATUS_OK:
+            lines.append(f"{head} -> {entry['title']} ({entry['title_id']}, {_page_span(entry['pages'])}) [{entry.get('how', '')}]")
+            continue
+        line = f"{head} -> {UNRESOLVED_WORDS.get(entry['status'], entry['status'])}: {entry.get('reason', '')}"
+        guess = entry.get("suggestion")
+        if guess:
+            line += f"; guess: {guess['title']} ({guess['title_id']}, p{guess['page']})"
+        lines.append(line)
+    return "\n".join(lines)

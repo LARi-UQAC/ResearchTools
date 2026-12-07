@@ -17,6 +17,8 @@ from ugs_text import StepContext
 SKILL = Path(__file__).resolve().parent.parent.parent
 REAL_PROMPT = (SKILL / "prompts" / "sections.md").read_text(encoding="utf-8")
 REAL_SCHEMA = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))["sections"]
+REAL_SIMILAR_PROMPT = (SKILL / "prompts" / "sections_similar.md").read_text(encoding="utf-8")
+REAL_SIMILAR_SCHEMA = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))["sections_similar"]
 
 PAGES = [
     "## **1 Résumé exécutif**\n\nTexte du résumé.",
@@ -36,7 +38,8 @@ RUBRIC = {"items": [
 
 
 def make_ctx(retries=1):
-    return StepContext(prompts={"sections": REAL_PROMPT}, schemas={"sections": REAL_SCHEMA}, levels={},
+    return StepContext(prompts={"sections": REAL_PROMPT, "sections_similar": REAL_SIMILAR_PROMPT},
+                       schemas={"sections": REAL_SCHEMA, "sections_similar": REAL_SIMILAR_SCHEMA}, levels={},
                        window_tokens=1000, reserve_tokens=100, count=lambda s: 10, grade_retries=retries,
                        audit_retries=retries, min_word_len=3)
 
@@ -256,16 +259,16 @@ class LocateTests(unittest.TestCase):
 
     def test_an_item_that_never_gets_a_valid_answer_is_section_invalid_and_the_others_are_kept(self):
         replies = self.good()
-        replies["I01"] = [{"starts": "S01"}, {"starts": "S01"}]
+        replies["I01"] = [{"starts": "S01"}] * 4  # two attempts of the first question, two of the second
         result, _ = self.run_locate(replies)
         self.assertEqual(result["items"]["I01"]["status"], "section_invalid")
         self.assertEqual(result["items"]["I02"]["status"], "ok")
 
-    def test_an_item_with_no_section_is_not_found_after_one_call(self):
+    def test_an_item_with_no_section_is_asked_once_more_and_stays_not_found_on_a_weak_answer(self):
         replies = self.good()
-        replies["I02"] = [starts()]
+        replies["I02"] = [starts(), {"starts": [], "match": "weak"}]
         result, model = self.run_locate(replies)
-        self.assertEqual(model.items.count("I02"), 1)
+        self.assertEqual(model.items.count("I02"), 2)
         self.assertEqual(result["items"]["I02"]["status"], "section_not_found")
         self.assertEqual(result["items"]["I01"]["status"], "ok")
 
@@ -280,7 +283,7 @@ class LocateTests(unittest.TestCase):
 
     def test_a_clash_that_is_never_fixed_blocks_the_later_item_only(self):
         replies = self.good()
-        replies["I03"] = [starts(self.intro), starts(self.intro)]
+        replies["I03"] = [starts(self.intro), starts(self.intro), {"starts": [], "match": "weak"}]
         result, _ = self.run_locate(replies)
         self.assertEqual(result["items"]["I03"]["status"], "section_conflict")
         self.assertIn("I02", result["items"]["I03"]["reason"])
@@ -363,6 +366,230 @@ class LocateTests(unittest.TestCase):
     def test_the_result_is_json(self):
         result, _ = self.run_locate(self.good())
         self.assertEqual(json.loads(json.dumps(result)), result)
+
+
+def similar(match, *ids):
+    return {"starts": list(ids), "match": match}
+
+
+class SimilarTests(unittest.TestCase):
+    """Plan 41 (owner, 2026-12-07): an item with no section, or in conflict, is asked once more over the free headings,
+    and the closest one is taken by meaning rather than left blocked."""
+
+    def setUp(self):
+        self.headings = ugs_sections.build_headings(PAGES)
+        self.id = {h["title"]: h["id"] for h in self.headings}
+        self.intro, self.sol = self.id["2 Introduction"], self.id["3 Solution"]
+        self.summary, self.annex = self.id["1 Résumé exécutif"], self.id["Annexe A : Tableau des charges"]
+
+    def run_locate(self, replies, retries=1):
+        model = ScriptedModel(replies)
+        return ugs_sections.locate_sections(RUBRIC, PAGES, model, make_ctx(retries)), model
+
+    def test_an_item_left_without_a_section_gets_the_closest_free_heading(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), similar("close", self.intro)],
+                   "I03": [starts(self.sol)]}
+        result, model = self.run_locate(replies)
+        entry = result["items"]["I02"]
+        self.assertEqual((entry["status"], entry["how"], entry["title"], entry["pages"]), ("ok", "similar", "2 Introduction", [3]))
+        self.assertEqual(model.items, ["I01", "I02", "I03", "I02"])  # every first question, then the second one
+
+    def test_the_second_question_lists_only_the_free_headings_and_fixes_their_ids(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), similar("close", self.intro)],
+                   "I03": [starts(self.sol)]}
+        _, model = self.run_locate(replies)
+        second = model.prompts[3]
+        self.assertIn("2 Introduction", second)
+        self.assertNotIn("| 1 Résumé exécutif", second)  # held by I01
+        self.assertNotIn("| 3 Solution", second)  # held by I03
+        self.assertIn("Mise en contexte", second)
+        enum = model.schemas[3]["properties"]["starts"]["items"]["enum"]
+        self.assertNotIn(self.summary, enum)
+        self.assertIn(self.intro, enum)
+        self.assertIn("match", model.schemas[3]["properties"])
+
+    def test_an_item_that_is_resolved_by_the_first_question_never_gets_a_second_one(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(self.intro)], "I03": [starts(self.sol)]}
+        _, model = self.run_locate(replies)
+        self.assertEqual(model.items, ["I01", "I02", "I03"])
+
+    def test_a_conflict_is_resolved_by_the_closest_free_heading(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(self.intro)],
+                   "I03": [starts(self.intro), starts(self.intro), similar("close", self.sol)]}
+        result, _ = self.run_locate(replies)
+        entry = result["items"]["I03"]
+        self.assertEqual((entry["status"], entry["how"], entry["title"]), ("ok", "similar", "3 Solution"))
+        self.assertNotIn("reason", entry)
+
+    def test_a_weak_answer_assigns_nothing_and_keeps_the_guess_as_a_suggestion(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), similar("weak", self.annex)],
+                   "I03": [starts(self.sol)]}
+        result, _ = self.run_locate(replies)
+        entry = result["items"]["I02"]
+        self.assertEqual(entry["status"], "section_not_found")
+        self.assertNotIn("pages", entry)
+        self.assertEqual((entry["suggestion"]["title_id"], entry["suggestion"]["title"], entry["suggestion"]["page"]),
+                         (self.annex, "Annexe A : Tableau des charges", 8))
+
+    def test_a_close_answer_with_no_heading_is_treated_as_weak(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), similar("close")], "I03": [starts(self.sol)]}
+        result, _ = self.run_locate(replies)
+        self.assertEqual(result["items"]["I02"]["status"], "section_not_found")
+        self.assertNotIn("suggestion", result["items"]["I02"])
+
+    def test_two_unresolved_items_do_not_get_the_same_free_heading(self):
+        rubric = {"items": [{"id": "I01", "title": "Mise en contexte", "text": "x"},
+                            {"id": "I02", "title": "Cadre", "text": "x"}]}
+        model = ScriptedModel({"I01": [starts(), similar("close", self.intro)],
+                               "I02": [starts(), similar("close", self.intro), similar("close", self.sol)]})
+        result = ugs_sections.locate_sections(rubric, PAGES, model, make_ctx())
+        self.assertEqual(result["items"]["I01"]["title"], "2 Introduction")
+        self.assertIn(self.intro + " is not in the list of free headings", model.prompts[-1])  # taken, so refused
+        self.assertEqual(result["items"]["I02"]["title"], "3 Solution")
+
+    def test_an_invalid_second_answer_is_asked_again_then_leaves_the_status(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), {"starts": [self.intro]}, {"match": "close"}],
+                   "I03": [starts(self.sol)]}
+        result, model = self.run_locate(replies)
+        self.assertEqual(model.items.count("I02"), 3)
+        self.assertEqual(result["items"]["I02"]["status"], "section_not_found")
+
+    def test_no_free_heading_means_no_second_question(self):
+        text = "## 1 Seul chapitre\n\nTexte."
+        rubric = {"items": [{"id": "I01", "title": "Seul chapitre", "text": "x"},
+                            {"id": "I02", "title": "Autre", "text": "x"}]}
+        model = ScriptedModel({"I02": [starts()]})
+        result = ugs_sections.locate_sections(rubric, [text], model, make_ctx())
+        self.assertEqual(model.items, ["I02"])
+        self.assertEqual(result["items"]["I02"]["status"], "section_not_found")
+
+    def test_an_unretryable_refusal_of_the_second_question_propagates(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), NotRun("unreachable", "gone")],
+                   "I03": [starts(self.sol)]}
+        with self.assertRaises(NotRun):
+            self.run_locate(replies)
+
+    def test_the_result_with_a_suggestion_is_json(self):
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), similar("weak", self.annex)],
+                   "I03": [starts(self.sol)]}
+        result, _ = self.run_locate(replies)
+        self.assertEqual(json.loads(json.dumps(result)), result)
+
+
+class AssignmentTests(unittest.TestCase):
+    """Plan 41: the owner assigns a heading to an item, or none, and the section is computed again by the code."""
+
+    def setUp(self):
+        self.headings = ugs_sections.build_headings(PAGES)
+        self.id = {h["title"]: h["id"] for h in self.headings}
+        self.intro, self.sol = self.id["2 Introduction"], self.id["3 Solution"]
+        self.summary, self.annex = self.id["1 Résumé exécutif"], self.id["Annexe A : Tableau des charges"]
+        replies = {"I01": [starts(self.summary)], "I02": [starts(), similar("weak", self.annex)],
+                   "I03": [starts(self.sol)]}
+        self.result = ugs_sections.locate_sections(RUBRIC, PAGES, ScriptedModel(replies), make_ctx())
+
+    def test_an_item_is_assigned_a_heading_and_its_pages_are_recomputed(self):
+        new = ugs_sections.apply_assignments(self.result, {"I02": self.intro}, len(PAGES))
+        entry = new["items"]["I02"]
+        self.assertEqual((entry["status"], entry["how"], entry["title"], entry["pages"], entry["page"]),
+                         ("ok", "user", "2 Introduction", [3], 3))
+        self.assertEqual(entry["ranges"], [{"start": self.intro, "stop": self.sol}])
+        self.assertNotIn("suggestion", entry)
+        self.assertNotIn("reason", entry)
+
+    def test_the_input_is_not_changed(self):
+        before = json.dumps(self.result, sort_keys=True)
+        ugs_sections.apply_assignments(self.result, {"I02": self.intro}, len(PAGES))
+        self.assertEqual(json.dumps(self.result, sort_keys=True), before)
+
+    def test_none_keeps_the_item_without_a_section_and_says_the_owner_chose_it(self):
+        new = ugs_sections.apply_assignments(self.result, {"I02": "none"}, len(PAGES))
+        entry = new["items"]["I02"]
+        self.assertEqual((entry["status"], entry["how"]), ("section_not_found", "user"))
+        self.assertIn("owner", entry["reason"])
+        self.assertNotIn("suggestion", entry)
+
+    def test_a_resolved_item_can_be_moved_by_the_owner(self):
+        new = ugs_sections.apply_assignments(self.result, {"I01": self.intro}, len(PAGES))
+        self.assertEqual(new["items"]["I01"]["title"], "2 Introduction")
+        self.assertEqual(new["items"]["I01"]["how"], "user")
+
+    def test_a_heading_held_by_another_item_is_refused_naming_that_item(self):
+        with self.assertRaises(ValueError) as caught:
+            ugs_sections.apply_assignments(self.result, {"I02": self.sol}, len(PAGES))
+        self.assertIn("I03", str(caught.exception))
+
+    def test_two_items_assigned_the_same_heading_together_are_refused(self):
+        with self.assertRaises(ValueError):
+            ugs_sections.apply_assignments(self.result, {"I02": self.intro, "I01": self.intro}, len(PAGES))
+
+    def test_two_items_may_swap_headings_in_one_call(self):
+        new = ugs_sections.apply_assignments(self.result, {"I01": self.sol, "I03": self.summary}, len(PAGES))
+        self.assertEqual((new["items"]["I01"]["title"], new["items"]["I03"]["title"]), ("3 Solution", "1 Résumé exécutif"))
+
+    def test_an_unknown_item_or_heading_is_refused(self):
+        with self.assertRaises(ValueError) as unknown_item:
+            ugs_sections.apply_assignments(self.result, {"I99": self.intro}, len(PAGES))
+        self.assertIn("I99", str(unknown_item.exception))
+        with self.assertRaises(ValueError) as unknown_heading:
+            ugs_sections.apply_assignments(self.result, {"I02": "S99"}, len(PAGES))
+        self.assertIn("S99", str(unknown_heading.exception))
+
+    def test_the_unresolved_ids_and_the_review_need(self):
+        self.assertEqual(ugs_sections.unresolved(self.result), ["I02"])
+        self.assertTrue(ugs_sections.needs_review(self.result))
+        self.assertFalse(ugs_sections.needs_review(dict(self.result, confirmed=True)))
+        fixed = ugs_sections.apply_assignments(self.result, {"I02": self.intro}, len(PAGES))
+        self.assertEqual(ugs_sections.unresolved(fixed), [])
+        self.assertFalse(ugs_sections.needs_review(fixed))
+
+
+class MapTests(unittest.TestCase):
+    """Plan 41: the map the owner reads before the grading: ids, titles and pages, never page text."""
+
+    def setUp(self):
+        headings = ugs_sections.build_headings(PAGES)
+        id_of = {h["title"]: h["id"] for h in headings}
+        replies = {"I01": [starts(id_of["1 Résumé exécutif"])],
+                   "I02": [starts(), similar("weak", id_of["2 Introduction"])],
+                   "I03": [starts(id_of["3 Solution"], id_of["Annexe A : Tableau des charges"])]}
+        self.result = ugs_sections.locate_sections(RUBRIC, PAGES, ScriptedModel(replies), make_ctx())
+        self.lines = ugs_sections.render_map(self.result, RUBRIC).split("\n")
+
+    def test_one_line_per_item_in_rubric_order(self):
+        self.assertEqual([line.split()[0] for line in self.lines], ["I01", "I02", "I03"])
+
+    def test_a_resolved_line_names_the_item_the_section_title_the_pages_and_how(self):
+        self.assertIn("Résumé du projet", self.lines[0])
+        self.assertIn("1 Résumé exécutif", self.lines[0])
+        self.assertIn("p1", self.lines[0])
+        self.assertIn("[model]", self.lines[0])  # how the section was found: title, model, similar or user
+        self.assertIn("p3-6, p8", self.lines[2])
+
+    def test_an_unresolved_line_says_why_and_shows_the_guess(self):
+        line = self.lines[1]
+        self.assertIn("NOT FOUND", line)
+        self.assertIn("no heading holds this item", line)
+        self.assertIn("guess: 2 Introduction (S", line)
+
+    def test_a_conflict_is_named_with_the_other_item(self):
+        result = json.loads(json.dumps(self.result))
+        result["items"]["I02"] = {"status": "section_conflict", "reason": "another item (I01) opens at the same heading"}
+        line = ugs_sections.render_map(result, RUBRIC).split("\n")[1]
+        self.assertIn("CONFLICT", line)
+        self.assertIn("I01", line)
+
+    def test_the_heading_list_gives_each_id_its_page_and_its_depth_and_no_text(self):
+        lines = ugs_sections.render_headings(self.result).split("\n")
+        self.assertEqual(len(lines), len(self.result["headings"]))
+        self.assertIn("S04  p3  3 Solution", lines[3])
+        self.assertIn("S05  p4    3.1 Concept A", lines[4])  # indented under its chapter
+        self.assertNotIn("Début de la solution", "\n".join(lines))
+
+    def test_no_text_of_a_page_is_in_the_map(self):
+        text = ugs_sections.render_map(self.result, RUBRIC)
+        self.assertNotIn("Début de la solution", text)
+        self.assertNotIn("Contenu de l'annexe", text)
 
 
 class SettingsTests(unittest.TestCase):

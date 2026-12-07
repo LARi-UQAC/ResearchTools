@@ -18,7 +18,7 @@ from ugs_ledger import read, write, set_mark, parse, add_figures
 from ugs_text import StepContext, read_pages, detect_language, LanguageUndecidable, PromptError
 from ugs_grade import grade_report
 from ugs_audit import audit_report
-from ugs_sections import locate_sections
+from ugs_sections import locate_sections, apply_assignments, unresolved, needs_review
 from ugs_language import language_report
 import front_pages
 from ugs_figures import figures_report
@@ -330,13 +330,96 @@ def _ensure_sections(job: _Job) -> dict:
         NotRun: the locate call could not run; nothing is saved, so a resume asks again.
     --------------------------------------------------------------------------
     """
-    path = job.loop_dir / SECTIONS_NAME
+    return load_or_locate_sections(job.loop_dir, job.report_id, job.services["rubric"], job.pages,
+                                   job.call_for("grade"), job.ctx)
+
+
+def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages: List[str], call: Callable,
+                            ctx: StepContext) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the sections of one report: the saved `sections.json` of its loop folder, else the answer of the locate
+        calls, saved at once. The `sections` command, the gate of `run` and the grading steps all read the same file.
+
+    Inputs:
+        loop_dir (Path): the loop folder of the report.
+        report_id (str): the report id, for the action record.
+        rubric (dict): the rubric.
+        pages (List[str]): the page texts.
+        call (Callable): the model call of the grader role, call(prompt, schema) -> dict.
+        ctx (StepContext): the step context.
+
+    Outputs:
+        sections (dict): the result of ugs_sections.locate_sections, with `confirmed` when the owner confirmed it.
+
+    Raises:
+        NotRun: a locate call could not run; nothing is saved, so a resume asks again.
+    --------------------------------------------------------------------------
+    """
+    path = loop_dir / SECTIONS_NAME
     saved = _load_json(path)
     if saved and isinstance(saved.get("items"), dict):
         return saved
-    result = locate_sections(job.services["rubric"], job.pages, job.call_for("grade"), job.ctx)
-    job.save(path, result)
+    result = locate_sections(rubric, pages, call, ctx)
+    _write_sections(path, result, ctx, report_id)
     return result
+
+
+def _write_sections(path: Path, result: dict, ctx: StepContext, report_id: str) -> None:
+    """Write `sections.json` atomically and record the write when the step context has an emitter."""
+    _write_json(path, result)
+    if ctx.emit is not None:
+        ctx.emit("write", path.name, report_id=report_id, detail=None)
+
+
+def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: dict, call: Callable, ctx: StepContext,
+                            assignments: Optional[Dict[str, str]] = None, confirm: bool = False) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Settle the sections of one report before any grading (plan 41): locate them when no file exists, apply the
+        owner's assignments, record the owner's confirmation, and say what is left without a section.
+
+    Inputs:
+        work_dir (Path): the work folder.
+        report_id (str): the report id.
+        loop (int): the loop number.
+        rubric (dict): the rubric.
+        call (Callable): the model call of the grader role.
+        ctx (StepContext): the step context.
+        assignments (dict or None): item id to a heading id or `none`, applied with ugs_sections.apply_assignments.
+        confirm (bool): True records that the owner has seen what is left unresolved.
+
+    Outputs:
+        summary (dict): report_id, status (`ok` when every item has a section, `confirmed` when some have none and
+        the owner confirmed, `needs_review` otherwise, `failed` with a `reason` when the report has no pages),
+        unresolved (the item ids) and sections (the file content, absent when failed). No text of a page.
+
+    Raises:
+        NotRun: a locate call could not run.
+        ValueError: an assignment names an unknown item, an unknown heading or a heading another item holds.
+    --------------------------------------------------------------------------
+    """
+    loop_dir = work_dir / f"loop-{loop}" / report_id
+    try:
+        pages = read_pages(work_dir, report_id)
+    except PromptError:
+        return {"report_id": report_id, "status": "failed", "unresolved": [], "reason": f"{report_id}: pages missing"}
+    loop_dir.mkdir(parents=True, exist_ok=True)
+    result = load_or_locate_sections(loop_dir, report_id, rubric, pages, call, ctx)
+    if assignments:
+        confirmed = result.get("confirmed")
+        result = apply_assignments(result, assignments, len(pages))
+        if confirmed:
+            result["confirmed"] = True
+        _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
+    if confirm and not result.get("confirmed"):
+        result["confirmed"] = True
+        _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
+    left = unresolved(result)
+    status = "ok" if not left else ("needs_review" if needs_review(result) else "confirmed")
+    return {"report_id": report_id, "status": status, "unresolved": left, "sections": result}
 
 
 def _step_grade(job: _Job) -> str:

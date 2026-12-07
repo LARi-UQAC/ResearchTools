@@ -324,5 +324,27 @@
         }
       }
     }
+  },
+  "sections_similar": {
+    "type": "object",
+    "required": [
+      "starts",
+      "match"
+    ],
+    "properties": {
+      "starts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "match": {
+        "type": "string",
+        "enum": [
+          "close",
+          "weak"
+        ]
+      }
+    }
   }
 }

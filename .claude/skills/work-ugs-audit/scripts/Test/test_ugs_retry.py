@@ -81,7 +81,7 @@ class RetryFixture(unittest.TestCase):
 
 
 class TestSectionRetry(RetryFixture):
-    """Plan 39: an item blocked for its section makes the next run locate the sections again."""
+    """Plan 41: the saved sections hold the owner's assignments, so a retry never deletes them."""
 
     def setUp(self):
         super().setUp()
@@ -93,13 +93,15 @@ class TestSectionRetry(RetryFixture):
                                   "items": [_grade_record("I01"), _grade_record("I02", "not_run", validation=code)]})
         self.mark("grade I02", "!", code)
 
-    def test_an_item_blocked_for_its_section_removes_the_saved_sections(self):
+    def test_an_item_blocked_for_its_section_is_reopened_and_the_saved_sections_stay(self):
         for code in ("section_not_found", "section_conflict", "section_invalid", "section_too_large"):
             with self.subTest(code=code):
-                (self.loop_dir / "sections.json").write_text("{}", encoding="utf-8")
+                (self.loop_dir / "sections.json").write_text('{"confirmed": true}', encoding="utf-8")
                 self.block(code)
                 self.reopen()
-                self.assertFalse((self.loop_dir / "sections.json").exists())
+                self.assertEqual((self.loop_dir / "sections.json").read_text(encoding="utf-8"), '{"confirmed": true}')
+                grade = json.loads((self.loop_dir / "grade.json").read_text(encoding="utf-8"))
+                self.assertEqual([r["item_id"] for r in grade["items"]], ["I01"])  # the blocked record was removed
 
     def test_an_item_blocked_for_another_reason_keeps_the_saved_sections(self):
         self.block("evidence_missing")

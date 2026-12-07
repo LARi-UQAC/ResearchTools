@@ -13,6 +13,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -32,7 +33,8 @@ import report_prepare
 from rubric_check import validate as validate_rubric, RubricError
 from ugs_grade import normalize_rubric
 import rubric_split
-from ugs_run import STEPS, run_report
+from ugs_run import STEPS, run_report, prepare_report_sections
+import ugs_sections
 from ugs_blocked import blocked_lines, format_entry
 import ugs_preflight
 import page_check
@@ -57,8 +59,12 @@ ASSETS = SKILL_DIR / "assets"
 CRITERIA_FILE = _SKILLS / "figure-review" / "assets" / "figure_criteria.json"
 LANGUAGE_TABLE = _SKILLS / "language-review" / "assets" / "language_categories.json"
 WORK_FOLDER_NAME = "_correction"
-SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections"]
+SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections",
+                "sections_similar"]
 STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor"}
+SECTIONS_MAP_NAME = "sections_map.md"
+SECTION_STEPS = ("grade", "audit", "assemble")  # the steps that read the sections of a report
+ASSIGN_RE = re.compile(r"^(R\d+):(I\d+)=(S\d+|none)$")
 TEXT_RUBRIC_SUFFIXES = (".md", ".txt", ".pdf")
 REQUIRED_CONFIG_KEYS = [
     "driver.unreachable_retries", "driver.unreachable_pause_s",
@@ -1000,6 +1006,19 @@ def cmd_run(args, call, fetch, window, count) -> int:
               "blocked_steps": 0, "stopped_at": None, "unreachable_retries": 0,
               "continued_from": getattr(args, "continued_from", None), **record_probe}
     try:
+        if only_steps is None or set(only_steps) & set(SECTION_STEPS):
+            # Plan 41 (owner, 2026-12-07): before any grading the owner sees the section of every item, and an item with
+            # no section is confirmed or assigned first. Nothing is graded while a report waits for that.
+            summaries = _settle_sections(work, wanted, current, rubric, calls["grade"], ctx)
+            _show_sections(work, current, rubric, ids, summaries, only_waiting=True)
+            waiting = [summary for summary in summaries if summary["status"] == "needs_review"]
+            if waiting:
+                record["stopped_at"] = {"report": waiting[0]["report_id"], "step": "sections", "kind": "needs_review"}
+                raise DriverError(
+                    "sections-review: " + "; ".join(f"{s['report_id']} ({', '.join(s['unresolved'])})" for s in waiting)
+                    + f" have no section. Read loop-{current}/{SECTIONS_MAP_NAME} in the work folder, then run "
+                      "`sections --assign R01:I05=S12` to give an item a heading and `sections --confirm` to accept "
+                      "the rest, and run the same command again")
         for position, report_id in enumerate(wanted, start=1):
             _say(f"{report_id}  report {position} of {len(wanted)}")
             if retry_blocked:
@@ -1056,6 +1075,210 @@ def cmd_run(args, call, fetch, window, count) -> int:
     _finish_run(work, record)
     _say(f"Run finished: {record['open_steps']} open, {record['blocked_steps']} blocked, exit code {record['exit_code']}")
     return record["exit_code"]
+
+
+def _parse_assignments(values: Optional[List[str]], ids: Dict[str, str], wanted: List[str]) -> Dict[str, Dict[str, str]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Read the `--assign` values of `sections`: each is REPORT:ITEM=HEADING, a heading id or `none`.
+
+    Inputs:
+        values (list or None): the values of the option, for example ["R01:I05=S12", "R01:I07=none"].
+        ids (dict): the report ids of the work folder.
+        wanted (list): the report ids of this command (`--only` narrows them).
+
+    Outputs:
+        assignments (dict): report id to {item id: heading id or none}.
+
+    Raises:
+        DriverError: a value that does not have the form, a report outside the work folder or outside `--only`, or
+            two different headings for one item.
+    --------------------------------------------------------------------------
+    """
+    found: Dict[str, Dict[str, str]] = {}
+    for value in values or []:
+        match = ASSIGN_RE.match(value)
+        if not match:
+            raise DriverError("an assignment must look like R01:I05=S12, or R01:I05=none")
+        report_id, item_id, target = match.groups()
+        if report_id not in ids:
+            raise DriverError(f"unknown report id {report_id}")
+        if report_id not in wanted:
+            raise DriverError(f"{report_id} is not in this command (--only)")
+        if found.setdefault(report_id, {}).setdefault(item_id, target) != target:
+            raise DriverError(f"two different headings for {report_id}:{item_id}")
+    return found
+
+
+def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, call: Callable, ctx: StepContext,
+                     assignments: Optional[Dict[str, Dict[str, str]]] = None, confirm: bool = False) -> List[dict]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Settle the sections of every wanted report (ugs_run.prepare_report_sections): locate, assign, confirm.
+
+    Inputs:
+        work (Path): the work folder.
+        wanted (list): the report ids.
+        loop (int): the current loop.
+        rubric (dict): the rubric.
+        call (Callable): the model call of the grader role, call(prompt, schema, images=None) -> dict.
+        ctx (StepContext): the step context.
+        assignments (dict or None): per report, from _parse_assignments.
+        confirm (bool): True records the owner's confirmation on every wanted report.
+
+    Outputs:
+        summaries (list): one dict per report, as prepare_report_sections returns them.
+
+    Raises:
+        DriverError: an assignment is refused (the message names the report and the ids, never text).
+        NotRun: a locate call could not run.
+    --------------------------------------------------------------------------
+    """
+    summaries = []
+    for report_id in wanted:
+        try:
+            summaries.append(prepare_report_sections(work, report_id, loop, rubric, call, ctx,
+                                                     (assignments or {}).get(report_id), confirm))
+        except ValueError as error:
+            raise DriverError(f"{report_id}: {error}") from None
+    return summaries
+
+
+def _sections_map_text(work: Path, loop: int, rubric: dict, ids: Dict[str, str]) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The text the owner reads before the grading: for every report that has a `sections.json` in this loop, the item
+        to section table, the state of the report and the heading list to pick an id from.
+
+    Inputs:
+        work (Path): the work folder.
+        loop (int): the loop number.
+        rubric (dict): the rubric, for the item titles.
+        ids (dict): the report ids.
+
+    Outputs:
+        text (str): Markdown. It holds ids, rubric titles, heading titles of the reports and page numbers; it is kept
+        in the work folder and printed to the owner's terminal, never returned to the agent that starts the run.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    blocks, example = [], None
+    for report_id in sorted(ids):
+        path = work / f"loop-{loop}" / report_id / "sections.json"
+        try:
+            result = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        left = ugs_sections.unresolved(result)
+        state = "ok" if not left else ("needs review" if ugs_sections.needs_review(result) else "confirmed")
+        if left and example is None and ugs_sections.needs_review(result):
+            guess = result["items"][left[0]].get("suggestion")
+            example = f"{report_id}:{left[0]}={guess['title_id'] if guess else 'none'}"
+        blocks.append(f"## {report_id} ({state})\n\n{ugs_sections.render_map(result, rubric)}\n\n"
+                      f"Headings\n\n{ugs_sections.render_headings(result)}\n")
+    head = [f"# Sections of each report, loop {loop}", "",
+            "Each item is graded on the pages of the section named here, and on none when it has no section.", ""]
+    if example is not None:
+        head += [f"To give an item a section: `ugs_driver.py sections --work <work folder> --assign {example}` "
+                 "(a heading id of the list of the report, or none).",
+                 "To accept the items that have no section as they are: `ugs_driver.py sections --work <work folder> "
+                 "--confirm`.", ""]
+    return "\n".join(head + blocks)
+
+
+def _show_sections(work: Path, loop: int, rubric: dict, ids: Dict[str, str], summaries: List[dict],
+                   only_waiting: bool) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Write the sections map of the loop, print one JSON line per report (ids only) and, in the plain mode, the
+        map itself for the person at the terminal.
+
+    Inputs:
+        work (Path): the work folder.
+        loop (int): the loop number.
+        rubric (dict): the rubric.
+        ids (dict): the report ids.
+        summaries (list): the result of _settle_sections.
+        only_waiting (bool): True prints the lines of the reports that need the owner only.
+
+    Outputs:
+        path (str): the map file as a path relative to the work folder, forward slashes.
+
+    Raises:
+        OSError: the map file cannot be written.
+    --------------------------------------------------------------------------
+    """
+    text = _sections_map_text(work, loop, rubric, ids)
+    relative = f"loop-{loop}/{SECTIONS_MAP_NAME}"
+    (work / relative).parent.mkdir(parents=True, exist_ok=True)
+    (work / relative).write_text(text, encoding="utf-8", newline="\n")
+    for summary in summaries:
+        if only_waiting and summary["status"] != "needs_review":
+            continue
+        line = {"report_id": summary["report_id"], "step": "sections", "status": summary["status"],
+                "unresolved": summary["unresolved"]}
+        if summary["status"] == "failed":
+            line["reason"] = summary["reason"]
+        else:
+            line["map"] = relative
+        _emit(line)
+    for line in text.splitlines():
+        if line.strip():
+            _say(line)
+    return relative
+
+
+def cmd_sections(args, call, window, count) -> int:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Show the owner the section of every item of every report, and record the owner's answers before any grading
+        (plan 41, owner 2026-12-07): `--assign` gives an item a heading or none, `--confirm` accepts what is left.
+
+    Details:
+        A report with no `sections.json` in the current loop is located first (the grader model, one question per
+        item, then a second one for an item left without a section). Nothing is located twice. The status of a report
+        is ok (every item has a section), needs_review (some have none and the owner has not confirmed) or confirmed.
+        The map is written to loop-N/sections_map.md; the JSON lines hold ids only, so the agent that starts the run
+        never reads a heading of a report.
+
+    Inputs:
+        args (Namespace): `work`, `only`, `assign` (list or None), `confirm`, `dry_run`.
+        call, window, count: injected (tests), or None.
+
+    Outputs:
+        code (int): 0 when the sections are settled or waiting for the owner, which the lines say.
+
+    Raises:
+        DriverError: a refusal (not a prepared folder, an unknown report, a bad assignment).
+        NotRun: a locate call could not run.
+    --------------------------------------------------------------------------
+    """
+    config = _load_config()
+    work = _work_dir(Path(args.work))
+    current = _current_loop(work)
+    ids = _read_json(work / report_prepare.IDS_FILE_NAME, "id map")
+    wanted = sorted(ids) if not args.only else [args.only]
+    if any(report_id not in ids for report_id in wanted):
+        raise DriverError("unknown report id")
+    assignments = _parse_assignments(args.assign, ids, wanted)
+    if args.dry_run:
+        _emit({"dry_run": True, "step": "sections", "loop": current, "reports": len(wanted), "only": args.only,
+               "assignments": sum(len(found) for found in assignments.values()), "confirm": bool(args.confirm)})
+        return EXIT_OK
+    rubric = _read_json(work / "rubric.json", "rubric")
+    model_call, model_window, model_count = _inputs(call, window, count, config, work)
+    ctx = _context(config, model_window, model_count, None)
+    grade_call = lambda prompt, schema, images=None: model_call("grader", prompt, schema, images)  # noqa: E731
+    summaries = _settle_sections(work, wanted, current, rubric, grade_call, ctx, assignments, bool(args.confirm))
+    _show_sections(work, current, rubric, ids, summaries, only_waiting=False)
+    return EXIT_OK
 
 
 def _batch_stats(argv: List[str]) -> tuple:
@@ -1300,6 +1523,15 @@ def _parser() -> argparse.ArgumentParser:
                           "instead of JSON lines; --json wins")
     run.add_argument("--continue", dest="continue_run", action="store_true",
                      help="restart at the most recent state, with the arguments saved in run_state.json")
+    sec = sub.add_parser("sections", help="show the section of every item of every report, assign or confirm it "
+                                          "before the grading")
+    sec.add_argument("--work", required=True)
+    sec.add_argument("--only", default=None)
+    sec.add_argument("--assign", nargs="+", default=None, metavar="R01:I05=S12",
+                     help="give an item a heading id of the report's list, or none, for example R01:I05=S12 R01:I07=none")
+    sec.add_argument("--confirm", action="store_true",
+                     help="accept the items that have no section as they are: they stay blocked by name")
+    sec.add_argument("--plain", action="store_true", help="print the map for a person instead of only the JSON lines")
     batch = sub.add_parser("batch")
     batch.add_argument("--work", required=True)
     batch.add_argument("--loop", type=int, required=True)
@@ -1316,7 +1548,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument("--type", default=None, help="required for a new work folder")
     auto.add_argument("--work", default=None)
     auto.add_argument("--ignore-gpu", action="store_true", help="go on when another program holds the graphics card")
-    for command in (prep, run, batch, status, auto, pre):
+    for command in (prep, run, sec, batch, status, auto, pre):
         command.add_argument("--dry-run", action="store_true")
         command.add_argument("--json", action="store_true", help="the output is always JSON lines")
     return parser
@@ -1362,13 +1594,15 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
     # auto without --json speaks to a person: plain progress lines, no JSON (owner, 2026-11-28).
     # run --plain does the same for a person at a terminal (owner, 2026-12-06); without it run keeps its JSON lines, which
     # the launcher agent reads.
-    plain = args.command == "auto" or (args.command == "run" and getattr(args, "plain", False))
+    plain = args.command == "auto" or (args.command in ("run", "sections") and getattr(args, "plain", False))
     _PLAIN.update(on=plain and not args.json, last=None)
     try:
         if args.command == "prepare":
             return cmd_prepare(args, call, window, count)
         if args.command == "run":
             return cmd_run(args, call, fetch, window, count)
+        if args.command == "sections":
+            return cmd_sections(args, call, window, count)
         if args.command == "preflight":
             return cmd_preflight(args, call, window, count)
         if args.command == "auto":

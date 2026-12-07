@@ -18,6 +18,7 @@ from ugs_ledger import read, write, set_mark, parse, add_figures
 from ugs_text import StepContext, read_pages, detect_language, LanguageUndecidable, PromptError
 from ugs_grade import grade_report
 from ugs_audit import audit_report
+from ugs_sections import locate_sections
 from ugs_language import language_report
 import front_pages
 from ugs_figures import figures_report
@@ -309,11 +310,41 @@ def _figure_mark(record: dict) -> tuple:
     return "x", None
 
 
+SECTIONS_NAME = "sections.json"
+
+
+def _ensure_sections(job: _Job) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the sections of the report: the saved `sections.json` of the loop folder, else the answer of the locate
+        call, saved at once. The grader and the auditor of a loop always work on the same pages.
+
+    Inputs:
+        job (_Job): the shared state
+
+    Outputs:
+        sections (dict): the result of ugs_sections.locate_sections (headings and items).
+
+    Raises:
+        NotRun: the locate call could not run; nothing is saved, so a resume asks again.
+    --------------------------------------------------------------------------
+    """
+    path = job.loop_dir / SECTIONS_NAME
+    saved = _load_json(path)
+    if saved and isinstance(saved.get("items"), dict):
+        return saved
+    result = locate_sections(job.services["rubric"], job.pages, job.call_for("grade"), job.ctx)
+    job.save(path, result)
+    return result
+
+
 def _step_grade(job: _Job) -> str:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Grade every rubric item, saving the partial grade file and marking the item's line after each one.
+        Grade every rubric item on the pages of its own section, saving the partial grade file and marking the item's
+        line after each one. The sections are located first (plan 37).
 
     Inputs:
         job (_Job): the shared state
@@ -334,8 +365,9 @@ def _step_grade(job: _Job) -> str:
         job.mark("grade " + item_id, *_grade_mark(record))
         announced.add(item_id)
 
+    sections = _ensure_sections(job)
     result = grade_report(job.services["rubric"], job.pages, job.report_id, job.loop, job.call_for("grade"), job.ctx,
-                          job.language, job.calibration_note, existing, on_item)
+                          job.language, job.calibration_note, existing, on_item, sections=sections)
     job.save(grade_path, result)
     for record in result["items"]:  # an item saved before an interruption still gets its mark, once
         if record["item_id"] not in announced:
@@ -476,7 +508,7 @@ def _step_audit(job: _Job) -> str:
         job.save(grade_path, grade)
 
     result = audit_report(job.services["rubric"], job.pages, grade, job.call_for("audit"), job.ctx, job.language,
-                          job.calibration_note, on_item)
+                          job.calibration_note, on_item, sections=_ensure_sections(job))
     job.save(grade_path, result)
     # A disagreement counts here only on an item that was graded: an item that was not graded carries a flag too, but
     # its own grade line is already blocked and the auditor never judged it (R05 of a real batch, 2026-12-07).

@@ -37,6 +37,9 @@ FIGURES_DOC = {"report_id": "R01", "figures": [], "report_criteria": {}}
 LANGUAGE_DOC = {"annotations": [], "rejected": 0, "not_run": []}
 ASSEMBLE_DOC = {"report_id": "R01", "placed": 1, "not_found": 0, "duplicates": 0, "annex_pages": 1,
                 "complete": True, "percent": 100.0}
+SECTIONS_DOC = {"headings": [{"id": "S01", "page": 1, "line": 0, "level": 2, "title": "1 Item", "first_on_page": True}],
+                "items": {"I01": {"status": "ok", "ranges": [{"start": "S01", "stop": "END"}], "pages": [1],
+                                  "title_id": "S01", "title": "1 Item", "page": 1}}}
 
 
 class TestRunReport(unittest.TestCase):
@@ -77,7 +80,8 @@ class TestRunReport(unittest.TestCase):
         grade = grade if grade is not None else grade_doc(grade_record())
         with patch("ugs_run.grade_report") as g, patch("ugs_run.language_report") as lang, \
                 patch("ugs_run.figures_report") as fig, patch("ugs_run.audit_report") as aud, \
-                patch("ugs_run.assemble_report") as asm:
+                patch("ugs_run.assemble_report") as asm, patch("ugs_run.locate_sections") as loc:
+            loc.return_value = SECTIONS_DOC
             g.return_value = grade
             lang.return_value = language if language is not None else LANGUAGE_DOC
             fig.return_value = figures if figures is not None else FIGURES_DOC
@@ -86,7 +90,7 @@ class TestRunReport(unittest.TestCase):
                                          for item in grade["items"]])
             aud.return_value = audit if audit is not None else audited
             asm.return_value = assemble if assemble is not None else ASSEMBLE_DOC
-            yield {"grade": g, "language": lang, "figures": fig, "audit": aud, "assemble": asm}
+            yield {"grade": g, "language": lang, "figures": fig, "audit": aud, "assemble": asm, "locate": loc}
 
     def ledger(self):
         return read(self.ledger_path)
@@ -99,6 +103,32 @@ class TestRunReport(unittest.TestCase):
         text = self.ledger()
         for line in ("- [x] grade I01", "- [x] language", "- [x] figures", "- [x] audit", "- [x] assemble - pages=1"):
             self.assertIn(line, text)
+
+    def test_the_grade_step_locates_the_sections_saves_them_and_grades_on_them(self):
+        with self.steps() as m:
+            self.run_it()
+        self.assertEqual(m["locate"].call_count, 1)
+        saved = json.loads((self.work_dir / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["items"]["I01"]["pages"], [1])
+        self.assertEqual(m["grade"].call_args.kwargs["sections"], SECTIONS_DOC)
+        self.assertEqual(m["audit"].call_args.kwargs["sections"], SECTIONS_DOC)
+
+    def test_a_resume_reuses_the_saved_sections_and_does_not_call_the_model_for_them(self):
+        folder = self.work_dir / "loop-1" / "R01"
+        folder.mkdir(parents=True)
+        (folder / "sections.json").write_text(json.dumps(SECTIONS_DOC), encoding="utf-8")
+        with self.steps() as m:
+            self.run_it()
+        self.assertEqual(m["locate"].call_count, 0)
+        self.assertEqual(m["grade"].call_args.kwargs["sections"], SECTIONS_DOC)
+
+    def test_a_locate_that_cannot_run_stops_the_report_and_grades_nothing(self):
+        with self.steps() as m:
+            m["locate"].side_effect = NotRun("unreachable", "gone")
+            with self.assertRaises(NotRun):
+                self.run_it()
+        self.assertEqual(m["grade"].call_count, 0)
+        self.assertFalse((self.work_dir / "loop-1" / "R01" / "sections.json").exists())
 
     def test_vision_not_validated_blocks_the_figures_line_only(self):
         self.services["vision_ok"] = False
@@ -138,7 +168,8 @@ class TestRunReport(unittest.TestCase):
         self.rubric["items"].append({"id": "I02", "title": "Item 2", "max_points": 10})
         self.ledger_path.write_text(add_report(new_ledger("Test Ledger"), "R01", ["I01", "I02"]), encoding="utf-8")
 
-        def interrupted(rubric, pages, report_id, loop, call, ctx, language, note, existing=None, on_item=None):
+        def interrupted(rubric, pages, report_id, loop, call, ctx, language, note, existing=None, on_item=None,
+                        sections=None):
             on_item("I01", grade_record("I01"))
             raise NotRun("unreachable", "the daemon went away")
 

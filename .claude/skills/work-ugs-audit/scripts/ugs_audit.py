@@ -56,7 +56,8 @@ def audit_item(
     pages: List[str],
     call: Callable,
     ctx: StepContext,
-    language: Optional[str] = None
+    language: Optional[str] = None,
+    section_pages: Optional[List[int]] = None
 ) -> dict:
     """
     Purpose: Audit a single graded item.
@@ -68,6 +69,9 @@ def audit_item(
         ctx: StepContext - The context for the step.
         language: Optional[str] - The report language ('fr' or 'en'), filled into LANGUAGE_OF_REPORT when the
             audit prompt holds that slot; None when the prompt has no such slot.
+        section_pages: Optional[List[int]] - The 1-based pages of the section of the item (plan 37). The auditor sees
+            exactly the pages the grader saw, then the quotes. A prompt that does not fit is not run, never shown with
+            fewer pages. None keeps the earlier choice of cited and keyword pages.
     Outputs:
         dict - The audit result {verdict, reason}.
     Raises:
@@ -117,11 +121,18 @@ def audit_item(
         return _not_run_over_budget()
     page_budget = budget - overhead
 
-    whole = _count_or_none(ctx.count, page_blocks(pages, list(range(1, len(pages) + 1))))
-    if whole is not None and whole <= page_budget:
-        cited_kept, extra = [], list(range(1, len(pages) + 1))
+    if section_pages is not None:
+        numbers = sorted({n for n in section_pages if 1 <= n <= len(pages)})
+        tokens = _count_or_none(ctx.count, build(numbers)) if numbers else None
+        if tokens is None or tokens > budget:
+            return _not_run_over_budget()
+        cited_kept, extra = numbers, []
     else:
-        cited_kept, extra = _budgeted_pages(item, record, pages, page_budget, ctx)
+        whole = _count_or_none(ctx.count, page_blocks(pages, list(range(1, len(pages) + 1))))
+        if whole is not None and whole <= page_budget:
+            cited_kept, extra = [], list(range(1, len(pages) + 1))
+        else:
+            cited_kept, extra = _budgeted_pages(item, record, pages, page_budget, ctx)
 
     # The final prompt is counted once. A few tokens of joins can separate the sum of the parts from the whole, so
     # the least important page goes first: a keyword page, then the highest cited page, until the prompt fits.
@@ -366,7 +377,8 @@ def audit_report(
     ctx: StepContext,
     language: str,
     calibration_note: str,
-    on_item: Optional[Callable] = None
+    on_item: Optional[Callable] = None,
+    sections: Optional[dict] = None
 ) -> dict:
     """
     Purpose: Audit all items in a grade report.
@@ -381,6 +393,9 @@ def audit_report(
         language: str - The language of the report.
         calibration_note: str - The current calibration note.
         on_item: Optional[Callable] - Callback for each audited item.
+        sections: Optional[dict] - The result of ugs_sections.locate_sections. The auditor and the regrade see the pages
+            of the section of each item; a rated item whose section is not ok has nothing to audit on and is not_run.
+            None audits as before.
     Outputs:
         dict - The new grade report.
     Raises:
@@ -421,7 +436,18 @@ def audit_report(
             continue
 
         # Audit
-        audit_result = audit_item(item, record, pages, call, ctx, language)
+        section_pages = None
+        if sections is not None:
+            entry = (sections.get("items") or {}).get(item_id)
+            if entry is None or entry.get("status") != "ok":
+                new_record = _unflagged(record)
+                new_record["audit"] = "not_run"
+                items.append(new_record)
+                if on_item:
+                    on_item(item_id, new_record)
+                continue
+            section_pages = entry["pages"]
+        audit_result = audit_item(item, record, pages, call, ctx, language, section_pages=section_pages)
         
         if audit_result["verdict"] == "agree":
             new_record = _with_note(_unflagged(record), audit_result, item)
@@ -439,7 +465,8 @@ def audit_report(
                 # The report id of the grade goes with the regrade, so its progress line and its action records name
                 # the report (owner, 2026-12-06: they read "None").
                 regraded_record = grade_item(
-                    item, pages, call, ctx, language, regrade_note, report_id=grade.get("report_id")
+                    item, pages, call, ctx, language, regrade_note, report_id=grade.get("report_id"),
+                    section_pages=section_pages
                 )
             except NotRun as e:
                 if not e.retryable:
@@ -466,7 +493,7 @@ def audit_report(
                 continue
 
             # Audit the regraded record
-            audit_result_2 = audit_item(item, regraded_record, pages, call, ctx, language)
+            audit_result_2 = audit_item(item, regraded_record, pages, call, ctx, language, section_pages=section_pages)
             
             if audit_result_2["verdict"] == "agree":
                 new_record = _with_note(dict(regraded_record), audit_result_2, item)

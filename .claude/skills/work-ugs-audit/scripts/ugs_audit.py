@@ -18,11 +18,13 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from ugs_text import StepContext, PromptError, fill, page_blocks, select_pages
 from ugs_bridge import NotRun
-from ugs_grade import grade_item
+from ugs_grade import VERDICTS, grade_item, note_from_verdicts
 from rubric_split import item_prompt_text
 
 # The slot of the report language, the same name the grading prompt uses (grade_item.md).
 LANGUAGE_SLOT = "LANGUAGE_OF_REPORT"
+# The keys of the auditor's own note in a grade record (plan 35): its verdicts, then the note and level computed from them.
+NOTE_KEYS = ("audit_elements", "audit_score", "audit_level")
 
 def audit_item(
     item: dict,
@@ -52,7 +54,7 @@ def audit_item(
     # saved record, which audit_report copies, and never reach the prompt.
     record_for_prompt = {k: v for k, v in record.items()
                          if k not in ("audit", "flag", "validation", "attempts", "model_score", "audit_reason",
-                                      "audit_regrade_reason")}
+                                      "audit_regrade_reason", "audit_score", "audit_level", "audit_elements")}
 
     prompt_template = ctx.prompts["audit_item"]
     schema = ctx.schemas["audit_item"]
@@ -118,10 +120,16 @@ def audit_item(
             verdict = answer.get("verdict")
             if verdict not in ("agree", "disagree"):
                 raise NotRun("invalid", f"Unknown verdict: {verdict}")
-            return {
-                "verdict": verdict,
-                "reason": answer.get("reason", "")
-            }
+            result = {"verdict": verdict, "reason": answer.get("reason", "")}
+            wanted = len(record.get("elements") or [])
+            if wanted:
+                # Plan 35: one verdict of the auditor per element of the grade, in its order. A wrong number or an
+                # unknown word is asked again, never completed or cut (the note would be a guess).
+                verdicts = answer.get("elements")
+                if not isinstance(verdicts, list) or len(verdicts) != wanted or any(v not in VERDICTS for v in verdicts):
+                    raise NotRun("invalid", "the auditor must give one verdict per element of the grade")
+                result["elements"] = list(verdicts)
+            return result
         except NotRun as e:
             # The bridge refused the prompt as over_budget (the window of the model): asking again sends the same
             # prompt, so the item is recorded not_run and the run goes on, as grade_item does (plan 34).
@@ -274,7 +282,38 @@ def _unflagged(record: Dict[str, Any]) -> Dict[str, Any]:
     copy.pop("audit_reason", None)
     copy.pop("audit_regrade_reason", None)
     copy.pop("audit_fingerprint", None)
+    for key in NOTE_KEYS:
+        copy.pop(key, None)
     return copy
+
+
+def _with_note(record: Dict[str, Any], audit_result: Dict[str, Any], item: dict) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Add the auditor's note to a grade record: its verdicts, and the note and level the code computes from them
+        with the scale of the corrector. The corrector's `score` is never touched.
+
+    Inputs:
+        record (dict): the grade record the audit was made on.
+        audit_result (dict): the result of audit_item; without `elements` the record gets no note.
+        item (dict): the rubric item, for its maximum.
+
+    Outputs:
+        record (dict): the same record with `audit_elements`, `audit_score` and `audit_level` when the auditor gave
+        its verdicts.
+
+    Raises:
+        ValueError: the scale cannot be read.
+    --------------------------------------------------------------------------
+    """
+    verdicts = audit_result.get("elements")
+    if verdicts:
+        note = note_from_verdicts(verdicts, item.get("max_points", 0))
+        record["audit_elements"] = list(verdicts)
+        record["audit_score"] = note["score"]
+        record["audit_level"] = note["level"]
+    return record
 
 
 def audit_fingerprint(record: Dict[str, Any]) -> str:
@@ -349,6 +388,10 @@ def audit_report(
         # A disagreement saved without its reason (a grade written before the reason was kept) is audited again,
         # once, so the flag explains itself.
         settled = record.get("audit") == "agree" or (record.get("audit") == "disagree" and record.get("audit_reason"))
+        # Plan 35: a record audited before the auditor gave a note is audited once more, so it gets its note; a record
+        # with no elements cannot have one.
+        if record.get("elements") and "audit_score" not in record:
+            settled = False
         if settled and record.get("audit_fingerprint") == audit_fingerprint(record):
             items.append(dict(record))
             continue
@@ -357,7 +400,7 @@ def audit_report(
         audit_result = audit_item(item, record, pages, call, ctx, language)
         
         if audit_result["verdict"] == "agree":
-            new_record = _unflagged(record)
+            new_record = _with_note(_unflagged(record), audit_result, item)
             new_record["audit"] = "agree"
             new_record["audit_fingerprint"] = audit_fingerprint(record)
             items.append(new_record)
@@ -402,7 +445,7 @@ def audit_report(
             audit_result_2 = audit_item(item, regraded_record, pages, call, ctx, language)
             
             if audit_result_2["verdict"] == "agree":
-                new_record = dict(regraded_record)
+                new_record = _with_note(dict(regraded_record), audit_result_2, item)
                 new_record["audit"] = "agree"
                 new_record["audit_fingerprint"] = audit_fingerprint(regraded_record)
                 items.append(new_record)
@@ -418,7 +461,7 @@ def audit_report(
                     on_item(item_id, new_record)
             else:
                 # Disagree again
-                new_record = dict(record)
+                new_record = _with_note(_unflagged(record), audit_result, item)
                 new_record["audit"] = "disagree"
                 new_record["audit_fingerprint"] = audit_fingerprint(record)
                 new_record["flag"] = True

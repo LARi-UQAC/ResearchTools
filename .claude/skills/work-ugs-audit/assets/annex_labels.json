@@ -6,7 +6,7 @@
     "page_margin": 36,
     "text_top_inset": 4,
     "max_unbroken_run": 24,
-    "comment_min_percent": 25,
+    "comment_min_percent": 20,
     "column_widths_percent": {
       "item": 28,
       "score": 12,

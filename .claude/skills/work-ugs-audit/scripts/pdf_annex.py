@@ -26,6 +26,9 @@ LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total
 # The two notes of an item in each loop, in column order: the corrector's, then the auditor's (plan 36).
 SCORE_ROLES = ("corrector", "auditor")
 NO_NOTE_TEXT = "-"
+# The header font of a note column in points: chosen by the author on 2026-12-07 so that "Correcteur" and a model tag
+# fit a column of about 9 percent of an A4 page (checked on a rendered fictitious page).
+NOTE_HEADER_FONT_PT = 7
 REVISION_NUMBER_TOKEN = "{n}"
 ELEMENT_VERDICT_KEYS = ("present", "partial", "absent")
 STATUS_KEYS = ("rated", "not_applicable", "not_run")
@@ -627,12 +630,14 @@ def render_header(labels: dict, history: Optional[List[dict]] = None) -> str:
     headings = [(labels["score"], "")] if history is None else _score_headings(labels, history)
     widths = column_widths(labels, len(headings))
 
-    def cell(text: str, width: float, who: str = "") -> str:
+    def cell(text: str, width: float, who: str = "", small: bool = False) -> str:
         body = html.escape(text) + (f"<br>{html.escape(who)}" if who else "")
-        return f"<th style=\"width:{width:g}%\">{body}</th>"
+        size = f"font-size:{NOTE_HEADER_FONT_PT}pt;" if small else ""
+        return f"<th style=\"{size}width:{width:g}%\">{body}</th>"
 
     cells = [cell(labels["item"], widths["item"])]
-    cells += [cell(text, widths["score"], who) for text, who in headings]
+    # The narrow note columns carry a smaller header font so the role and the model tag fit their width.
+    cells += [cell(text, widths["score"], who, small=history is not None) for text, who in headings]
     cells += [cell(labels["status"], widths["status"]), cell(labels["comment"], widths["comment"])]
     return "".join(cells)
 

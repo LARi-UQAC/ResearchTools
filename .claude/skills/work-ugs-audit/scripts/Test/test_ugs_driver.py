@@ -139,6 +139,20 @@ def _fixed_ocr_page(pdf_path, page_number, tesseract_language, dpi=None):
     return "Fixed OCR text of a fictitious page."
 
 
+def _every_item_on_every_page(rubric, pages, call, ctx):
+    """
+    Purpose: Stand in for the locate call (plan 37): the plain-text fixture reports of this module have no heading, so
+        the real step would block every item. Each item is given the whole report as its section. The locate step has
+        its own suite (test_ugs_sections.py) and its wiring is tested in test_ugs_run.py.
+    Inputs: the arguments of ugs_sections.locate_sections.
+    Outputs: a sections map in which every item is ok on every page.
+    """
+    numbers = list(range(1, len(pages) + 1))
+    return {"headings": [], "items": {item["id"]: {"status": "ok", "ranges": [], "pages": numbers, "title_id": "S01",
+                                                   "title": item.get("title", ""), "page": 1}
+                                      for item in rubric["items"]}}
+
+
 def setUpModule():
     """
     Purpose: Replace the OCR preflight and the OCR call of report_prepare for this module, which builds no Tesseract
@@ -151,6 +165,7 @@ def setUpModule():
     _PATCHES = [
         patch.object(report_prepare, "_run_preflight", lambda languages: None, create=True),
         patch.object(report_prepare, "_run_ocr_page", _fixed_ocr_page, create=True),
+        patch("ugs_run.locate_sections", _every_item_on_every_page),
     ]
     for patcher in _PATCHES:
         patcher.start()

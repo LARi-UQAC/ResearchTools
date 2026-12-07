@@ -863,5 +863,54 @@ class TestAuditorNote(unittest.TestCase):
         prompt = (_SCRIPTS_DIR.parent / "prompts" / "audit_item.md").read_text(encoding="utf-8")
         self.assertIn("elements", prompt)
 
+class TestAuditSectionPages(unittest.TestCase):
+    """Plan 38 (owner, 2026-12-07): the auditor sees the exact pages the grader saw, and no other."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.item = {"id": "I01", "title": "Intro", "max_points": 10}
+        self.record = {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+                       "evidence": [{"page": 2, "quote": "beta quote"}], "audit": "not_run", "flag": False}
+        self.pages = ["alpha one page", "beta two page", "gamma three page"]
+
+    def test_the_audit_prompt_holds_the_section_pages_and_no_other(self):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(self.item, self.record, self.pages, call, self.ctx, section_pages=[2])
+        self.assertIn("beta two page", call.prompts[0])
+        self.assertNotIn("alpha one", call.prompts[0])
+        self.assertNotIn("gamma three", call.prompts[0])
+
+    def test_a_section_that_does_not_fit_is_not_run_and_never_cut(self):
+        pages = ["word " * 20000, "word " * 20000]
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_item(self.item, self.record, pages, call, self.ctx, section_pages=[1, 2])
+        self.assertEqual(result, {"verdict": "not_run", "reason": "over_budget"})
+        self.assertEqual(call.prompts, [])
+
+    def test_a_report_audit_uses_the_section_pages_of_the_item_and_of_its_regrade(self):
+        rubric = {"items": [self.item]}
+        grade = {"report_id": "R01", "loop": 1, "items": [self.record]}
+        sections = {"items": {"I01": {"status": "ok", "pages": [2]}}}
+        regrade = {"status": "rated", "elements": [{"element": "e", "verdict": "present", "page": 2,
+                                                    "quote": "beta two page"}], "comment": "ok"}
+        call = FakeCall([{"verdict": "disagree", "reason": "no"}, regrade,
+                         {"verdict": "agree", "reason": "ok", "elements": ["present"]}])
+        result = audit_report(rubric, self.pages, grade, call, self.ctx, "en", "", None, sections=sections)
+        self.assertEqual(len(call.prompts), 3)
+        for prompt in call.prompts:
+            self.assertNotIn("alpha one", prompt)
+            self.assertNotIn("gamma three", prompt)
+        self.assertEqual(result["items"][0]["audit"], "agree")
+
+    def test_a_rated_item_with_no_ok_section_is_not_audited(self):
+        rubric = {"items": [self.item]}
+        grade = {"report_id": "R01", "loop": 1, "items": [self.record]}
+        call = FakeCall([])
+        result = audit_report(rubric, self.pages, grade, call, self.ctx, "en", "", None,
+                              sections={"items": {"I01": {"status": "section_conflict"}}})
+        self.assertEqual(result["items"][0]["audit"], "not_run")
+        self.assertEqual(call.prompts, [])
+
+
 if __name__ == '__main__':
     unittest.main()

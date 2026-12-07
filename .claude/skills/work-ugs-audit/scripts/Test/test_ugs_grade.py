@@ -448,6 +448,78 @@ class RealR01GradeTest(unittest.TestCase):
                         "I07 has no evidence on an appendix page")
 
 
+class TestSectionPages(unittest.TestCase):
+    """Plan 38 (owner, 2026-12-07): an item is graded on the exact pages of its section and on no other."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.item = {"id": "I01", "title": "Intro", "max_points": 10}
+        self.pages = ["Alpha one text here.", "Beta two text here.", "Gamma three text here."]
+
+    def test_the_prompt_holds_the_pages_of_the_section_and_no_other(self):
+        call = FakeCall([_rated([_present(page=2, quote="Beta two text here")])])
+        result = grade_item(self.item, self.pages, call, self.ctx, "en", "", section_pages=[2])
+        self.assertEqual(result["status"], "rated")
+        self.assertIn("Beta two text here", call.calls[0])
+        self.assertNotIn("Alpha one", call.calls[0])
+        self.assertNotIn("Gamma three", call.calls[0])
+
+    def test_the_whole_report_is_not_sent_even_when_it_would_fit(self):
+        call = FakeCall([_rated([_present(page=3, quote="Gamma three text here")])])
+        grade_item(self.item, self.pages, call, self.ctx, "en", "", section_pages=[3])
+        self.assertNotIn("Alpha one", call.calls[0])
+
+    def test_a_quote_from_a_page_outside_the_section_is_not_verified(self):
+        quote = _present(page=1, quote="Alpha one text here")
+        call = FakeCall([_rated([quote]), _rated([quote]), _rated([quote])])
+        result = grade_item(self.item, self.pages, call, self.ctx, "en", "", section_pages=[2])
+        self.assertNotEqual(result.get("validation"), "ok")
+
+    def test_a_section_that_does_not_fit_the_window_is_a_named_block_and_no_call_is_made(self):
+        pages = ["word " * 2000, "word " * 2000]
+        call = FakeCall([_rated([_present()])])
+        result = grade_item(self.item, pages, call, self.ctx, "en", "", section_pages=[1, 2])
+        self.assertEqual((result["status"], result["validation"]), ("not_run", "section_too_large"))
+        self.assertEqual(call.calls, [])
+
+    def test_the_read_record_names_the_range_of_the_section(self):
+        events = []
+        self.ctx.emit = lambda kind, target, **kw: events.append((kind, target))
+        call = FakeCall([_rated([_present(page=2, quote="Beta two text here")])])
+        grade_item(self.item, self.pages, call, self.ctx, "en", "", "R01", section_pages=[2, 3])
+        self.assertIn(("read", "p2-3"), events)
+
+    def test_a_report_grades_each_item_on_its_own_pages_and_blocks_an_item_with_no_section(self):
+        rubric = {"items": [{"id": "I01", "title": "A", "max_points": 5}, {"id": "I02", "title": "B", "max_points": 5},
+                            {"id": "I03", "title": "C", "max_points": 5}]}
+        sections = {"items": {"I01": {"status": "ok", "pages": [1]},
+                              "I02": {"status": "section_not_found", "reason": "no heading holds this item"},
+                              "I03": {"status": "section_conflict", "reason": "same heading"}}}
+        call = FakeCall([_rated([_present(page=1, quote="Alpha one text here")])])
+        seen = []
+        result = grade_report(rubric, self.pages, "R01", 1, call, self.ctx, "en", "", None,
+                              lambda item_id, record: seen.append(item_id), sections=sections)
+        by_id = {r["item_id"]: r for r in result["items"]}
+        self.assertEqual(by_id["I01"]["status"], "rated")
+        self.assertEqual((by_id["I02"]["status"], by_id["I02"]["validation"]), ("not_run", "section_not_found"))
+        self.assertEqual(by_id["I03"]["validation"], "section_conflict")
+        self.assertEqual(len(call.calls), 1)
+        self.assertEqual(seen, ["I01", "I02", "I03"])
+
+    def test_an_item_missing_from_the_section_map_is_not_found(self):
+        rubric = {"items": [{"id": "I01", "title": "A", "max_points": 5}]}
+        result = grade_report(rubric, self.pages, "R01", 1, FakeCall([]), self.ctx, "en", "", None, None,
+                              sections={"items": {}})
+        self.assertEqual(result["items"][0]["validation"], "section_not_found")
+
+    def test_without_a_section_map_the_old_selection_still_runs(self):
+        call = FakeCall([_rated([_present(page=1, quote="Alpha one text here")])])
+        result = grade_item(self.item, self.pages, call, self.ctx, "en", "")
+        self.assertEqual(result["status"], "rated")
+        self.assertIn("Alpha one", call.calls[0])
+        self.assertIn("Gamma three", call.calls[0])
+
+
 _MIN_ELEMENTS = mock.patch("ugs_grade.read_min_model_elements", return_value=1)
 
 

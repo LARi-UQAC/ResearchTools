@@ -1177,7 +1177,8 @@ def grade_item(
     calibration_note: str,
     report_id: Optional[str] = None,
     missing_max_chars: Optional[int] = None,
-    settings: Optional[Dict[str, Any]] = None
+    settings: Optional[Dict[str, Any]] = None,
+    section_pages: Optional[List[int]] = None
 ) -> dict:
     """
     Purpose: Grade a single rubric item.
@@ -1195,6 +1196,10 @@ def grade_item(
         report_id: str or None - The identifier of the report, for the action records only.
         missing_max_chars: int or None - The limit of the missing text; None reads grade.missing_max_chars once.
         settings: dict or None - The grade settings from read_grade_settings; None reads the configuration.
+        section_pages: list of int or None - The 1-based pages of the section of the item (ugs_sections, plan 37). The
+            model is shown exactly these pages and no other, and a quote is verified on them only. A section whose
+            pages do not fit the window gives a not_run record `section_too_large`, never fewer pages. None keeps the
+            earlier selection (the whole report when it fits, else the pages with a matching heading).
     Outputs:
         dict - The grade record: item_id, status, score, comment, evidence, missing, audit, flag, model_score,
             validation, attempts, level and elements.
@@ -1222,24 +1227,39 @@ def grade_item(
 
     effective_budget = budget_tokens - overhead
 
-    all_blocks = page_blocks(pages, list(range(1, len(pages) + 1)))
-    try:
-        fits = ctx.count(all_blocks) <= effective_budget
-    except NotRun as e:
-        # Whole report exceeds the window (truncation guard of the bridge): treat as "does not fit"
-        # and continue to keyword page selection; per-page counts are small enough to answer.
-        if e.kind == "over_budget":
-            fits = False
-        else:
-            raise
-    if fits:
-        selected_pages = list(range(1, len(pages) + 1))
-        sections_text = all_blocks
-    else:
-        selected_pages = select_pages(item, pages, effective_budget, ctx.count, ctx.min_word_len)
-        if not selected_pages:
-            return _no_answer_record(item_id, "no_fit", 0, "no_fit")
+    verified_pages = pages  # the pages a quote is verified on: the section only when one is given
+    if section_pages is not None:
+        selected_pages = sorted({number for number in section_pages if 1 <= number <= len(pages)})
         sections_text = page_blocks(pages, selected_pages)
+        try:
+            too_large = not selected_pages or ctx.count(sections_text) > effective_budget
+        except NotRun as e:
+            if e.kind != "over_budget":
+                raise
+            too_large = True
+        if too_large:
+            return _no_answer_record(item_id, "section_too_large", 0, "section_too_large")
+        chosen = set(selected_pages)
+        verified_pages = [text if number in chosen else "" for number, text in enumerate(pages, start=1)]
+    else:
+        all_blocks = page_blocks(pages, list(range(1, len(pages) + 1)))
+        try:
+            fits = ctx.count(all_blocks) <= effective_budget
+        except NotRun as e:
+            # Whole report exceeds the window (truncation guard of the bridge): treat as "does not fit"
+            # and continue to keyword page selection; per-page counts are small enough to answer.
+            if e.kind == "over_budget":
+                fits = False
+            else:
+                raise
+        if fits:
+            selected_pages = list(range(1, len(pages) + 1))
+            sections_text = all_blocks
+        else:
+            selected_pages = select_pages(item, pages, effective_budget, ctx.count, ctx.min_word_len)
+            if not selected_pages:
+                return _no_answer_record(item_id, "no_fit", 0, "no_fit")
+            sections_text = page_blocks(pages, selected_pages)
 
     if ctx.emit is not None:
         ctx.emit("read", page_range(selected_pages), report_id=report_id)
@@ -1289,8 +1309,8 @@ def grade_item(
             code = NO_ANSWER_CODES.get(e.kind, "schema_invalid")
             continue
 
-        answer = with_level_score(answer, item, scale, step, pages, quote_settings, unverified_as, max_elements)
-        code, message = check_grade_answer(answer, item, pages)
+        answer = with_level_score(answer, item, scale, step, verified_pages, quote_settings, unverified_as, max_elements)
+        code, message = check_grade_answer(answer, item, verified_pages)
         if (code == "ok" and answer.get("status") == "rated" and not item.get("elements")
                 and len(answer["elements"]) < settings["min_model_elements"]):
             if not few_asked:
@@ -1344,7 +1364,8 @@ def grade_report(
     language: str,
     calibration_note: str,
     existing: Optional[dict] = None,
-    on_item: Optional[Callable] = None
+    on_item: Optional[Callable] = None,
+    sections: Optional[dict] = None
 ) -> dict:
     """
     Purpose: Grade all items in a rubric.
@@ -1359,6 +1380,9 @@ def grade_report(
         calibration_note: str - The current calibration note.
         existing: Optional[dict] - Existing grade records to skip.
         on_item: Optional[Callable] - Callback for each new item.
+        sections: Optional[dict] - The result of ugs_sections.locate_sections. Each item is graded on the pages of its
+            section; an item whose section is not ok, or absent from the map, is a not_run record carrying the status
+            (`section_not_found`, `section_conflict`, `section_invalid`) as its validation code. None grades as before.
     Outputs:
         dict - The full grade report.
     """
@@ -1374,9 +1398,15 @@ def grade_report(
         if item_id in existing_items:
             items_to_grade.append(existing_items[item_id])
         else:
-            record = grade_item(
-                item, pages, call, ctx, language, calibration_note, report_id, missing_max_chars
-            )
+            entry = None if sections is None else (sections.get("items") or {}).get(item_id)
+            if sections is not None and (entry is None or entry.get("status") != "ok"):
+                code = "section_not_found" if entry is None else entry.get("status", "section_not_found")
+                record = _no_answer_record(item_id, code, 0, code)
+            else:
+                record = grade_item(
+                    item, pages, call, ctx, language, calibration_note, report_id, missing_max_chars,
+                    section_pages=None if entry is None else entry["pages"]
+                )
             items_to_grade.append(record)
             if on_item:
                 on_item(item_id, record)

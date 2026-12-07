@@ -118,11 +118,13 @@ class _RunFixture(unittest.TestCase):
             "item_id": "I01", "status": "rated", "score": 10, "comment": "ok", "evidence": [], "audit": "agree",
             "flag": False}
 
-        def fake_grade(rubric, pages, report_id, loop, call, ctx_, language, note, existing, on_item):
+        def fake_grade(rubric, pages, report_id, loop, call, ctx_, language, note, existing, on_item, sections=None):
             on_item("I01", answer)
             return {"report_id": report_id, "loop": loop, "items": [answer]}
 
+        located = {"headings": [], "items": {"I01": {"status": "ok", "pages": [1]}}}
         with patch("ugs_run.grade_report", side_effect=fake_grade), \
+                patch("ugs_run.locate_sections", return_value=located), \
                 patch("ugs_run.language_report", return_value=LANGUAGE_DOC), \
                 patch("ugs_run.figures_report", return_value=FIGURES_DOC), \
                 patch("ugs_run.audit_report", side_effect=lambda rubric, pages, grade, *a, **k: grade), \

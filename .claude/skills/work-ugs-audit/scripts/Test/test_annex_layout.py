@@ -279,6 +279,32 @@ class TestAnnexLayout(unittest.TestCase):
         _, words, rect = self._added_words()
         self._assert_inside_margins(words, rect)
 
+    def test_the_annex_with_one_two_and_three_loops_stays_inside_the_margins(self):
+        # Plan 36: the note columns of each loop must never push a word past the margin.
+        models = {"corrector": {"role": "role-a", "model": "model-tag-of-the-corrector"},
+                  "auditor": {"role": "role-b", "model": "model-tag-of-the-auditor"}}
+        for loops in (1, 2, 3):
+            history = [{"loop": n, "grade": _fixture_grade(), "totals": _fixture_totals(), "models": models}
+                       for n in range(1, loops + 1)]
+            rows = pdf_annex.render_rows(_fixture_rubric(), _fixture_grade(), _fixture_totals(), self.fr,
+                                         history=history)
+            html_text = pdf_annex.build_html(
+                (ASSETS / "annex.template.html").read_text(encoding="utf-8"), rows, "R01", loops, "0.5", self.fr,
+                history=history)
+            with tempfile.TemporaryDirectory() as tmp:
+                pdf = Path(tmp) / "report.pdf"
+                make_report(pdf, [{"text": "Page 1 content", "font_size": 12}])
+                pages_added = pdf_annex.append_annex(pdf, html_text)
+                doc = fitz.open(str(pdf))
+                words = [(w[0], w[1], w[2], w[3], w[4]) for index in range(doc.page_count - pages_added,
+                                                                              doc.page_count)
+                         for w in doc[index].get_text("words")]
+                rect = doc[doc.page_count - 1].rect
+                doc.close()
+            self.assertTrue(words, "%d loops" % loops)
+            self._assert_inside_margins(words, rect)
+            self.assertIn("Total", " ".join(word[4] for word in words))
+
 
 if __name__ == "__main__":
     unittest.main()

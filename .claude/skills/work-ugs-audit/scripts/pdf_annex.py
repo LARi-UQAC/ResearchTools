@@ -2,6 +2,7 @@ import sys
 import argparse
 import io
 import json
+import math
 import re
 import html
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
@@ -20,7 +21,12 @@ DEFAULT_TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "annex.te
 DEFAULT_LABELS = Path(__file__).resolve().parent.parent / "assets" / "annex_labels.json"
 
 LABEL_LANGUAGES = ("fr", "en")
-LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total", "excluded")
+LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total", "excluded",
+                   "corrector", "auditor", "revision", "max_points")
+# The two notes of an item in each loop, in column order: the corrector's, then the auditor's (plan 36).
+SCORE_ROLES = ("corrector", "auditor")
+NO_NOTE_TEXT = "-"
+REVISION_NUMBER_TOKEN = "{n}"
 ELEMENT_VERDICT_KEYS = ("present", "partial", "absent")
 STATUS_KEYS = ("rated", "not_applicable", "not_run")
 COLUMN_KEYS = ("item", "score", "status")
@@ -155,11 +161,17 @@ def load_layout(path: Path = DEFAULT_LABELS) -> dict:
             raise AnnexError(f"key layout.column_widths_percent.{key} must be a positive number in {path}")
     if sum(widths[key] for key in COLUMN_KEYS) >= PERCENT_TOTAL:
         raise AnnexError(f"the fixed columns of layout.column_widths_percent leave no width for the comment in {path}")
+    comment_min = _require(layout, "comment_min_percent", path, "layout")
+    if not _is_number(comment_min) or comment_min <= 0:
+        raise AnnexError(f"key layout.comment_min_percent must be a positive number in {path}")
+    if widths["item"] + widths["status"] + comment_min >= PERCENT_TOTAL:
+        raise AnnexError(f"the item, status and comment minimum of the layout leave no width for a note column in {path}")
     return {
         "page_margin": margin,
         "text_top_inset": inset,
         "max_unbroken_run": run,
         "column_widths_percent": {key: widths[key] for key in COLUMN_KEYS},
+        "comment_min_percent": comment_min,
     }
 
 
@@ -298,7 +310,10 @@ def load_labels(path: Path, language: str) -> dict:
 
     layout = load_layout(path)
     labels["column_widths_percent"] = layout["column_widths_percent"]
+    labels["comment_min_percent"] = layout["comment_min_percent"]
     labels["max_unbroken_run"] = layout["max_unbroken_run"]
+    if REVISION_NUMBER_TOKEN not in labels["revision"]:
+        raise AnnexError(f"key {where}.revision must hold {REVISION_NUMBER_TOKEN} for the revision number in {path}")
     return labels
 
 
@@ -533,23 +548,188 @@ def item_comment(item: dict, max_points, labels: dict, max_words: Optional[int] 
     return text + " " + labels["lost_points"] + labels["label_colon"] + labels["loss_separator"].join(parts)
 
 
-def render_rows(rubric: dict, grade: dict, totals: dict, labels: Optional[dict] = None) -> str:
+def column_widths(labels: dict, score_columns: int) -> Dict[str, float]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The width in percent of every column of the rubric table for a number of note columns.
+
+    Details:
+        The item and status columns keep their fixed width. Each note column takes the width of layout.column_widths
+        score, or less when many loops would leave the comment under layout.comment_min_percent (plan 36). The
+        comment takes what is left, so the widths always add up to 100.
+
+    Inputs:
+        labels (dict): the labels of one language, from load_labels.
+        score_columns (int): how many note columns the table has, one or more.
+
+    Outputs:
+        widths (dict): item, score (one note column), status and comment, in percent.
+
+    Raises:
+        AnnexError: when score_columns is not a positive whole number.
+    --------------------------------------------------------------------------
+    """
+    if isinstance(score_columns, bool) or not isinstance(score_columns, int) or score_columns < 1:
+        raise AnnexError("the number of note columns must be a positive whole number")
+    fixed = labels["column_widths_percent"]
+    room = PERCENT_TOTAL - fixed["item"] - fixed["status"] - labels["comment_min_percent"]
+    each = min(fixed["score"], math.floor(room / score_columns * 100) / 100)
+    comment = round(PERCENT_TOTAL - fixed["item"] - fixed["status"] - each * score_columns, 2)
+    return {"item": fixed["item"], "score": each, "status": fixed["status"], "comment": comment}
+
+
+def _score_headings(labels: dict, history: List[dict]) -> List[tuple]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The heading of every note column: the role, then who gave the note. A loop after the first is a revision.
+
+    Inputs:
+        labels (dict): the labels of one language, from load_labels.
+        history (list[dict]): the loops from the first to the current, each with an optional models dict.
+
+    Outputs:
+        headings (list[tuple]): one (role text, model text) pair per note column, the corrector then the auditor of
+        each loop. The model text is the model tag, else the role name of the loop's models file, else empty.
+    --------------------------------------------------------------------------
+    """
+    headings = []
+    for index, entry in enumerate(history):
+        prefix = ""
+        if index:
+            prefix = labels["revision"].replace(REVISION_NUMBER_TOKEN, str(index)) + " - "
+        models = entry.get("models") or {}
+        for role in SCORE_ROLES:
+            info = models.get(role) or {}
+            headings.append((prefix + labels[role], str(info.get("model") or info.get("role") or "")))
+    return headings
+
+
+def render_header(labels: dict, history: Optional[List[dict]] = None) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The header cells of the rubric table: item, the note columns, status and comment.
+
+    Details:
+        Without a history the table has the single note column of before. With one, each loop adds the corrector's
+        note and the auditor's note, each headed by its role and the model that gave it (owner, 2026-12-07).
+
+    Inputs:
+        labels (dict): the labels of one language, from load_labels.
+        history (list[dict] | None): the loops from the first to the current, or None for one note column.
+
+    Outputs:
+        html (str): the `th` cells, without the enclosing row.
+    --------------------------------------------------------------------------
+    """
+    headings = [(labels["score"], "")] if history is None else _score_headings(labels, history)
+    widths = column_widths(labels, len(headings))
+
+    def cell(text: str, width: float, who: str = "") -> str:
+        body = html.escape(text) + (f"<br>{html.escape(who)}" if who else "")
+        return f"<th style=\"width:{width:g}%\">{body}</th>"
+
+    cells = [cell(labels["item"], widths["item"])]
+    cells += [cell(text, widths["score"], who) for text, who in headings]
+    cells += [cell(labels["status"], widths["status"]), cell(labels["comment"], widths["comment"])]
+    return "".join(cells)
+
+
+def _corrector_cell(grade_item: dict, labels: dict, decimals: int) -> str:
+    """The corrector's note of one item for the table: the number, the not-run label, or a dash."""
+    status = grade_item.get("status", "not_run")
+    if status == "rated" and _is_number(grade_item.get("score")):
+        return _points_text(grade_item["score"], decimals)
+    if status == "not_run":
+        return _status_text("not_run", labels)
+    return NO_NOTE_TEXT
+
+
+def _auditor_cell(grade_item: dict, decimals: int) -> str:
+    """The auditor's note of one item for the table: the number, or a dash when the auditor gave none."""
+    if grade_item.get("status") == "rated" and _is_number(grade_item.get("audit_score")):
+        return _points_text(grade_item["audit_score"], decimals)
+    return NO_NOTE_TEXT
+
+
+def _auditor_total(rubric: dict, grade: dict, decimals: int) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The total of the auditor's notes of one loop: shown only when every rated item has one, since a sum over a
+        part of the items would read as a total.
+
+    Inputs:
+        rubric (dict): the rubric definition.
+        grade (dict): the grade of the loop.
+        decimals (int): the decimals of a point figure.
+
+    Outputs:
+        text (str): the total, or a dash.
+    --------------------------------------------------------------------------
+    """
+    by_id = {item["item_id"]: item for item in grade.get("items", [])}
+    total = Decimal(0)
+    rated = 0
+    for item in rubric.get("items", []):
+        record = by_id.get(item["id"], {})
+        if record.get("status") != "rated":
+            continue
+        if not _is_number(record.get("audit_score")):
+            return NO_NOTE_TEXT
+        total += Decimal(str(record["audit_score"]))
+        rated += 1
+    return _points_text(total, decimals) if rated else NO_NOTE_TEXT
+
+
+def _history_cells(item_id: str, history: List[dict], labels: dict, decimals: int) -> str:
+    """The note cells of one rubric item over the loops: the corrector's then the auditor's of each loop."""
+    cells = []
+    for entry in history:
+        record = {r["item_id"]: r for r in entry["grade"].get("items", [])}.get(item_id, {})
+        cells.append(_corrector_cell(record, labels, decimals))
+        cells.append(_auditor_cell(record, decimals))
+    return "".join(f"<td>{html.escape(text)}</td>" for text in cells)
+
+
+def _total_row(rubric: dict, history: List[dict], labels: dict, decimals: int) -> str:
+    """The last row of the table: a total under each note column, none under the status and the comment."""
+    cells = []
+    for entry in history:
+        total = (entry.get("totals") or {}).get("total")
+        cells.append(NO_NOTE_TEXT if total is None else str(total))
+        cells.append(_auditor_total(rubric, entry["grade"], decimals))
+    notes = "".join(f"<td>{html.escape(text)}</td>" for text in cells)
+    return f"<tr><td><b>{html.escape(labels['total'])}</b></td>{notes}<td></td><td></td></tr>"
+
+
+def render_rows(rubric: dict, grade: dict, totals: dict, labels: Optional[dict] = None,
+                history: Optional[List[dict]] = None) -> str:
     """
     Purpose: Render HTML rows for the rubric table.
     Details: With labels, statuses and the not-run score use the document language, a refused proof
         (validation other than ok, absent counts as ok) shows its label under the comment, and a run of text
         longer than the layout's max_unbroken_run is split so the engine wraps it. Without labels the rows are
-        rendered as before, with the raw status, no validation label and no split.
+        rendered as before, with the raw status, no validation label and no split. With a history (plan 36) every
+        item shows, for each loop, the corrector's note and the auditor's note, and a total row follows.
     Inputs:
         rubric: dict - The rubric definition.
         grade: dict - The grade data.
         totals: dict - The totals data.
         labels: Optional[dict] - The labels of one language, from load_labels, or None.
+        history: Optional[List[dict]] - The loops from the first to the current, each with loop, grade, totals and
+            models (a dict or None); None keeps the single note column.
     Outputs:
         str - HTML string of table rows.
     Raises:
-        AnnexError: If labels are given and a status or a validation code has no label.
+        AnnexError: If labels are given and a status or a validation code has no label, or a history comes with
+            no labels.
     """
+    if history is not None and labels is None:
+        raise AnnexError("an annex with the notes of several loops needs the labels of its language")
+    decimals = read_score_decimals() if history is not None else 0
     grade_items = {item["item_id"]: item for item in grade.get("items", [])}
     rows = []
 
@@ -582,9 +762,18 @@ def render_rows(rubric: dict, grade: dict, totals: dict, labels: Optional[dict] 
             if code != "ok":
                 comment += f"<br><i>{html.escape(_validation_text(code, labels))}</i>"
 
-        row = f"<tr><td>{title}</td><td>{score_str}</td><td>{status_str}</td><td>{comment}</td></tr>"
+        if history is None:
+            row = f"<tr><td>{title}</td><td>{score_str}</td><td>{status_str}</td><td>{comment}</td></tr>"
+        else:
+            # The maximum moves into the item cell: the note columns are narrow and hold the number only.
+            maximum = html.escape(f"{labels['max_points']} {_points_text(max_points, decimals)}")
+            notes = _history_cells(item_id, history, labels, decimals)
+            row = (f"<tr><td>{title} <i>({maximum})</i></td>{notes}"
+                   f"<td>{status_str}</td><td>{comment}</td></tr>")
         rows.append(row)
 
+    if history is not None:
+        rows.append(_total_row(rubric, history, labels, decimals))
     return "\n".join(rows)
 
 
@@ -710,7 +899,8 @@ def _label_placeholders(labels: dict) -> Dict[str, str]:
 
 
 def build_html(template: str, rows: str, report_id: str, loop: int, total: Optional[str],
-               labels: Optional[dict] = None, excluded_note: str = "", checks_html: str = "") -> str:
+               labels: Optional[dict] = None, excluded_note: str = "", checks_html: str = "",
+               history: Optional[List[dict]] = None) -> str:
     """
     Purpose: Build the final HTML annex.
     Details: Every placeholder is replaced in one pass, so a value that itself contains braces is never
@@ -726,6 +916,8 @@ def build_html(template: str, rows: str, report_id: str, loop: int, total: Optio
             no label placeholder.
         excluded_note: str - The text of the excluded pages, empty when there are none.
         checks_html: str - The HTML of the cross-reference checks (render_checks), empty when there are none.
+        history: Optional[List[dict]] - The loops of the table, the same list render_rows was given, for the header
+            of the note columns; None for the single note column.
     Outputs:
         str - The final HTML string.
     Raises:
@@ -743,6 +935,7 @@ def build_html(template: str, rows: str, report_id: str, loop: int, total: Optio
     }
     if labels is not None:
         replacements.update(_label_placeholders(labels))
+        replacements["HEADER"] = render_header(labels, history)
 
     unknown = sorted({name for name in PLACEHOLDER_RE.findall(template) if name not in replacements})
     if unknown:

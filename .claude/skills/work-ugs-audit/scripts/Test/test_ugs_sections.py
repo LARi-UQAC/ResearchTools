@@ -70,6 +70,11 @@ class HeadingMapTests(unittest.TestCase):
         self.assertTrue(self.by_title["4 Conclusion"]["first_on_page"])
         self.assertFalse(self.by_title["3 Solution"]["first_on_page"])
 
+    def test_spaces_left_inside_parentheses_by_the_emphasis_marks_are_closed(self):
+        # Real report (2026-12-07): "( _Power Conversion System_ )" must read as the PDF prints it, "(Power ...)".
+        found = ugs_sections.build_headings(["## 3.1.5 Dimensionnement du PCS ( _Power Conversion System_ )"])
+        self.assertEqual(found[0]["title"], "3.1.5 Dimensionnement du PCS (Power Conversion System)")
+
     def test_a_report_without_headings_gives_an_empty_map(self):
         self.assertEqual(ugs_sections.build_headings(["texte", "autre texte"]), [])
 

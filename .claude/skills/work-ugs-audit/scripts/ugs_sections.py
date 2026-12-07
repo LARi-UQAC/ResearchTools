@@ -25,6 +25,8 @@ STATUS_NOT_FOUND = "section_not_found"
 STATUS_CONFLICT = "section_conflict"
 STATUS_INVALID = "section_invalid"
 EMPHASIS_RE = re.compile(r"[*_`]+")
+PAREN_OPEN_RE = re.compile(r"\(\s+")
+PAREN_CLOSE_RE = re.compile(r"\s+\)")
 
 
 def read_settings(path: Optional[Path] = None) -> Dict[str, Any]:
@@ -96,6 +98,7 @@ def build_headings(pages: List[str], settings: Optional[Dict[str, Any]] = None) 
             if not match:
                 continue
             title = " ".join(EMPHASIS_RE.sub("", match.group(2)).split())
+            title = PAREN_CLOSE_RE.sub(")", PAREN_OPEN_RE.sub("(", title))
             if not title or any(pattern.search(title) for pattern in settings["not_section_patterns"]):
                 continue
             headings.append({"id": "S%02d" % (len(headings) + 1), "page": number, "line": index,

@@ -188,6 +188,18 @@ class TestUgsFigures(unittest.TestCase):
         for record in result["figures"]:
             self.assertNotIn("style_consistency", record["criteria"])
 
+    def test_every_prompt_names_the_report_language_for_the_reason(self):
+        """The reason a model writes becomes the PDF comment, so each call must name the report language."""
+        for language, other in (("fr", "en"), ("en", "fr")):
+            with self.subTest(language=language):
+                model = FakeModel(style="fail")
+                self.report(model, language=language)
+                self.assertTrue(any("set of" in c for c in model.calls))
+                for prompt in model.calls:
+                    self.assertIn("written in %s" % language, prompt)
+                    self.assertNotIn("written in %s" % other, prompt)
+                    self.assertNotIn("{{", prompt)
+
     def test_one_figure_makes_no_style_call(self):
         make_report(self.pdf, PAGES[:1])
         with fitz.open(str(self.pdf)) as doc:

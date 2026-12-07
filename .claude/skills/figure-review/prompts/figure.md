@@ -33,7 +33,8 @@ false for the student's own figure, and false when you cannot tell.
 
 Answer with one JSON object with the keys kind, borrowed and criteria. Criteria is a list of objects with the keys
 id, verdict (pass, fail or not_applicable) and reason (one short sentence). Give one object for every
-criterion listed, and no other id. Nothing else.
+criterion listed, and no other id. Every reason is written in {{LANGUAGE_OF_REPORT}} (fr is French, en is
+English), the language of the report, whatever the language of this prompt. Nothing else.
 
 ## set
 
@@ -42,4 +43,5 @@ tile. Judge only this criterion: {{CRITERION}}
 
 Answer with one JSON object with the keys verdict (pass, fail or not_applicable), reason (one short
 sentence) and figures_involved (the tile numbers, starting at 1, that break the criterion; an empty list
-when it holds). Nothing else.
+when it holds). The reason is written in {{LANGUAGE_OF_REPORT}} (fr is French, en is English), the language of
+the report, whatever the language of this prompt. Nothing else.

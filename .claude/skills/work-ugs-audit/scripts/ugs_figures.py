@@ -312,6 +312,7 @@ def _judge_figure(record: Dict[str, Any], fig: Dict[str, Any], criteria: List[Di
     sent_ids = [c["id"] for c in sent]
     citing = citing_text(pages, printed) if printed else ""
     prompt = fill(prompt_section(ctx.prompts["figure"], "single"), {
+        "LANGUAGE_OF_REPORT": language,
         "CAPTION": record["caption"] or "",
         "CITING_TEXT": citing,
         "SCRIPT_VERDICTS": "\n".join(f"{cid}: {v['verdict']} ({v['reason']})" for cid, v in fig["criteria"].items()),
@@ -406,7 +407,8 @@ def _judge_style(figures: List[Dict[str, Any]], criteria: List[Dict[str, Any]], 
         return {}
     sheet = contact_sheet(files, report_dir / "model_images" / "sheet.png", max_long_edge)
     prompt = fill(prompt_section(ctx.prompts["figure"], "set"),
-                  {"FIGURE_COUNT": str(len(files)), "CRITERION": crit[f"label_{language}"]})
+                  {"FIGURE_COUNT": str(len(files)), "CRITERION": crit[f"label_{language}"],
+                   "LANGUAGE_OF_REPORT": language})
     answer = _ask(call, prompt, ctx.schemas["figure_set"], [str(report_dir / "model_images" / sheet["file"])],
                   ctx.grade_retries,
                   lambda a: isinstance(a, dict) and a.get("verdict") in VERDICTS)

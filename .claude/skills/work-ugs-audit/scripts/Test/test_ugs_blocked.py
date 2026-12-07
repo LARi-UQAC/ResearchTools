@@ -35,10 +35,15 @@ class TestBlockedLines(unittest.TestCase):
         self.assertEqual(entry["file"], "loop-1/R01/grade.json")
         self.assertIn("unexpected error", entry["reason"])
 
-    def test_the_audit_flag_and_the_unaudited_count_have_their_own_reason(self):
-        entries = ugs_blocked.blocked_lines(ledger_with(("audit", "!", "flags=2 not_run=1")), "R01", 1)
+    def test_the_unaudited_count_and_the_disagreement_count_have_their_own_reason(self):
+        entries = ugs_blocked.blocked_lines(ledger_with(("audit", "!", "not_run=1 disagree=2")), "R01", 1)
         self.assertEqual(entries[0]["file"], "loop-1/R01/grade.json")
-        self.assertIn("disagrees", entries[0]["reason"])
+        self.assertIn("did not run", entries[0]["reason"])
+        self.assertIn("professor decides", entries[0]["reason"])
+
+    def test_an_older_flags_note_says_that_it_no_longer_blocks(self):
+        entries = ugs_blocked.blocked_lines(ledger_with(("audit", "!", "flags=2")), "R01", 1)
+        self.assertIn("no longer blocks", entries[0]["reason"])
 
     def test_a_note_the_table_does_not_know_is_printed_as_its_code_alone(self):
         entries = ugs_blocked.blocked_lines(ledger_with(("language", "!", "some_new_code")), "R01", 1)

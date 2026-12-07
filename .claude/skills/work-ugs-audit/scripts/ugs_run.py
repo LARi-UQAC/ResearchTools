@@ -478,18 +478,20 @@ def _step_audit(job: _Job) -> str:
     result = audit_report(job.services["rubric"], job.pages, grade, job.call_for("audit"), job.ctx, job.language,
                           job.calibration_note, on_item)
     job.save(grade_path, result)
-    # A flag counts here only on an item that was graded: an item that was not graded carries a flag too, but its own
-    # grade line is already blocked and the auditor never judged it (R05 of a real batch, 2026-12-07).
-    flags = sum(1 for item in result["items"] if item.get("flag") and item.get("status") == "rated")
-    # A rated item whose audit did not run is unaudited, not audited: it blocks the line too (owner, 2026-12-06). An
+    # A disagreement counts here only on an item that was graded: an item that was not graded carries a flag too, but
+    # its own grade line is already blocked and the auditor never judged it (R05 of a real batch, 2026-12-07).
+    disagreements = sum(1 for item in result["items"] if item.get("flag") and item.get("status") == "rated")
+    # A disagreement does not stop a note (owner, 2026-12-07): the auditor's own note sits beside the corrector's in
+    # the annex and the professor decides. The line stays done and the count is only a note.
+    # A rated item whose audit did not run is unaudited, not audited: it blocks the line (owner, 2026-12-06). An
     # item that was never rated has nothing to audit and is not counted. A blocked line is settled for a plain resume,
     # so `run --retry-blocked` is what opens it and audits the unaudited items again.
     unaudited = sum(1 for item in result["items"] if item.get("status") == "rated" and item.get("audit") == "not_run")
-    if flags or unaudited:
-        notes = (["flags=%d" % flags] if flags else []) + (["not_run=%d" % unaudited] if unaudited else [])
+    notes = (["not_run=%d" % unaudited] if unaudited else []) + (["disagree=%d" % disagreements] if disagreements else [])
+    if unaudited:
         job.mark("audit", "!", " ".join(notes))
         return "blocked"
-    job.mark("audit", "x")
+    job.mark("audit", "x", " ".join(notes) or None)
     return "done"
 
 

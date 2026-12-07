@@ -20,6 +20,7 @@ import report_prepare
 import text_quality
 import ugs_driver
 import ugs_tables
+import ugs_ledger
 from ugs_ledger import parse as parse_ledger
 from _pdf_fixtures import make_report
 from text_quality import OcrUnavailable
@@ -64,6 +65,28 @@ TEXT_ANSWER = {"assessment_type": "lab_report", "total_points": 10,
                "items": [{"id": "I01", "title": "Method", "max_points": 10, "text": TEXT_SOURCE}]}
 
 
+def answer_for_points(points):
+    """
+    Purpose: Give the fake model's answer that makes the points of a maximum of 10 (test fake only): every element
+        present, and the report claimed exceptional at 9.5 points or more, which gives 10 points; otherwise
+        complete_correct, 8.75 points.
+    Inputs:
+        points: float - the points the fake model used to mean.
+    Outputs:
+        dict - a rated answer with its elements.
+    Raises:
+        None.
+    """
+    # Points now come from the elements (2026-11-27): eight elements, all present gives 10; seven present and one
+    # absent gives 8.75, the score the old level gave, so the batch statistics of these tests stay unchanged.
+    quote = "Introduction text of the fictitious report"
+    present = 8 if points >= 9.5 else 7
+    elements = [{"element": "Element %d" % (index + 1), "verdict": "present" if index < present else "absent",
+                 "page": 1 if index < present else None, "quote": quote if index < present else None}
+                for index in range(8)]
+    return {"status": "rated", "elements": elements, "exceptional": points >= 9.5}
+
+
 class FakeModel:
     """A kind-aware call: a valid answer for every schema, the score read from `SCORE=` in the prompt."""
 
@@ -82,10 +105,14 @@ class FakeModel:
             if "SCORE=" in prompt:
                 score = float(prompt.split("SCORE=")[1].split()[0])
             comment = prompt[:300] if self.echo else "ok"
-            return {"status": "rated", "score": score, "comment": comment,
-                    "evidence": [{"page": 1, "quote": "Introduction text"}]}
-        if schema == SCHEMAS["audit_item"]:
-            return {"verdict": "agree", "reason": "r"}
+            answer = answer_for_points(score)
+            answer["comment"] = comment
+            return answer
+        # The audit schema reaches the call with the number of verdicts fixed (review round 1), so it is known by
+        # the two properties only it has and not by equality.
+        if {"verdict", "elements"} <= set(schema.get("properties", {})):
+            # Plan 35: the auditor gives a verdict for each of the eight elements the fake grader writes.
+            return {"verdict": "agree", "reason": "r", "elements": ["present"] * 8}
         if schema == SCHEMAS["language"]:
             return {"findings": []}
         if schema == SCHEMAS["rubric"]:
@@ -112,6 +139,20 @@ def _fixed_ocr_page(pdf_path, page_number, tesseract_language, dpi=None):
     return "Fixed OCR text of a fictitious page."
 
 
+def _every_item_on_every_page(rubric, pages, call, ctx):
+    """
+    Purpose: Stand in for the locate call (plan 37): the plain-text fixture reports of this module have no heading, so
+        the real step would block every item. Each item is given the whole report as its section. The locate step has
+        its own suite (test_ugs_sections.py) and its wiring is tested in test_ugs_run.py.
+    Inputs: the arguments of ugs_sections.locate_sections.
+    Outputs: a sections map in which every item is ok on every page.
+    """
+    numbers = list(range(1, len(pages) + 1))
+    return {"headings": [], "items": {item["id"]: {"status": "ok", "ranges": [], "pages": numbers, "title_id": "S01",
+                                                   "title": item.get("title", ""), "page": 1}
+                                      for item in rubric["items"]}}
+
+
 def setUpModule():
     """
     Purpose: Replace the OCR preflight and the OCR call of report_prepare for this module, which builds no Tesseract
@@ -124,6 +165,7 @@ def setUpModule():
     _PATCHES = [
         patch.object(report_prepare, "_run_preflight", lambda languages: None, create=True),
         patch.object(report_prepare, "_run_ocr_page", _fixed_ocr_page, create=True),
+        patch("ugs_run.locate_sections", _every_item_on_every_page),
     ]
     for patcher in _PATCHES:
         patcher.start()
@@ -148,6 +190,10 @@ class TestUgsDriver(unittest.TestCase):
         patcher = patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author")
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Plan 30: an unreachable model is retried after a pause of driver.unreachable_pause_s; no test waits for it.
+        sleeper = patch("ugs_driver.time.sleep")
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -493,7 +539,9 @@ class TestUgsDriver(unittest.TestCase):
     # --- batch ---
 
     def test_batch_in_band_exits_0_and_writes_batch_json(self):
-        self.graded_batch([9, 8.5, 9.5, 8.8])
+        # Plan 25 (review round 1): the fake names its elements; the points are computed from them, so these eight reports give 88 and 100
+        # percent: a mean of 91 and a sample standard deviation of 3.2, both in the calibration band.
+        self.graded_batch([9, 8.5, 9.5, 8.8, 9, 8.8, 9.5, 8.5])
         code, lines, _ = self.drv(["batch", "--work", str(self.work), "--loop", "1"])
         self.assertEqual(code, 0)
         self.assertEqual(lines[0]["verdict"], "in_band")
@@ -559,6 +607,147 @@ class TestUgsDriver(unittest.TestCase):
         self.assertEqual(self.model.calls, [])
 
 
+    # --- run_done.json: the completion marker (plan 18, N6) ---
+
+    def marker_path(self):
+        return self.work / ugs_driver.RUN_DONE_NAME
+
+    def marker(self):
+        return json.loads(self.marker_path().read_text(encoding="utf-8"))
+
+    def test_a_finished_run_writes_the_marker(self):
+        self.add_reports([9])
+        self.prepare()
+        code, _, _ = self.run_loop()
+        self.assertEqual(code, 0)
+        record = self.marker()
+        self.assertEqual(record["exit_code"], 0)
+        self.assertEqual(record["loop"], 1)
+        self.assertEqual(record["reports"], ["R01"])
+        self.assertEqual(record["open_steps"], 0)
+        self.assertIsNone(record["stopped_at"])
+
+    def test_an_unreachable_model_writes_the_marker_with_stopped_at(self):
+        self.add_reports([9])
+        self.prepare()
+        down = FakeModel(fail_with=NotRun("unreachable", "down"))
+        code, _, _ = self.run_loop(model=down)
+        self.assertEqual(code, 1)
+        record = self.marker()
+        self.assertEqual(record["exit_code"], 1)
+        self.assertEqual(record["stopped_at"], {"report": "R01", "step": "grade I01", "kind": "unreachable"})
+        self.assertGreaterEqual(record["open_steps"], 1)
+
+    def test_a_refused_run_writes_no_marker(self):
+        self.add_reports([9])
+        self.prepare()
+        code, _, _ = self.run_loop(loop=2)
+        self.assertEqual(code, 2)
+        self.assertFalse(self.marker_path().exists())
+
+    def test_a_new_run_removes_an_old_marker_first(self):
+        self.add_reports([9])
+        self.prepare()
+        self.marker_path().write_text(json.dumps({"exit_code": 0, "planted": True}), encoding="utf-8")
+        code, _, _ = self.run_loop(model=FakeModel(fail_with=NotRun("unreachable", "down")))
+        self.assertEqual(code, 1)
+        record = self.marker()
+        self.assertEqual(record["exit_code"], 1)
+        self.assertNotIn("planted", record)
+
+    def test_a_refusal_before_any_work_folder_work_removes_a_planted_marker(self):
+        self.add_reports([9])
+        self.prepare()
+        self.marker_path().write_text(json.dumps({"exit_code": 0, "planted": True}), encoding="utf-8")
+        code, _, _ = self.run_loop(extra=["--steps", "unknown_step"])
+        self.assertEqual(code, 2)
+        self.assertFalse(self.marker_path().exists())
+
+    def test_a_refused_loop_removes_a_planted_marker(self):
+        self.add_reports([9])
+        self.prepare()
+        self.marker_path().write_text(json.dumps({"exit_code": 0, "planted": True}), encoding="utf-8")
+        code, _, _ = self.run_loop(loop=2)
+        self.assertEqual(code, 2)
+        self.assertFalse(self.marker_path().exists())
+
+    def test_a_driver_refusal_inside_the_loop_writes_exit_2_in_the_marker(self):
+        self.add_reports([9])
+        self.prepare()
+        with patch("ugs_driver.run_report", side_effect=ugs_driver.DriverError("planted refusal")):
+            code, _, _ = self.run_loop()
+        self.assertEqual(code, 2)
+        self.assertEqual(self.marker()["exit_code"], 2)
+
+    def test_an_ordinary_error_inside_the_loop_writes_exit_1_and_propagates_to_main(self):
+        self.add_reports([9])
+        self.prepare()
+        with patch("ugs_driver.run_report", side_effect=RuntimeError("planted")):
+            code, lines, _ = self.run_loop()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.marker()["exit_code"], 1)
+        self.assertEqual(lines[-1], {"status": "failed", "error": "RuntimeError"})
+
+    def test_a_marker_write_failure_never_masks_the_original_error(self):
+        self.add_reports([9])
+        self.prepare()
+        with patch("ugs_driver.run_report", side_effect=RuntimeError("planted")):
+            with patch("ugs_driver.write_run_done", side_effect=OSError("planted write failure")):
+                code, lines, _ = self.run_loop()
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[-1], {"status": "failed", "error": "RuntimeError"})
+
+    def test_a_failed_replace_removes_the_temporary_marker(self):
+        work = self.tmp / "w"
+        work.mkdir()
+        with patch("ugs_driver.os.replace", side_effect=OSError("planted replace failure")):
+            with self.assertRaises(OSError):
+                ugs_driver.write_run_done(work, {key: 0 for key in ugs_driver.RUN_DONE_KEYS})
+        self.assertEqual(sorted(p.name for p in work.iterdir()), [])
+
+    def test_an_unremovable_marker_is_a_named_refusal_with_exit_2_and_no_traceback(self):
+        # Review 5: a marker path that cannot be removed is refused with a reason, never a traceback.
+        self.add_reports([9])
+        self.prepare()
+        self.marker_path().mkdir()
+        code, lines, _ = self.run_loop()
+        self.assertEqual(code, 2)
+        self.assertEqual(lines[-1]["status"], "refused")
+        self.assertIn("completion marker", lines[-1]["error"])
+
+    def test_an_argparse_refusal_writes_no_marker(self):
+        # Review 5: the argument parser refuses before the work folder is known, so nothing is written.
+        self.add_reports([9])
+        self.prepare()
+        with self.assertRaises(SystemExit) as ctx:
+            with contextlib.redirect_stderr(io.StringIO()):
+                ugs_driver.main(["run", "--work", str(self.work), "--reports", str(self.reports), "--no-such-option"],
+                                call=self.model, fetch=None, window=100000,
+                                count=lambda text: len(text.split()))
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertFalse(self.marker_path().exists())
+
+    def test_a_dry_run_writes_no_marker(self):
+        self.add_reports([9])
+        self.prepare()
+        code, _, _ = self.drv(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1",
+                               "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertFalse(self.marker_path().exists())
+
+    def test_the_marker_holds_no_report_text(self):
+        self.add_reports([9])
+        self.prepare()
+        self.run_loop()
+        self.assertNotIn(MARKER, self.marker_path().read_text(encoding="utf-8"))
+
+    def test_the_marker_is_written_without_a_temporary_file_left_behind(self):
+        self.add_reports([9])
+        self.prepare()
+        self.run_loop()
+        self.assertEqual(sorted(p.name for p in self.work.glob("*.tmp")), [])
+
+
 class TestOcrPreflightRefusal(unittest.TestCase):
 
     def test_preflight_refusal_is_named_when_tesseract_is_missing(self):
@@ -575,6 +764,904 @@ class TestOcrPreflightRefusal(unittest.TestCase):
             with self.assertRaises(OcrUnavailable) as ctx:
                 text_quality.ocr_preflight(["fra", "eng"])
         self.assertIn("TESSDATA_PREFIX", str(ctx.exception))
+
+
+class TestStepsFilter(unittest.TestCase):
+    """N1: `run --steps` runs only the named steps; an unknown name is refused naming it."""
+
+    def test_empty_steps_list_is_refused(self):
+        """F5: `--steps ""` names no step and is refused, never read as every step."""
+        with self.assertRaises(ugs_driver.DriverError):
+            ugs_driver.parse_steps("")
+        with self.assertRaises(ugs_driver.DriverError):
+            ugs_driver.parse_steps(" , ")
+
+    def test_unknown_steps_are_refused_before_any_write(self):
+        """F5: the steps are parsed at the top of run, before the dry-run return and before loop_state.json."""
+        import argparse
+        args = argparse.Namespace(work="Z:/no-such-work-folder", reports="Z:/no-such-reports", loop=1,
+                                  only=None, steps="bogus", dry_run=True)
+        with self.assertRaises(ugs_driver.DriverError) as ctx:
+            ugs_driver.cmd_run(args, None, None, None, None)
+        self.assertIn("bogus", str(ctx.exception))
+
+    def test_steps_filter_runs_only_named_steps(self):
+        self.assertEqual(ugs_driver.parse_steps("language,figures"), ["language", "figures"])
+        self.assertEqual(ugs_driver.parse_steps(" language "), ["language"])
+        self.assertIsNone(ugs_driver.parse_steps(None))
+
+    def test_unknown_step_is_refused(self):
+        with self.assertRaises(ugs_driver.DriverError) as ctx:
+            ugs_driver.parse_steps("grade,bogus")
+        self.assertIn("bogus", str(ctx.exception))
+
+class TestLoopStateRefusal(unittest.TestCase):
+    """Review round 2 F (Issue 126): the driver refuses a corrupt loop state, it never reads it as loop 1."""
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp(prefix="ugs-driver-loop-"))
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def test_corrupt_loop_state_is_refused(self):
+        (self.work / "loop_state.json").write_text("{broken", encoding="utf-8")
+        with self.assertRaises(ugs_driver.DriverError):
+            ugs_driver._current_loop(self.work)
+
+    def test_loop_state_that_is_not_an_object_is_refused(self):
+        (self.work / "loop_state.json").write_text("[3]", encoding="utf-8")
+        with self.assertRaises(ugs_driver.DriverError):
+            ugs_driver._current_loop(self.work)
+
+
+FIXTURE_EXPECTED = json.loads((ugs_driver.ASSETS / "vision_probe_fixture.json").read_text(encoding="utf-8"))
+
+
+def _probe_call(words, kind="chart", fail=False):
+    """A fictitious vision answer: the words and kind of the shipped fixture, and a token count with and without
+    the image (the probe measures the image cost as the difference). No model is called (R21)."""
+    def call(prompt, schema, images=None):
+        if fail:
+            raise NotRun("unreachable", "the daemon went away")
+        if images:
+            return ({"figure_kind": kind, "visible_text": words}, {"prompt_tokens": 150})
+        return ({"figure_kind": kind, "visible_text": []}, {"prompt_tokens": 50})
+    return call
+
+
+class TestVisionProbeByRun(unittest.TestCase):
+    """Plan 22 task 3: the run probes the vision role itself when no verdict exists, and never twice (R01 case 4
+    context). A fictitious chart and its words only."""
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def test_run_probes_vision_when_no_verdict_exists(self):
+        status, reason = ugs_driver.run_vision_probe(self.work, call_usage=_probe_call(FIXTURE_EXPECTED["words"]))
+        self.assertEqual((status, reason), ("ran", ""))
+        verdict = json.loads((self.work / "vision_probe.json").read_text(encoding="utf-8"))
+        self.assertIs(verdict["ok"], True)
+
+    def test_run_does_not_probe_twice(self):
+        (self.work / "vision_probe.json").write_text(json.dumps({"ok": True, "image_tokens": 100}), encoding="utf-8")
+
+        def must_not_be_called(prompt, schema, images=None):
+            raise AssertionError("the model was called although a verdict exists")
+        status, _reason = ugs_driver.run_vision_probe(self.work, call_usage=must_not_be_called)
+        self.assertEqual(status, "present")
+
+    def test_a_not_ok_verdict_is_probed_again(self):
+        # Review round 1, decision 5: a verdict that is not ok is no reason to skip the probe.
+        (self.work / "vision_probe.json").write_text(json.dumps({"ok": False}), encoding="utf-8")
+        status, _reason = ugs_driver.run_vision_probe(self.work, call_usage=_probe_call(FIXTURE_EXPECTED["words"]))
+        self.assertEqual(status, "ran")
+        self.assertIs(json.loads((self.work / "vision_probe.json").read_text(encoding="utf-8"))["ok"], True)
+
+    def test_an_exception_of_the_probe_is_reported_by_its_type(self):
+        with patch.object(ugs_driver.vision_probe, "main", side_effect=ValueError("secret detail")):
+            status, reason = ugs_driver.run_vision_probe(self.work, call_usage=None)
+        self.assertEqual((status, reason), ("failed", "ValueError"))
+        self.assertNotIn("secret", reason)
+
+    def test_a_failed_probe_is_recorded_as_not_validated_and_the_run_goes_on(self):
+        # The probe writes ok false when the model does not answer; the figures step then runs with vision not
+        # validated, so the status is "ran" and the verdict says ok false.
+        status, reason = ugs_driver.run_vision_probe(self.work, call_usage=_probe_call([], fail=True))
+        self.assertEqual(status, "failed")
+        self.assertTrue(reason)
+        verdict = json.loads((self.work / "vision_probe.json").read_text(encoding="utf-8"))
+        self.assertIs(verdict["ok"], False)
+
+
+class FlakyModel(FakeModel):
+    """Refuses the first `failures` calls as unreachable, then answers like FakeModel (fictitious, R21)."""
+
+    def __init__(self, failures):
+        super().__init__()
+        self.failures = failures
+
+    def __call__(self, kind, prompt, schema, images=None):
+        if self.failures > 0:
+            self.failures -= 1
+            self.calls.append((kind, prompt))
+            raise NotRun("unreachable", "down for a moment")
+        return super().__call__(kind, prompt, schema, images)
+
+
+class RunContinueTests(unittest.TestCase):
+    """Plan 30, Task 2: run --continue restarts with the arguments of the interrupted run; unreachable is retried."""
+
+    # The helpers of TestUgsDriver, shared without rerunning its tests.
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    run_loop = TestUgsDriver.run_loop
+    marker = TestUgsDriver.marker
+    marker_path = TestUgsDriver.marker_path
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+
+    def state_path(self):
+        return self.work / "run_state.json"
+
+    def test_continue_without_run_state_is_refused_naming_the_file(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        code, _, text = self.drv(["run", "--work", str(self.work), "--continue"])
+        self.assertEqual(code, 2)
+        self.assertIn("run_state.json", text)
+
+    def test_continue_with_steps_is_refused(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        TestUgsDriver.run_loop(self)
+        code, _, _ = self.drv(["run", "--work", str(self.work), "--continue", "--steps", "language"])
+        self.assertEqual(code, 2)
+
+    def test_continue_dry_run_prints_the_arguments_and_writes_nothing(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        TestUgsDriver.run_loop(self)
+        marker_before = self.marker_path().read_bytes()
+        code, lines, _ = self.drv(["run", "--work", str(self.work), "--continue", "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertTrue(any(line.get("dry_run") for line in lines))
+        self.assertEqual(self.marker_path().read_bytes(), marker_before)
+
+    def test_a_run_started_with_only_and_steps_continues_exactly_those(self):
+        self.add_reports([9, 8])
+        TestUgsDriver.prepare(self)
+        TestUgsDriver.run_loop(self, extra=["--only", "R01", "--steps", "language"])
+        self.assertEqual(json.loads(self.state_path().read_text(encoding="utf-8"))["reports"], str(self.reports))
+        code, lines, _ = self.drv(["run", "--work", str(self.work), "--continue"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.marker()["reports"], ["R01"])
+        self.assertEqual({line.get("report_id") for line in lines if "report_id" in line}, {"R01"})
+
+    def test_an_unreachable_model_is_retried_twice_then_the_run_finishes(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        with patch("ugs_driver.time.sleep") as sleep:
+            code, _, _ = self.run_loop(model=FlakyModel(2))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.marker()["unreachable_retries"], 2)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_an_unreachable_model_four_times_stops_after_the_configured_retries(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        with patch("ugs_driver.time.sleep") as sleep:
+            code, _, _ = self.run_loop(model=FlakyModel(4))
+        self.assertEqual(code, 1)
+        self.assertEqual(self.marker()["unreachable_retries"], 3)
+        self.assertEqual(sleep.call_count, 3)
+
+    def test_the_continued_run_records_the_stop_it_continues_from(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        code, _, _ = self.run_loop(model=FakeModel(fail_with=NotRun("unreachable", "down")))
+        self.assertEqual(code, 1)
+        stopped = self.marker()["stopped_at"]
+        code, _, _ = self.drv(["run", "--work", str(self.work), "--continue"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.marker()["continued_from"], stopped)
+
+
+class RetryBlockedTests(unittest.TestCase):
+    """2026-12-06 (R01 acceptance, owner decision): `run --retry-blocked` reopens what a run left blocked for a reason
+    a rerun can lift, and a run without it leaves the block alone."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    run_loop = TestUgsDriver.run_loop
+    ledger = TestUgsDriver.ledger
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        self.run_loop()
+        self.grade_path = self.work / "loop-1" / "R01" / "grade.json"
+        document = json.loads(self.grade_path.read_text(encoding="utf-8"))
+        self.item_id = document["items"][0]["item_id"]
+        document["items"][0] = {"item_id": self.item_id, "status": "not_run", "score": None, "comment": "",
+                                "evidence": [], "missing": "", "audit": "not_run", "flag": True,
+                                "validation": "evidence_missing", "attempts": 2}
+        self.grade_path.write_text(json.dumps(document), encoding="utf-8")
+        ledger_path = self.work / "ledger.md"
+        ugs_ledger.write(ledger_path, ugs_ledger.set_mark(ugs_ledger.read(ledger_path), "R01",
+                                                          "grade " + self.item_id, "!", "evidence_missing"))
+
+    def status_of(self):
+        return json.loads(self.grade_path.read_text(encoding="utf-8"))["items"][0]["status"]
+
+    def test_a_plain_run_leaves_the_blocked_item_alone(self):
+        code, _, _ = self.run_loop()
+        self.assertEqual(code, 0)
+        self.assertIn(f"- [!] grade {self.item_id} - evidence_missing", self.ledger())
+        self.assertEqual(self.status_of(), "not_run")
+
+    def test_retry_blocked_grades_the_item_again_and_says_what_it_reopened(self):
+        code, lines, _ = self.run_loop(extra=["--retry-blocked"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.status_of(), "rated")
+        self.assertIn(f"- [x] grade {self.item_id}", self.ledger())
+        reopened = [line for line in lines if line.get("step") == "retry_blocked"]
+        self.assertEqual(len(reopened), 1)
+        self.assertEqual(reopened[0]["report_id"], "R01")
+        self.assertEqual(reopened[0]["reopened"]["grade"], [self.item_id])
+        self.assertNotIn("comment", json.dumps(reopened[0]))
+
+    def test_retry_blocked_with_a_steps_filter_leaves_the_other_steps_blocked(self):
+        code, _, _ = self.run_loop(extra=["--retry-blocked", "--steps", "language"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.status_of(), "not_run")
+        self.assertIn(f"- [!] grade {self.item_id}", self.ledger())
+
+    def test_a_dry_run_names_the_plan_and_writes_nothing(self):
+        ledger_before = self.ledger()
+        grade_before = self.grade_path.read_bytes()
+        code, lines, _ = self.run_loop(extra=["--retry-blocked", "--dry-run"])
+        self.assertEqual(code, 0)
+        plan = [line for line in lines if line.get("step") == "retry_blocked"]
+        self.assertEqual([entry["reopened"]["grade"] for entry in plan], [[self.item_id]])
+        self.assertTrue(all(entry.get("dry_run") for entry in plan))
+        self.assertEqual(self.ledger(), ledger_before)
+        self.assertEqual(self.grade_path.read_bytes(), grade_before)
+
+    def plain(self, extra=()):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1",
+                                    "--plain", *extra], call=self.model, fetch=None, window=100000,
+                                   count=lambda text: len(text.split()))
+        return code, buffer.getvalue()
+
+    def test_plain_shows_every_step_and_item_as_text_not_json(self):
+        # Owner, 2026-12-06: a run from the terminal must show I01, I02, ... as the full correction does.
+        code, out = self.plain(extra=["--retry-blocked"])
+        self.assertEqual(code, 0)
+        lines = [line for line in out.splitlines() if line.strip()]
+        self.assertFalse(any(line.lstrip().startswith("{") for line in lines), out)
+        for expected in ("R01  report 1 of 1", "R01  reopened: grade " + self.item_id, "R01  step grade",
+                         "R01  grade  " + self.item_id, "R01  step audit", "R01  step assemble", "Run finished"):
+            self.assertIn(expected, out)
+
+    def test_without_plain_the_output_stays_json_lines(self):
+        code, lines, raw = self.run_loop(extra=["--retry-blocked"])
+        self.assertTrue(lines)
+        self.assertNotIn("Run finished", raw)
+
+    def test_json_wins_over_plain(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            ugs_driver.main(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1",
+                             "--plain", "--json"], call=self.model, fetch=None, window=100000,
+                            count=lambda text: len(text.split()))
+        self.assertTrue(all(line.startswith("{") for line in buffer.getvalue().splitlines() if line.strip()))
+
+    def test_the_flag_is_in_the_help_of_run(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), self.assertRaises(SystemExit):
+            ugs_driver.main(["run", "--help"])
+        self.assertIn("--retry-blocked", buffer.getvalue())
+
+
+class PreflightTests(unittest.TestCase):
+    """Owner, 2026-12-06: a page larger than the window is an error named before any model call, never a page skipped."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    run_loop = TestUgsDriver.run_loop
+    ledger = TestUgsDriver.ledger
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.add_reports([9, 8.5])
+        TestUgsDriver.prepare(self)
+        self.pages = self.work / "R01" / "pages"
+        self.first_page = sorted(self.pages.glob("*.md"))[0]
+
+    def plain(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1",
+                                    "--plain"], call=self.model, fetch=None, window=100000,
+                                   count=lambda text: len(text.split()))
+        return code, buffer.getvalue()
+
+    def make_page_huge(self):
+        # 150000 words against a window of 100000: far over, whatever the tokenizer.
+        self.first_page.write_text("word " * 150000, encoding="utf-8")
+
+    def test_a_page_larger_than_the_window_refuses_the_run_before_any_model_call(self):
+        self.make_page_huge()
+        code, lines, raw = self.run_loop()
+        self.assertEqual(code, 2)
+        refusal = [line for line in lines if line.get("status") == "refused"]
+        self.assertEqual(len(refusal), 1, raw)
+        for part in ("R01", "page 1", "nothing was graded"):
+            self.assertIn(part, refusal[0]["error"].lower() if part == "nothing was graded" else refusal[0]["error"])
+        self.assertEqual(self.model.calls, [])
+        self.assertNotIn("grade", [line.get("step") for line in lines])
+
+    def test_the_other_reports_are_not_graded_either(self):
+        self.make_page_huge()
+        self.run_loop()
+        self.assertFalse((self.work / "loop-1" / "R02" / "grade.json").exists())
+
+    def test_normal_pages_pass_and_the_plain_run_says_the_largest_page(self):
+        code, out = self.plain()
+        self.assertEqual(code, 0)
+        self.assertIn("Pages checked: 2", out)
+        self.assertRegex(out, r"the largest is R0[12] page \d+ \(\d+ tokens, limit \d+\)")
+
+    def test_a_json_run_keeps_one_line_per_report_and_no_preflight_line(self):
+        code, lines, _ = self.run_loop()
+        self.assertEqual(code, 0)
+        self.assertEqual([line for line in lines if line.get("step") == "preflight"], [])
+        self.assertEqual(lines[0]["report_id"], "R01")
+
+    def test_the_preflight_command_prints_the_ok_line(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["preflight", "--work", str(self.work), "--reports", str(self.reports)],
+                                   call=self.model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        line = json.loads(buffer.getvalue().strip().splitlines()[-1])
+        self.assertEqual((code, line["step"], line["status"], line["pages"]), (0, "preflight", "ok", 2))
+
+    def test_a_dry_run_names_the_check_and_writes_nothing(self):
+        self.make_page_huge()
+        before = (self.work / "ledger.md").read_text(encoding="utf-8")
+        code, _, _ = self.run_loop(extra=["--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertEqual((self.work / "ledger.md").read_text(encoding="utf-8"), before)
+
+    def test_the_preflight_command_checks_without_grading(self):
+        self.make_page_huge()
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["preflight", "--work", str(self.work), "--reports", str(self.reports)],
+                                   call=self.model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        self.assertEqual(code, 2)
+        self.assertIn("R01", buffer.getvalue())
+        self.assertEqual(self.model.calls, [])
+
+
+class PrepareWarningTests(unittest.TestCase):
+    """Owner, 2026-12-06: the conversion warns of a page whose Markdown does not match its PDF page, then of a page
+    that does not fit the window. Warnings never stop the preparation."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    prepare = TestUgsDriver.prepare
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.add_reports([9])
+
+    def inflated(self, words):
+        return patch.object(report_prepare, "enrich_page_text", side_effect=lambda text, *a, **k: "word " * words)
+
+    def test_a_page_whose_markdown_is_far_longer_than_its_pdf_is_warned_and_the_preparation_goes_on(self):
+        with self.inflated(20000):
+            code, lines, _ = self.prepare()
+        self.assertEqual(code, 0)
+        warnings = [line for line in lines if line.get("step") == "page_check"]
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual((warnings[0]["status"], warnings[0]["report_id"], warnings[0]["page"], warnings[0]["kind"]),
+                         ("warning", "R01", 1, "too_long"))
+        self.assertEqual([line["status"] for line in lines if line.get("step") == "prepare"], ["done"])
+
+    def test_a_page_larger_than_the_window_is_warned_at_conversion_time(self):
+        with self.inflated(150000):
+            code, lines, _ = self.prepare()
+        self.assertEqual(code, 0)
+        tokens = [line for line in lines if line.get("step") == "token_check"]
+        self.assertEqual(len(tokens), 1)
+        self.assertEqual((tokens[0]["status"], tokens[0]["report_id"], tokens[0]["page"]), ("warning", "R01", 1))
+        self.assertGreater(tokens[0]["tokens"], tokens[0]["limit"])
+
+    def test_ordinary_pages_give_neither_warning(self):
+        code, lines, _ = self.prepare()
+        self.assertEqual(code, 0)
+        self.assertEqual([line for line in lines if line.get("step") in ("page_check", "token_check")], [])
+
+    def test_the_warnings_name_no_report_text(self):
+        with self.inflated(150000):
+            _, _, raw = self.prepare()
+        self.assertNotIn(MARKER, raw)
+
+
+IN_BAND = [9, 8.5, 9.5, 8.8, 9, 8.8, 9.5, 8.5]  # the in-band batch of test_batch_in_band_exits_0_and_writes_batch_json
+
+
+class AutoCommandTests(unittest.TestCase):
+    """The auto subcommand (owner, 2026-11-28): prepare when needed, run every report, batch, summary, one line."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        gpu = patch("ugs_driver.gpu_busy", return_value=[])
+        self.gpu = gpu.start()
+        self.addCleanup(gpu.stop)
+
+    def auto(self, extra=(), model=None):
+        return self.drv(["auto", "--reports", str(self.reports), "--rubric", str(self.rubric_file),
+                         "--type", "lab_report", "--json", *extra], model=model)
+
+    def test_a_new_folder_is_prepared_graded_and_summarised(self):
+        self.add_reports(IN_BAND)
+        code, lines, _ = self.auto()
+        self.assertEqual(code, 0)
+        self.assertTrue((self.work / "rubric.json").is_file())
+        summary = [line for line in lines if line.get("step") == "summary"]
+        self.assertEqual(sorted(line["report_id"] for line in summary), ["R0%d" % n for n in range(1, 9)])
+        self.assertTrue(all("total" in line and "percent" in line for line in summary))
+        text = (self.work / "ledger.md").read_text(encoding="utf-8")
+        self.assertEqual(ugs_driver.ledger_counts(text)["open"], 0)
+        self.assertTrue((self.work / "loop-1" / "batch.json").is_file())
+
+    def test_a_second_auto_makes_no_model_call(self):
+        self.add_reports(IN_BAND)
+        self.auto()
+        self.model.calls.clear()
+        code, _, _ = self.auto()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.model.calls, [])
+
+    def test_a_stopped_run_is_resumed_by_the_same_command(self):
+        self.add_reports(IN_BAND)
+        code, _, _ = self.auto(model=FlakyModel(failures=20))
+        self.assertEqual(code, 1)
+        code, _, _ = self.auto()
+        self.assertEqual(code, 0)
+        text = (self.work / "ledger.md").read_text(encoding="utf-8")
+        self.assertEqual(ugs_driver.ledger_counts(text)["open"], 0)
+
+    def test_a_new_folder_without_type_is_refused_and_nothing_is_written(self):
+        self.add_reports([9])
+        code, _, text = self.drv(["auto", "--reports", str(self.reports), "--rubric", str(self.rubric_file), "--json"])
+        self.assertEqual(code, 2)
+        self.assertIn("--type", text)
+        self.assertFalse(self.work.exists())
+
+    def test_a_missing_default_rubric_is_refused_naming_the_file(self):
+        self.add_reports([9])
+        code, _, text = self.drv(["auto", "--reports", str(self.reports), "--type", "lab_report", "--json"])
+        self.assertEqual(code, 2)
+        self.assertIn(ugs_driver._load_config()["auto.rubric_name"], text)
+
+    def test_a_busy_gpu_stops_before_anything_and_ignore_gpu_goes_on(self):
+        self.add_reports(IN_BAND)
+        self.gpu.return_value = ["python.exe"]
+        code, _, text = self.auto()
+        self.assertEqual(code, 2)
+        self.assertIn("python.exe", text)
+        self.assertIn("--ignore-gpu", text)
+        self.assertFalse(self.work.exists())
+        code, _, _ = self.auto(extra=["--ignore-gpu"])
+        self.assertEqual(code, 0)
+
+    def human(self, extra=(), model=None):
+        """auto without --json: plain progress lines on stdout, no JSON (owner, 2026-11-28)."""
+        buffer, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(errors):
+            code = ugs_driver.main(["auto", "--reports", str(self.reports), "--rubric", str(self.rubric_file),
+                                    "--type", "lab_report", *extra], call=model or self.model, fetch=None,
+                                   window=100000, count=lambda text: len(text.split()))
+        return code, buffer.getvalue()
+
+    def test_without_json_every_stage_is_printed_as_plain_text(self):
+        self.add_reports(IN_BAND)
+        code, out = self.human()
+        self.assertEqual(code, 0)
+        lines = [line for line in out.splitlines() if line.strip()]
+        self.assertFalse(any(line.lstrip().startswith("{") for line in lines))
+        for expected in ("graphics card", "Preparing", "R01", "grade", "I01", "audit", "assemble", "Calibration",
+                         "Summary", "R08"):
+            self.assertIn(expected, out)
+
+    def test_every_progress_line_names_its_report_never_none(self):
+        # Owner, 2026-12-06: the audit calls printed "None  audit  I03" because the step did not pass the report id.
+        self.add_reports(IN_BAND)
+        code, out = self.human()
+        self.assertEqual(code, 0)
+        self.assertNotIn("None", out)
+
+    def test_a_blocked_report_says_why_and_which_file(self):
+        # Owner request 2026-12-06: "failed: 0 steps done, 1 blocked" names the blocked line, its code, why, the file.
+        self.add_reports(IN_BAND)
+        code, out = self.human(model=FakeModel(fail_with=ValueError("SECRET MARKER SENTENCE of the report")))
+        lines = out.splitlines()
+        failed = [i for i, line in enumerate(lines) if "failed:" in line and "blocked" in line]
+        self.assertTrue(failed, out)
+        following = "\n".join(lines[failed[0] + 1:failed[0] + 4])
+        self.assertIn("blocked: grade I01 - error=ValueError", following)
+        self.assertIn("an unexpected error stopped this step", following)
+        self.assertIn("loop-1/R01/grade.json", following)
+        self.assertRegex(out, r"raised ValueError in [A-Za-z0-9_]+\.py:\d+")
+        self.assertNotIn("SECRET", out)
+
+    def test_a_stop_says_how_to_resume(self):
+        self.add_reports(IN_BAND)
+        code, out = self.human(model=FlakyModel(failures=20))
+        self.assertEqual(code, 1)
+        self.assertIn("retry", out)
+        self.assertIn("run the same command again", out)
+
+    def test_a_refusal_is_printed_as_plain_text(self):
+        self.add_reports([9])
+        self.gpu.return_value = ["python.exe"]
+        code, out = self.human()
+        self.assertEqual(code, 2)
+        self.assertIn("python.exe", out)
+        self.assertFalse(out.lstrip().startswith("{"))
+
+    def test_dry_run_writes_nothing(self):
+        self.add_reports([9])
+        code, lines, _ = self.auto(extra=["--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertTrue(any(line.get("dry_run") for line in lines))
+        self.assertFalse(self.work.exists())
+
+
+@unittest.skipUnless(os.name == "nt", "the launcher is a Windows batch file")
+class LauncherTests(unittest.TestCase):
+    """report-ugs-correction.bat holds no logic: it finds the interpreter and calls auto (R37: never PATH)."""
+
+    BAT = Path(__file__).resolve().parent.parent / "report-ugs-correction.bat"
+
+    def launch(self, *args):
+        import subprocess
+        # A .bat given as argv[0] runs through cmd with its own quoting; "cmd /c" would strip the outer quotes of a
+        # path holding a space (the clone path has one).
+        return subprocess.run([str(self.BAT), *args], capture_output=True, text=True, timeout=120)
+
+    def test_no_argument_prints_the_usage_and_exits_2(self):
+        done = self.launch()
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("Usage", done.stdout)
+
+    def test_a_dry_run_reaches_auto_and_writes_nothing(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        reports = tmp / "fictitious reports"
+        reports.mkdir()
+        rubric = tmp / "rubric.json"
+        rubric.write_text(json.dumps(RUBRIC), encoding="utf-8")
+        import subprocess
+        root = self.BAT.parents[4]
+        common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=30).stdout.strip()
+        candidates = [root / ".venv-skills" / "Scripts" / "python.exe"]
+        if common:
+            candidates.append(Path(common).parent / ".venv-skills" / "Scripts" / "python.exe")
+        if not any(path.is_file() for path in candidates):  # skipped only when no interpreter exists at all
+            self.skipTest("no .venv-skills in this clone or its main clone")
+        done = self.launch(str(reports), "--rubric", str(rubric), "--type", "lab_report", "--ignore-gpu", "--dry-run")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("Dry run", done.stdout)
+        self.assertFalse((reports / ugs_driver.WORK_FOLDER_NAME).exists())
+
+    def test_a_question_mark_prints_the_help_and_runs_nothing(self):
+        for flag in ("?", "/?", "-h", "--help"):
+            done = self.launch(flag)
+            self.assertEqual(done.returncode, 0, flag)
+            for expected in ("Usage", "--work", "--type", "--ignore-gpu", "--dry-run", "again"):
+                self.assertIn(expected, done.stdout, flag)
+
+    def test_the_launcher_holds_no_logic_and_never_uses_path(self):
+        text = self.BAT.read_text(encoding="utf-8")
+        self.assertIn("ugs_driver.py\" auto", text)
+        self.assertNotIn("where python", text.lower())
+        for word in ("prepare", " batch", "--continue"):
+            self.assertNotIn(word, text.split("rem", 1)[0])
+
+
+TWO_ITEMS = {"assessment_type": "lab_report", "total_points": 10,
+             "items": [{"id": "I01", "title": "Method", "max_points": 6, "criteria": ["The method is clear."],
+                        "checklist": ["Equipment is listed."]},
+                       {"id": "I02", "title": "Notes", "max_points": 4, "criteria": ["The notes are clear."],
+                        "checklist": ["Notes are dated."]}]}
+GAP_HEADINGS = [{"id": "S01", "page": 1, "line": 0, "level": 2, "title": "1 Fictitious method", "first_on_page": True,
+                 "snippet": "", "depth": 1},
+                {"id": "S02", "page": 1, "line": 5, "level": 2, "title": "2 Fictitious notes", "first_on_page": False,
+                 "snippet": "", "depth": 1}]
+
+
+def _located_with_a_gap(rubric, pages, call, ctx):
+    """Stand in for the locate call: I01 has a section, every other item is not found (a gap for the owner)."""
+    ok = {"status": "ok", "ranges": [{"start": "S01", "stop": "S02"}], "pages": list(range(1, len(pages) + 1)),
+          "title_id": "S01", "title": "1 Fictitious method", "page": 1, "how": "model"}
+    return {"headings": [dict(h) for h in GAP_HEADINGS],
+            "items": {item["id"]: dict(ok) if item["id"] == "I01" else
+                      {"status": "section_not_found", "reason": "no heading holds this item",
+                       "suggestion": {"title_id": "S02", "title": "2 Fictitious notes", "page": 1}}
+                      for item in rubric["items"]}}
+
+
+class SectionsCommandTests(unittest.TestCase):
+    """Plan 41 (owner, 2026-12-07): the owner sees the map of item to section and confirms it before any grading."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        self.rubric_file = self.tmp / "rubric.json"
+        self.rubric_file.write_text(json.dumps(TWO_ITEMS), encoding="utf-8")
+        self.model = FakeModel()
+        self.locate_calls = []
+
+        def counting(rubric, pages, call, ctx):
+            self.locate_calls.append(1)
+            return _located_with_a_gap(rubric, pages, call, ctx)
+
+        for patcher in (patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author"),
+                        patch("ugs_driver.time.sleep"), patch("ugs_run.locate_sections", counting)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for index in (1, 2):
+            make_report(self.reports / f"student{index}.pdf",
+                        [{"text": f"Introduction text of the fictitious report. {MARKER}"}])
+        self.drv(["prepare", "--reports", str(self.reports), "--rubric", str(self.rubric_file), "--type", "lab_report"])
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def drv(self, argv):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(argv, call=self.model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line.strip().startswith("{")], buffer.getvalue()
+
+    def sections(self, *extra):
+        return self.drv(["sections", "--work", str(self.work), *extra])
+
+    def run_all(self, *extra):
+        return self.drv(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1", *extra])
+
+    def saved(self, report_id="R01"):
+        return json.loads((self.work / "loop-1" / report_id / "sections.json").read_text(encoding="utf-8"))
+
+    def test_a_report_with_a_gap_is_reported_as_needing_review_with_ids_only(self):
+        code, lines, text = self.sections()
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"report_id": "R01", "step": "sections", "status": "needs_review",
+                                    "unresolved": ["I02"], "map": "loop-1/sections_map.md"})
+        self.assertEqual([line["report_id"] for line in lines], ["R01", "R02"])
+        self.assertNotIn("Fictitious method", text)  # a heading title is report text: the agent never sees it
+        self.assertNotIn(MARKER, text)
+
+    def test_the_map_file_holds_the_items_the_guess_and_the_heading_list_for_the_owner(self):
+        self.sections()
+        text = (self.work / "loop-1" / "sections_map.md").read_text(encoding="utf-8")
+        self.assertIn("## R01", text)
+        self.assertIn("I01  Method -> 1 Fictitious method (S01, p1) [model]", text)
+        self.assertIn("I02  Notes -> NOT FOUND", text)
+        self.assertIn("guess: 2 Fictitious notes (S02, p1)", text)
+        self.assertIn("S02", text.split("Headings")[1])
+        self.assertIn("--assign R01:I02=S02", text)
+
+    def test_run_stops_before_any_grading_while_a_gap_is_not_confirmed(self):
+        code, lines, _ = self.run_all()
+        self.assertEqual(code, 2)
+        self.assertEqual(lines[-1]["status"], "refused")
+        self.assertIn("sections", lines[-1]["error"])
+        self.assertIn("R01", lines[-1]["error"])
+        self.assertIn("I02", lines[-1]["error"])
+        self.assertEqual(self.model.calls, [])
+        self.assertIn("- [ ] grade I01", (self.work / "ledger.md").read_text(encoding="utf-8"))
+
+    def test_a_confirmed_gap_lets_the_run_go_on_and_the_item_stays_blocked_by_name(self):
+        self.sections("--confirm")
+        code, lines, _ = self.run_all()
+        self.assertEqual(code, 0)
+        ledger = (self.work / "ledger.md").read_text(encoding="utf-8")
+        self.assertIn("[x] grade I01", ledger)
+        self.assertIn("[!] grade I02", ledger)
+        self.assertIn("section_not_found", ledger)
+
+    def test_the_confirmation_is_shown_as_a_status(self):
+        _, lines, _ = self.sections("--confirm")
+        self.assertEqual(lines[0]["status"], "confirmed")
+        self.assertEqual(lines[0]["unresolved"], ["I02"])
+
+    def test_an_assignment_gives_the_item_its_section_and_clears_the_gap(self):
+        code, lines, _ = self.sections("--only", "R01", "--assign", "R01:I02=S02")
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0]["status"], "ok")
+        self.assertEqual(lines[0]["unresolved"], [])
+        entry = self.saved()["items"]["I02"]
+        self.assertEqual((entry["status"], entry["how"], entry["title_id"]), ("ok", "user", "S02"))
+        self.assertEqual(self.model.calls, [])
+        self.sections("--confirm", "--only", "R02")  # the other report keeps its own gap
+        code, _, _ = self.run_all()
+        self.assertEqual(code, 0)
+
+    def test_an_assignment_to_none_keeps_the_gap_until_it_is_confirmed(self):
+        _, lines, _ = self.sections("--only", "R01", "--assign", "R01:I02=none")
+        self.assertEqual(lines[0]["status"], "needs_review")
+        self.assertEqual(self.saved()["items"]["I02"]["how"], "user")
+
+    def test_the_sections_are_located_once_and_a_second_call_asks_the_model_nothing(self):
+        self.sections()
+        self.sections()
+        self.assertEqual(len(self.locate_calls), 2)  # one per report, not four
+
+    def test_a_refused_assignment_changes_nothing(self):
+        self.sections()
+        before = (self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8")
+        for bad in ("R01:I02=S99", "R01:I99=S02", "R01-I02-S02", "R01:I02=S01"):
+            code, lines, _ = self.sections("--assign", bad)
+            self.assertEqual(code, 2, bad)
+            self.assertEqual(lines[-1]["status"], "refused")
+        self.assertEqual((self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8"), before)
+
+    def test_an_assignment_for_an_unknown_report_is_refused(self):
+        code, lines, _ = self.sections("--assign", "R09:I02=S02")
+        self.assertEqual(code, 2)
+        self.assertIn("R09", lines[-1]["error"])
+
+    def test_a_dry_run_writes_nothing(self):
+        before = snapshot(self.work)
+        code, lines, _ = self.sections("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertTrue(lines[0]["dry_run"])
+        self.assertEqual(snapshot(self.work), before)
+
+    def test_a_run_of_other_steps_does_not_wait_for_the_sections(self):
+        code, lines, _ = self.run_all("--steps", "language")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.locate_calls, [])
+
+    def test_the_plain_run_prints_the_map_for_the_person(self):
+        code, _, text = self.run_all("--plain")
+        self.assertEqual(code, 2)
+        self.assertIn("I02  Notes -> NOT FOUND", text)
+        self.assertIn("--confirm", text)
+
+    def test_a_report_with_every_section_found_is_ok_and_not_asked_for(self):
+        with patch("ugs_run.locate_sections", _every_item_on_every_page):
+            _, lines, _ = self.sections("--only", "R02")
+        self.assertEqual(lines[0]["status"], "ok")
+        self.assertEqual(lines[0]["unresolved"], [])
+
+
+class GpuBusyTests(unittest.TestCase):
+    """gpu_busy reads nvidia-smi through an injected runner (R21): other programs only, by file name."""
+
+    class Done:
+        def __init__(self, stdout, returncode=0):
+            self.stdout, self.returncode = stdout, returncode
+
+    def test_the_model_server_is_allowed_and_another_program_is_named(self):
+        output = "11, C:\\Fict\\ollama.exe\n12, C:\\Fict\\llama-server.exe\n13, C:\\Other\\python.exe\n"
+        busy = ugs_driver.gpu_busy(run=lambda *a, **k: self.Done(output),
+                                   allowed=["ollama.exe", "llama-server.exe"], timeout=5)
+        self.assertEqual(busy, ["python.exe"])
+
+    def test_no_program_gives_an_empty_list(self):
+        busy = ugs_driver.gpu_busy(run=lambda *a, **k: self.Done(""), allowed=["ollama.exe"], timeout=5)
+        self.assertEqual(busy, [])
+
+    def test_no_nvidia_smi_or_a_timeout_gives_none(self):
+        def missing(*a, **k):
+            raise FileNotFoundError("nvidia-smi")
+
+        def slow(*a, **k):
+            raise ugs_driver.subprocess.TimeoutExpired("nvidia-smi", 5)
+        self.assertIsNone(ugs_driver.gpu_busy(run=missing, allowed=[], timeout=5))
+        self.assertIsNone(ugs_driver.gpu_busy(run=slow, allowed=[], timeout=5))
+        self.assertIsNone(ugs_driver.gpu_busy(run=lambda *a, **k: self.Done("", 9), allowed=[], timeout=5))
+
+
+class LoopModelsTests(unittest.TestCase):
+    """Plan 35, owner 2026-12-07: the models of each loop are written once into loop-N/models.json so the annex can
+    name the corrector and the auditor of every note. Fictitious tags only (R34)."""
+
+    CONFIG = {"roles.grader": "role-grader", "roles.auditor": "role-auditor"}
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def models(self, loop=1):
+        return json.loads((self.tmp / ("loop-%d" % loop) / "models.json").read_text(encoding="utf-8"))
+
+    def test_a_real_run_records_the_tag_of_each_role(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "tag-of-" + role)
+        self.assertEqual(self.models(), {"loop": 1,
+                                         "corrector": {"role": "role-grader", "model": "tag-of-role-grader"},
+                                         "auditor": {"role": "role-auditor", "model": "tag-of-role-auditor"}})
+
+    def test_an_injected_run_records_the_role_names_and_no_tag(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, None)
+        data = self.models()
+        self.assertEqual((data["corrector"]["role"], data["auditor"]["role"]), ("role-grader", "role-auditor"))
+        self.assertIsNone(data["corrector"]["model"])
+        self.assertIsNone(data["auditor"]["model"])
+
+    def test_a_second_run_of_the_same_loop_keeps_the_file(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "first")
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "second")
+        self.assertEqual(self.models()["corrector"]["model"], "first")
+
+    def test_each_loop_has_its_own_file(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "one")
+        ugs_driver.write_loop_models(self.tmp, 2, self.CONFIG, lambda role: "two")
+        self.assertEqual((self.models(1)["auditor"]["model"], self.models(2)["auditor"]["model"]), ("one", "two"))
+
+    def test_a_resolver_that_fails_writes_nothing_so_a_resume_can_try_again(self):
+        # Review rounds 1 and 2: a lookup that fails must not abort the run, and must not store a null model for good.
+        def failing(role):
+            raise NotRun("unadopted", "daemon starting")
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, failing)
+        self.assertFalse((self.tmp / "loop-1" / "models.json").exists())
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "later")
+        self.assertEqual(self.models()["corrector"]["model"], "later")
+
+    def test_a_loop_already_graded_gets_no_models_file(self):
+        # Review round 1: the file would name the models adopted now, not the ones that graded.
+        (self.tmp / "loop-1" / "R01").mkdir(parents=True)
+        (self.tmp / "loop-1" / "R01" / "grade.json").write_text("{}", encoding="utf-8")
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "now")
+        self.assertFalse((self.tmp / "loop-1" / "models.json").exists())
+
+    def test_a_missing_role_key_is_named(self):
+        with self.assertRaises(ugs_driver.DriverError) as raised:
+            ugs_driver.write_loop_models(self.tmp, 1, {"roles.grader": "g"}, None)
+        self.assertIn("roles.auditor", str(raised.exception))
+
+    def test_an_injected_driver_run_writes_the_file(self):
+        reports = self.tmp / "reports"
+        reports.mkdir()
+        make_report(reports / "student1.pdf", [{"text": "SCORE=9 Introduction text of the fictitious report."}])
+        rubric = self.tmp / "rubric.json"
+        rubric.write_text(json.dumps(RUBRIC), encoding="utf-8")
+        buffer = io.StringIO()
+        author = patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author")
+        sleeper = patch("ugs_driver.time.sleep")
+        with author, sleeper, contextlib.redirect_stdout(buffer):
+            for argv in (["prepare", "--reports", str(reports), "--rubric", str(rubric), "--type", "lab_report"],
+                         ["run", "--work", str(reports / "_correction"), "--reports", str(reports), "--loop", "1"]):
+                ugs_driver.main(argv, call=FakeModel(), fetch=None, window=100000,
+                                count=lambda text: len(text.split()))
+        written = json.loads((reports / "_correction" / "loop-1" / "models.json").read_text(encoding="utf-8"))
+        self.assertIsNone(written["corrector"]["model"])
 
 
 if __name__ == "__main__":

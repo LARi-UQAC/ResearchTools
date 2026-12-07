@@ -27,34 +27,157 @@ probe for each language and refuses before any write when Tesseract does not ans
 and `eng` data). (3) Pages holding replacement characters are repaired by OCR in the detected language; a page with
 sound text keeps its text, and an OCR that returns nothing keeps the original text and flags the page. (4) Excluded
 pages (cover, signature table, version table, `page_roles.py`) are replaced by a one-line marker; their text goes to an
-`excluded` folder and they are never graded. (5) Elements are extracted with a type (`figure`, `table`, `logo`): a
-table is never judged as a figure, its Markdown is added to the page text the models read, a diagram made of separate
-regions is one figure, and a logo is not judged. (6) Each table is added to its page text.
+`excluded` folder and they are never graded. (5) `front_pages.py` finds the front-matter roles from the page texts
+(cover, version and signature page, executive summary, table of contents, list of figures, list of tables) and the
+first body page, written as `front_roles` in `report_meta.json`. Every front page but the summary is skipped by the
+element extraction, and each role has a language mode (`none` for the cover and the version page, `spelling_only` for
+the contents and the lists, `full` otherwise). (6) `front_matter.py` reads the declared counts and printed numbers of
+figures and tables from the lists, or from the contents pages that hold them (`declared_figures`, `declared_tables`;
+a list that cannot be found is `None`, never 0). (7) Elements are extracted with a type (`figure`, `table`,
+`table_image`, `logo`) through the count loop of `count_loop.py`: an attempt is accepted when the titled numbers
+match the declared ones, otherwise the extraction runs again with the next settings, up to
+`extraction.count_max_iterations`, every attempt kept in `figure_attempts`, and a rejected attempt leaves no file.
+(8) A table drawn as an image (a table title over a picture, or an untitled region whose OCR gives a grid) is read by
+OCR at `text.ocr_dpi` in the report language and rebuilt as a Markdown table by `table_image.py`; when no usable row
+comes back it is `table_image_unreadable` with a `status_reason` of counts only. (9) Each table and each rebuilt
+table image is added to its page text under the heading of `assets/table_text.json`, in the report language.
+(10) `count_check.py` compares declared and titled numbers per type and writes `figure_count_status` and
+`table_count_status` (`ok`, `mismatch`, `not_found`) with the missing and extra numbers. An element without a title
+never counts and never stands in for a number: it is listed in `untitled_figures` or `untitled_tables`, its file goes
+to `figures/untitled/`, and it is still judged (a missing title is a fault).
+
+Files of a report: `figures/F<X>.png` for each titled figure and `figures/T<Y>.png` for each table drawn as an image,
+X and Y being the numbers printed in the titles ("Figure 2.3" gives `F2.3.png`). Ruled tables and logos write no file.
+The figures folder therefore holds exactly one file per declared figure and per image table.
 
 Vocabulary, the same in the code and the annex. A **title** names the whole figure or the whole table and starts with
 a marker word (Figure, Fig., Tableau, Table): a figure title is usually below the figure, a table title above it. A
 **legend** is the text inside a figure that explains its series or symbols; a table has no legend. **Notes** are the
-lines under a table (Note, Source, an asterisk). The element type is `figure`, `table` or `logo`; only a `figure` is
-judged.
+lines under a table (Note, Source, an asterisk). The element type is `figure`, `table`, `table_image` (a table drawn as
+an image, rebuilt by OCR) or `logo`; only a `figure` is judged as a figure.
+
+Titles in the image and placement (Issue #126 plans 24 and 25). A title drawn inside a raster figure is read in the
+top or bottom band of `extraction.in_image_title_band_ratio` of its height (`element_labels.find_in_image_title`), with
+its position `in_image_top` or `in_image_bottom`; the element then takes its printed number as its id and file name,
+as a text title does. A title is placed by the house rule: a figure title centred below the figure (or centred on the
+text column), a table title left-aligned above the table; a title drawn in the image is always a finding. The annex
+row `title_placement` lists the ids of the findings, and its annotations carry the comments of `title_placement_comments`.
+Alignment is measured on the title's own lines against the element edges (plan 28, owner 2026-11-27): the last line centred
+means `center`, the first line at the left edge means `left`; the tolerance is `centre_tolerance_ratio` of the element
+width. Each finding is a note on the stored title rectangle (`title.rect`), so a quote no page holds still gets its note.
+Appendix pages after the references are body pages; `assets/section_terms.json` adds the words of a section (a
+timesheet analysis, for instance) to the page search.
+
+Language step. A word written correctly is never a spelling finding: a finding is refused when its proposal equals its
+quote, or only swaps spellings listed in `assets/accepted_spellings.json` (both spellings of the 1990 French reform);
+the count is `rejected_correct`. Findings dropped by a `spelling_only` page are counted in `dropped_scope`.
+
+A comment written in another language than the report's is replaced by its label in the report language, counted as
+`comment_language_replaced` (`ugs_language.py`, Issue #126 plan 22).
 
 Grades. Each item of `grade.json` keeps every field the model gave, above all the score. The `validation` field holds
 `ok` or the code of the refusal (`quote_not_found`, `evidence_missing`, `score_above_max`, `unknown_status`, and the
 others of `GRADE_CODES` in `ugs_grade.py`). A refused proof keeps its score and counts in the totals, with its label in
 the annex. A score that cannot be used (absent, not finite, above the maximum) gives status `not_run`, a null score,
-and the raw value in `model_score`. Each record also carries `missing`: the element that is absent or wrong in the
-report and cost the points, in the report language, empty at the maximum score. It is model text saved in
+and the raw value in `model_score`. A score above the maximum is asked again once, and `not_applicable` is accepted only
+for an optional item (Issue #126 plan 22). A score that is not finite gives `model_score` null and its text in
+`model_score_raw`, so `grade.json` is always strict JSON. Each record also carries `missing`: the element that is
+absent or wrong in the report and cost the points, in the report language, empty at the maximum score, cut at
+`grade.missing_max_chars` characters. It is model text saved in
 `grade.json` only; it never reaches the ledger, a log or the dashboard. The ledger line carries the code as its note,
-and `attempts` counts the tries. The auditor receives `missing` and `comment`, never the validation fields.
+and `attempts` counts the tries. The auditor receives `missing` and `comment`, never the validation fields. When the auditor
+still disagrees after the regrade, the item is flagged and keeps both reasons of the auditor in `grade.json` only, `audit_reason`
+(about the record kept) and `audit_regrade_reason` (about the regrade dropped), so a flag explains itself. Like the comment, they
+are model text: they never reach the ledger, a log or the dashboard. A disagreement saved without its reason is audited again once, and its new verdict replaces the old flag and reasons. A rated item whose audit did not run (a window too small for its prompt, a model that failed) is unaudited: the audit line is blocked with `not_run=N`, and `run --retry-blocked` opens that line so the next run audits those items again. An item that was never rated has nothing to audit and is not counted.
+
+The auditor gives its own note (owner, 2026-12-07, plan 35). A disagreement no longer blocks the audit line: the line is done with the note `disagree=N`, the item stays flagged in `grade.json`, and nothing is normalised. Besides its verdict and its reason, the auditor answers with its own verdict for each element of the grade, in the order of the grade (`present`, `partial` or `absent`). The code, never the model, turns those verdicts into `audit_elements`, `audit_score` and `audit_level` with the same scale, partial weight and rounding as the corrector's note, and an answer with the wrong number of verdicts is asked again. The corrector's `score` stays the note of the totals, the batch statistics and the annotations: the auditor's note is an addition, and the professor decides the final note. A grade saved before this change has no auditor note and is audited again once. Each loop also writes `loop-N/models.json` once, with the role and the model of the corrector and of the auditor (a run with an injected call records the role names and no model).
+
+Sections (owner, 2026-12-07, plans 37 to 39). An item is graded and audited on the exact pages of its own section of the
+report, never on pages picked by keywords. The grade step first runs `ugs_sections.locate_sections` once per loop and saves
+`loop-N/Rxx/sections.json`. The map is the headings of the page files (`#` lines in document order, minus the extracted-table
+and the figure or table caption lines listed in `assets/section_headings.json`). Each heading has a depth: the parts of its
+number (3.1.2 is 3), a single number that does not go beyond the last chapter is a list item inside it, an unnumbered contents,
+list, references or appendix heading is depth 1, any other unnumbered heading is one level below the last numbered one. The
+section of a heading runs to the next heading of the same or a shallower depth. A heading whose title equals the item title
+(number, accents and case ignored) and is the only one of its depth is assigned by the code with no model call. For the other
+items one model call per item shows the headings (id, the pages of their section, the title indented by depth, the first
+`sections.heading_text_chars` characters of the text under it) and the item (its title, the first `sections.item_text_chars`
+characters of its text, the sub-titles of its text) and returns the ids of the headings that open its section; an annex that
+belongs to the item is a second heading. The code refuses an unknown id and a heading another item already holds (the later item
+is asked again naming the holder; a title match keeps its heading). An item still without a section (no heading, a conflict, no
+valid answer) gets a second question over the headings no item holds: the closest one by meaning, not by identical words
+(`prompts/sections_similar.md`, the model answers `match` `close` or `weak`). A `close` answer assigns the section (`how` is
+`similar`); a `weak` one assigns nothing and is kept as a `suggestion` for the professor. `how` in each entry says `title`,
+`model`, `similar` or `user`. What stays without a section is `section_not_found`, `section_conflict` or `section_invalid`; a
+section whose pages do not fit the window is `section_too_large`: all are `not_run` grade records that name the code, and the
+grader is never shown fewer pages. The auditor and the regrade see
+the same pages, and a quote is verified on them only. The note of a rated item is highlighted on the title of its section, one
+note per title, never on a quote; the PDF page fallback of the note stays for a title the PDF does not hold. A report with no
+heading gives `section_not_found` for every item. `run --retry-blocked` keeps `sections.json`, which holds the professor's
+assignments, and reopens the item, which is then graded on the section the professor gave it; a rated item keeps its grade and the audit then uses the new map. A loop graded before
+this change has no `sections.json`: its audit locates then, and its annotations stay on the quotes. Measured 2026-12-07 on three
+real reports with the local grader: 9 to 12 of the 12 items got a section, the others were named blocks (`section_conflict`,
+`section_not_found`) for the professor.
+
+Confirmation before grading (owner, 2026-12-07, plan 41). `ugs_driver.py sections --work W [--only R] [--assign R01:I05=S12 ...]
+[--confirm] [--plain]` settles the sections of every report before any grading. It locates the reports that have no `sections.json`
+in the current loop, writes `loop-N/sections_map.md` (for each report the item to section table with the pages and how each was
+found, the reason and the guess of an item with none, and the heading list to pick an id from), applies the assignments (an item
+to a heading id of the list, or to `none`; a heading another item holds is refused) and, with `--confirm`, records that the
+professor accepts the items that have no section. Its JSON lines hold ids only (`status` ok, confirmed or needs_review, the
+unresolved item ids and the map path), because the headings of a report are report text: the agent never opens the map, the
+professor does, or reads it in the terminal with `--plain` (always in `auto`). `run` and `auto` locate any report that has no
+file and refuse to grade (exit 2, `sections-review`, `run_done.json` `stopped_at` step `sections`) while a report has an item
+without a section that is neither assigned nor confirmed; `--steps` that name none of grade, audit and assemble skip that check. A new loop takes the `sections.json` of the nearest earlier loop (the same pages, the same assignments and confirmation), so the model is not
+asked again and nothing is lost. An item left without a section after the confirmation stays a named block (`section_not_found`,
+`section_conflict`, `section_invalid`, or `section_pages_missing` when no page of its section is in the report).
+
+Elements and levels (Issue #126 plan 25, review round 1). The model lists the elements a rubric item asks for and gives each
+a verdict: `present`, `partial` or `absent`; a present or partial element carries its page and a quote, checked on the page
+by `quote_match.py` (review round 2). A quote matches in three tiers: a key tier (NFKC, case, invisible characters,
+Markdown, table bars and every non-alphanumeric character removed on both sides), an elision tier (fragments around `...`
+found in order) and a fuzzy tier (accent-folded words in order, share `grade.quote_min_word_share`). Every tier needs
+`grade.quote_min_chars` and `grade.quote_min_words`; the page searched is the named page within `grade.quote_page_window`;
+a quote over `grade.quote_max_words` skips the fuzzy tier; at most `grade.max_elements` elements are verified. An unverified
+present element counts as `grade.unverified_present_counts_as`, an unverified partial one counts as absent, so a quote that
+cannot be found costs that element and never refuses the item. A quote that is absent or shorter than `grade.quote_min_words`
+words on a present or partial element is different (plan 31): the model is asked again (up to `grade_retries` times), naming the floor, and a final
+failure refuses the item with `evidence_missing`, even when another element verifies, so an item once graded `ok` with such a
+quote can now be `not_run`. The record of each element keeps the word and character count of its quote, never the quote, so a
+block or a lost element can be explained from the record alone (plan 31, R01 acceptance). The code computes the level from the verdicts (`assets/grade_levels.json`):
+all present gives `complete_correct`, none present or partial gives `absent`, otherwise the share of present elements (a
+partial one counts `partial_weight`) selects a band. `exemplary` comes only from an explicit `exceptional` claim, and only when
+every element is present and every quote is verified; a refused proof never keeps it. The points come from the elements, not
+from the level (owner, 2026-11-27): the maximum times the sum of the element credits (present 1, partial `partial_weight`,
+absent 0) over the number of elements, rounded to `grade.score_step` (0.001 point). The elements are the rubric's own
+(`rubric.element_regexes`: the checklist lines, else the numbered points), each answered by its id (`elements_mismatch`
+when the ids differ, asked again once). Each lost element is named in the item comment with its lost points, and a
+comment that opens on the whole report (`grade.comment_forbidden_openings`) is asked again once, then its sentence is
+dropped (`comment_code`). The level stays in `grade.json` for traceability and decides no points. An item with no rubric
+element must name at least `grade.min_model_elements` (3): fewer is asked again once, then the item is rated with the code
+`elements_few`, and the annex marks it for the professor's check. The item keeps its points and its record is not flagged
+(`flag` false), so the ledger step is not blocked by it. The 3-element minimum is a speed bump, not a guard: the real
+protection is a checklist in the rubric, which fixes the elements; a model naming three trivial verified elements still
+earns the section. A rated item with no verified quote is refused
+(`evidence_missing`, asked again once, the answer with the most verified elements kept), except an item whose every element is
+absent with a `missing` text, which is level `absent`, score 0. An empty element list is `elements_missing` and fewer elements
+than the rubric checklist is `elements_too_few` (asked again once). `model_score` holds the element
+summary ("present N, partial N, absent N"). A not_applicable answer carries no score and no evidence (`not_applicable_with_score`).
 
 A report whose language cannot be decided (no text layer and no metadata) is refused in preparation with a named
 reason, and the other reports continue. A page with no text layer is sent to OCR and, when still empty, listed in
 `unreadable_pages` of `report_meta.json`.
 
-The annex is written in the document language (labels in `assets/annex_labels.json`) and its table fits the page. Its
+The annex is written in the document language (labels in `assets/annex_labels.json`) and its table fits the page. The table shows two notes per item and per loop (owner, 2026-12-07, plan 36): the corrector's note and the auditor's note, each column headed by its role and the model that gave it (read from `loop-N/models.json`; a loop that ran before the file existed shows the role only). The annex of loop 2 adds two more columns, headed Revision 1, read from the earlier loop's own `grade.json`, and so on for each loop, so the professor sees every note and decides the final one. A missing note is a dash, never zero, a total row follows with a total per column (the auditor's total only when every rated item has a note), and a missing earlier loop is a named error. The widths always add up to 100 and the comment keeps `layout.comment_min_percent`. The student-facing comment of the item is unchanged. Its
 last section holds five checks computed by `crossref_checks.py` on the report's own text and elements: every figure
 cited, every table cited, figure numbers increasing, table numbers increasing, equation numbers increasing. Each check
 gives `ok`, `not_ok` or `not_applicable` with the numbers concerned only. A gap in the numbers lists at most
-`checks.max_gap_numbers` numbers, and a number above `checks.max_number` is refused.
+`checks.max_gap_numbers` numbers, and a number above `checks.max_number` is refused. Five more rows follow:
+`citation_placement` (see below), `figure_counts` and `table_counts` (declared against titled numbers, from
+`report_meta.json`), `untitled_elements` (figures and tables without a title), `title_kind` (an element whose printed title says Figure but is a table, or the reverse: the ids, from the script's ruled-table signal or the vision kind; each one gets a PDF annotation on its caption), `appendices` (every appendix listed in the contents is found after the references, and every
+appendix found there is listed; markers in `front_matter.json`). `citation_placement` finds a numeric citation after
+the sentence's period, ". [5]", on body pages; an abbreviation of `assets/citation_rules.json` such as "et al." before
+the bracket is not a finding; each finding is also annotated in the PDF.
 
 Local actions. While it runs, each local role emits action records built by `ugs_events.py` from identifiers only:
 the report id, the item id, a page range, the base name of an output file, a mark. No prompt, reply, quote or report
@@ -66,12 +189,21 @@ text is recorded. `rt-observe` shows them as the steps of the role's lane.
 
 | Subcommand | Does |
 |---|---|
-| `prepare --reports DIR --rubric FILE --type T` | ids and pages of every PDF, takes the rubric as written (JSON is validated, a Markdown or text grid with numbered sections is split by the code and every section keeps its exact text, an unnumbered or PDF rubric is restructured by the model, which may not remove a line), writes the rubric, its Markdown and the ledger. There is no confirmation step |
-| `run --work DIR --reports DIR [--loop N] [--resume] [--only R01]` | runs the steps of every report in id order, resumable |
+| `prepare --reports DIR --rubric FILE --type T` | ids and pages of every PDF, takes the rubric as written (JSON is validated, a Markdown or text grid with numbered sections is split by the code and every section keeps its exact text, an unnumbered or PDF rubric is restructured by the model, which may not remove a line), writes the rubric, its Markdown and the ledger. There is no confirmation step. Since 2026-12-06 the conversion checks each page before anything is graded: it compares the non-whitespace characters of the Markdown with those of the PDF page (`page_check.py`, thresholds `pages.char_ratio_min` 0.3 and `pages.char_ratio_max` 15, both measured on 95 real pages, `pages.char_check_min_pdf_chars`), then estimates the tokens of every page against the context window. A page whose table was read from an image by OCR (its text layer holds a few words and the table far more, as on a scanned table page of a real report), an excluded page and a page with few PDF characters are not compared. Three conversion faults found on a real report (owner, 2026-12-06) are repaired there: a merged table cell copied into every cell it spans by PyMuPDF (`to_markdown(fill_empty=False)`), a merged header cell copied into every column by pymupdf4llm (`md_tables.py` keeps the first copy of a header run, so a table of contents appeared four times), and a table written twice, once by the converter and once appended from the element (`ugs_tables.enrich_page_text` now replaces the converter block by the PDF table in place when `tables.min_word_overlap` of its words are already on the page). Repairing the table of contents also lets the declared figure and table counts be read from it, which corrected the element list (captions had been taken from the contents page). Each page outside the ratio prints a `step: page_check` JSON line and a `Warning:` line, each page over the window a `step: token_check` line, all kept in `report_meta.json` under `page_warnings`; they never stop the preparation, the run refuses the oversize pages itself (`preflight`) |
+| `run --work DIR --reports DIR [--loop N] [--resume] [--only R01] [--steps a,b] [--retry-blocked] [--plain]` | runs the steps of every report in id order, resumable; `--plain` (owner, 2026-12-06) prints the progress lines of `auto` for a person at a terminal (`R01  step grade`, `R01  grade  I03`, what `--retry-blocked` reopened, the blocked lines with their reason and file, `Run finished`) instead of JSON lines, which stay the default for the launcher agent and are kept by `--json`; `--steps` runs only the named steps (an unknown or empty list is refused before any write); `--retry-blocked` (`ugs_retry.py`, owner, 2026-12-06) first reopens what the last run left blocked for a reason a rerun can lift: it removes the `not_run` grade records, the figure records holding a `not_run` criterion and the language pages that did not run, opens their ledger lines and opens the audit and assemble lines that depend on them (a reopened audit reopens the assemble, since an audit can regrade an item), then runs. A resume reuses every saved record, a `not_run` one included, so without the flag a block never lifts. A flagged audit disagreement stays flagged. One JSON line per report names what was reopened (ids and page numbers), and `--dry-run` prints the same plan and writes nothing |
+| `preflight --work DIR [--reports DIR] [--only R01]` | (owner, 2026-12-06) checks in seconds, with no grading and no model call, that every page of every report fits the context window: the page text is counted with `loop-engineer/scripts/token_count.py` times its measured margin, against the window less the reply reserve less the largest grader prompt without pages. A page that does not fit refuses with exit 2, naming the report, the page and the numbers, since a page can be neither skipped nor cut without leaving out what the student wrote; it is almost always a badly converted page. `run` and `auto` do the same check before their first model call (one JSON line `step: preflight` and a `Pages checked` line). Cause found on a real report: PyMuPDF `to_markdown` copied the text of a merged table cell into every cell it spans (173024 characters for a 36 by 46 table of 5555), fixed with `fill_empty=False` in `figure_extract.py`; a work folder prepared before that fix must be prepared again |
+| `run --work DIR --continue` | after a crash or a reboot: restarts the stopped run at its most recent state, with the arguments saved in `run_state.json` (plan 30). Refused with `--loop`, `--only`, `--steps` or `--reports`, and without that file; the audit resumes at the first item not audited, and an unreachable model is retried by the driver itself (`driver.unreachable_retries`, `driver.unreachable_pause_s`) |
 | `batch --work DIR --loop N [--allow-third]` | spread of the totals against the calibration targets, opens the next loop when out of band |
 | `status --work DIR` | ledger counts and the first open step |
+| `auto --reports DIR [--work DIR] [--type T] [--rubric FILE] [--ignore-gpu]` | the whole folder in one command (owner, 2026-11-28): checks the graphics card (another program than the model server is a refusal unless `--ignore-gpu`), prepares a new work folder (`--type` required then; the rubric defaults to `auto.rubric_name` in the reports folder), runs every report of the current loop, runs `batch`, then prints one `summary` line per report (total, maximum, percent, items not run). Without `--json` it prints plain progress lines for a person, stamped with the time: the card check, the preparation, each report, each step and each item, figure or page judged, every model-server retry, the calibration and the summary; with `--json` it prints the JSON lines instead. The same command resumes after a crash or a reboot. A batch out of band opens the next loop and stops; run the command again for that loop |
 
-Exit codes: 0 done, 1 a model step could not run (stop, resume later), 2 refusal, 3 batch out of band. A third
+From `cmd`, the launcher `scripts/report-ugs-correction.bat` (help: `report-ugs-correction ?`) holds no logic: it finds the interpreter (this clone's `.venv-skills`, else the main clone's, never PATH) and calls `auto`:
+
+```bat
+report-ugs-correction "C:\path\to\reports" --work "C:\path\to\reports\_correction3"
+```
+
+Exit codes: 0 done, 1 a model step could not run (stop, resume later), 2 refusal, 3 batch out of band. Each `run` also writes `run_done.json` in the work folder when it ends (keys: `loop`, `exit_code`, `reports`, `open_steps`, `blocked_steps`, `stopped_at`), so a stopped session reads the outcome once. A third
 loop needs `--allow-third` after the professor's answer.
 
 ## Files
@@ -91,10 +223,22 @@ what the vision role reads on a figure of any kind (a chart, a Gantt chart, a CA
 figures are graded, and always writes a reason; a failed probe leaves the model-judged figure criteria `not_run`,
 it does not stop the run. Any figure of a report is classified into one schema kind: `chart` (curves, bars, budget
 charts, S-curves), `gantt`, `diagram` (UML, SysML, architectures, block diagrams, breakdown structures),
-`flowchart` (flowcharts, logigrams, activity diagrams), `technical_drawing` (CAD, PCB, schematics), `photo`, or
-`other` (tables such as a budget or a timesheet, a Kanban board, a screenshot). The kind decides which criteria are
+`flowchart` (flowcharts, logigrams, activity diagrams), `technical_drawing` (2D CAD, PCB, mechanical drawings), `circuit`
+(electrical or electronic circuits and schematics), `cad_3d` (3D models and renderings), `console` (text printed by a
+program: a console or terminal output, a log, a code listing), `photo`, or `table` (a grid of rows and columns, such as a
+budget or a timesheet), `other` (a Kanban board). A Simulink or MATLAB scope window with curves is a `chart` and a Simulink
+model is a `diagram`. A titled figure that the grid rule of the preparation read as a table (`title_kind_mismatch:
+"table_titled_figure"`, source `script`) is cleared when the vision model names one of `extraction.vision_veto_kinds` of
+`figure_criteria.json` (`chart`, `diagram`, `flowchart`, `technical_drawing`, `circuit`, `cad_3d`, `console`, `photo`; never
+`table`, `gantt` or `other`): the record keeps `title_kind_script_flag` and `title_kind_cleared_by: "vision"` and the figure
+is judged on its own kind (owner, 2026-12-07, plan 40; measured on the real model: the confirmed tables of the first R01 are
+named `table`, except one named `gantt` and one `other`). The kind decides which criteria are
 judged: axes and legend only for a chart, arrows and signals for a diagram or a flowchart, the general criteria
-(caption, resolution, text size, citation) for every kind. The words a professor writes as the expected kind
+(caption, resolution, text size, citation) for every kind. A figure call is answered under a per-figure schema
+(`ugs_figures.figure_item_schema`) that forces every sent criterion exactly once by id, so an answer omitting one
+is refused and asked again, and a criterion that does not apply to the named kind is `not_applicable` whatever
+the answer holds (never `no_answer`; measured 2026-11-28 on R01, the 8 `no_answer` figures were omitted criteria
+accepted by a subset-tolerant schema, not vision failures). The words a professor writes as the expected kind
 (`UML`, `Kanban`, `S-curve`, ...) are mapped to these kinds by `vision.kind_aliases` of the configuration.
 
 The token count that checks a prompt against the window waits `driver.count_timeout_s` seconds (measured
@@ -108,13 +252,47 @@ or an error text.
 ## Scripts
 
 `ugs_driver.py` (command line), `ugs_run.py` (the steps of one report), `ugs_ledger.py` (the step ledger),
-`ugs_grade.py`, `ugs_audit.py`, `ugs_language.py`, `ugs_figures.py`, `ugs_assemble.py` (one module per step),
+`ugs_grade.py`, `ugs_audit.py`, `ugs_retry.py` (`run --retry-blocked`), `ugs_blocked.py` (the lines under a `failed` or `blocked` report in the `auto` output: the blocked ledger line, its code, why and which file, from `assets/blocked_reasons.json`), `ugs_language.py`, `ugs_figures.py`, `ugs_assemble.py` (one module per step),
 `ugs_bridge.py` (the model call, reusing the bridge helpers of `loop-engineer`), `ugs_text.py`, `ugs_config.py`,
 `report_prepare.py`, `rubric_check.py`, `grade_total.py`, `batch_stats.py`, `ref_check.py`, `pdf_annotate.py`,
-`pdf_annex.py`, `vision_probe.py`. Each has an offline test in `scripts/Test/`.
+`pdf_annex.py`, `vision_probe.py`, `crossref_checks.py`, `front_pages.py`, `front_matter.py`, `count_check.py`,
+`count_loop.py`, `table_image.py`. Each has an offline test in `scripts/Test/`.
+
+## Recomputing a score (plan 29)
+
+Anyone can recompute every section score and the final score from a JSON file of element verdicts, with the same
+functions the grade step uses, and the run stops before writing the annotated PDF when a stored score is not
+reproduced (`score_not_reproduced`). The input is `grade.json` itself or a hand-written file of the same shape:
+
+```bash
+python .claude/skills/work-ugs-audit/scripts/grade_total.py rubric.json my_grade.json --recompute --json
+python .claude/skills/work-ugs-audit/scripts/grade_total.py rubric.json my_grade.json --recompute --write out.json --yes
+```
+
+```json
+{"report_id": "R01", "items": [{"item_id": "I01", "status": "rated",
+  "elements": [{"id": "E1", "verdict": "present"}, {"id": "E2", "verdict": "present"},
+               {"id": "E3", "verdict": "present"}, {"id": "E4", "verdict": "partial"}]}]}
+```
+
+Exit 0 when every stored score matches (or none is stored), 1 on a mismatch, 2 on a refusal (an unknown verdict, an element
+count or id set that differs from the rubric's elements of the item). An item with no elements keeps its stored score and is
+reported `not_recomputed`; elements with no stored score are reported `no_stored_score`. `--write` names a new file and
+writes only with `--yes`.
+
+The recomputation trusts the stored `effective` and `verified` fields of each element: a hand edit of both passes the
+check. It guards against a stored score that disagrees with its elements, not against edited elements; the rubric's
+checklist is the protection against an element the model invents. A mismatch stops the run with `score_not_reproduced`,
+whose message names the remedy: rerun the section scores with `grade_total.py RUBRIC GRADE --recompute --write OUT --yes`,
+then rerun assemble on OUT.
 
 ## Limits
 
+- Measured 2026-11-25 on two real reports: the titled figure and table numbers matched their lists, but a scanned
+  page and a Simulink diagram, both without a title, were taken for untitled tables by the grid rule. They count
+  nowhere and are listed as untitled; read them in `figures/untitled/`.
+- The front pages are found from their headings; a list of figures whose heading sits mid-page is read from the
+  contents pages that hold it. A front page the code does not know is passed through until the first body page.
 - Local models only, so the quality of a grade is that of the adopted models. The audit and the batch
   calibration exist to expose a spread, not to remove it; the professor decides.
 - The marker sentence test proves a sentence of a report never reaches an output or the ledger; it does not

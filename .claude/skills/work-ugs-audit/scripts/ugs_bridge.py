@@ -18,6 +18,26 @@ from bridge_images import ImageError, attach_images
 logger = logging.getLogger(__name__)
 
 
+def _truncate_count_over_budget(window: int) -> None:
+    """
+    Purpose: Raise NotRun("over_budget") for the truncation signature.
+    Details: When the prompt exceeds the window the bridge's own truncation guard raises
+        BridgeError.  This helper translates it into a NotRun that the grader understands,
+        so the whole-report count falls through to keyword page selection.
+    Inputs:
+        window (int): The context window (num_ctx) the probe was called with.
+    Outputs:
+        Never returns: raises NotRun("over_budget").
+    Raises:
+        NotRun: kind "over_budget" with a fixed reason that names the window and the
+            truncation signature (num_ctx // 2 + 2), never any report text.
+    """
+    sig = window // 2 + 2
+    raise NotRun("over_budget",
+                 f"prompt exceeds the context window ({window}); "
+                 f"the daemon truncated the probe to {sig} tokens (num_ctx // 2 + 2)")
+
+
 class NotRun(RuntimeError):
     """Raised when a model call cannot be completed."""
     def __init__(self, kind: str, reason: str):
@@ -257,6 +277,11 @@ class OllamaDeps:
     def count(self, prompt: str, tag: str, window: int) -> int:
         """
         Purpose: Count tokens in a prompt.
+        Details: When the prompt exceeds the window the bridge's truncation guard (R56 in
+            ollama_bridge) raises PromptTruncatedError (32 771 = 65 536 // 2 + 2 is the signature).
+            Only that subclass is translated to NotRun("over_budget"), so the grader falls through
+            to keyword page selection. Every other error, a plain BridgeError included (a dead
+            daemon, a timeout, a bad reply), still flows through classify_transport_error unchanged.
         Inputs:
             prompt (str): The prompt text.
             tag (str): The model tag.
@@ -264,11 +289,21 @@ class OllamaDeps:
         Outputs:
             int: The token count.
         Raises:
-            NotRun: If the count fails.
+            NotRun: If the count fails.  Kind "over_budget" for truncation, otherwise from
+                classify_transport_error ("unreachable", "timeout", "bad_request").
         """
         try:
             return self._get_bridge().probe_prompt_tokens(prompt, tag, window, timeout=self.count_timeout_s)
+        except NotRun as e:
+            # Already classified by the bridge itself; propagate without rewrapping.
+            raise
         except Exception as e:
+            # Only the truncation refusal (PromptTruncatedError, a BridgeError subclass) is over_budget.
+            # A plain BridgeError from a dead daemon, a timeout or a bad reply keeps its kind.
+            bridge = self._get_bridge()
+            truncated_cls = getattr(bridge, "PromptTruncatedError", None)
+            if truncated_cls is not None and isinstance(e, truncated_cls):
+                return _truncate_count_over_budget(window)
             raise classify_transport_error(e) from e
 
     def payload(self, prompt: str, tag: str, window: int, schema: Dict[str, Any], reserve: int) -> Dict[str, Any]:

@@ -1,0 +1,27 @@
+{
+  "provenance": "written 2026-12-06 at the owner's request: a report that ends failed or with blocked steps names, for each blocked ledger line, why and which file holds the result. Plain English sentences for the notes the steps write; a note not listed here is printed as its code alone. Chosen by the author, not measured.",
+  "files": {
+    "grade": "grade.json",
+    "language": "language.json",
+    "figures": "figures.json",
+    "audit": "grade.json",
+    "assemble": ""
+  },
+  "reasons": [
+    {"prefix": "error=", "text": "an unexpected error stopped this step; a plain resume runs it again"},
+    {"prefix": "flags=", "text": "an older ledger line: the auditor disagreed after the regrade; since 2026-12-07 a disagreement no longer blocks, run --retry-blocked to close this line"},
+    {"prefix": "disagree=", "text": "the auditor disagrees with these items after the regrade: both notes are kept and the professor decides, the reasons are in grade.json"},
+    {"prefix": "not_run=", "text": "the audit did not run for these items; run --retry-blocked to audit them again"},
+    {"prefix": "pages=", "text": "language pages did not run; run --retry-blocked to send only those pages again"},
+    {"prefix": "vision_not_ok", "text": "the vision model is not validated, so the figures were judged by script only"},
+    {"prefix": "evidence_missing", "text": "the grader gave no usable evidence for this item; run --retry-blocked to grade it again"},
+    {"prefix": "over_budget", "text": "the prompt does not fit the context window of the model"},
+    {"prefix": "section_too_large", "text": "the pages of the section of this item do not fit the context window; the item is never graded on fewer pages"},
+    {"prefix": "section_pages_missing", "text": "no page of the section of this item is in the report; give the item a heading with sections --assign, then run --retry-blocked"},
+    {"prefix": "section_not_found", "text": "no heading of the report holds this item; give it a heading with sections --assign then run --retry-blocked, or grade it by hand"},
+    {"prefix": "section_conflict", "text": "two items were given the same section; give one of them another heading with sections --assign, then run --retry-blocked"},
+    {"prefix": "section_invalid", "text": "the locate answer for this item was refused; give it a heading with sections --assign, then run --retry-blocked"},
+    {"prefix": "unreachable", "text": "the model server did not answer"},
+    {"prefix": "not_run", "text": "the model did not answer usably for this item (window, format or transport); run --retry-blocked to try again"}
+  ]
+}

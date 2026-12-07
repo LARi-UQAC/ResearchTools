@@ -1,8 +1,16 @@
+import json
 import sys
+import tempfile
 from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# ugs_bridge imports bridge_text and bridge_images from the loop-engineer scripts folder.
+_LOOP_ENGINEER_SCRIPTS = Path(__file__).resolve().parent.parent.parent.parent / 'loop-engineer' / 'scripts'
+if _LOOP_ENGINEER_SCRIPTS.exists() and str(_LOOP_ENGINEER_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_LOOP_ENGINEER_SCRIPTS))
+from ugs_bridge import NotRun
 
 from ugs_text import (
     PromptError,
@@ -17,7 +25,9 @@ from ugs_text import (
     read_pages,
     load_prompts,
     load_schemas,
+    load_section_terms,
 )
+SECTION_TERMS_FILE = Path(__file__).resolve().parent.parent.parent / 'assets' / 'section_terms.json'
 
 
 class TestUgsText(unittest.TestCase):
@@ -274,6 +284,113 @@ class TestUgsText(unittest.TestCase):
             load_schemas(path, ["missing_key"])
         self.assertIn("missing_key", str(ctx.exception))
         path.unlink()
+
+
+class TestSectionTermsAndAppendices(unittest.TestCase):
+    """Plan 25 task 2: appendix pages after the references are body pages, and a section term selects its page.
+    Every text is fictitious (R34); the terms file is written in a temporary folder (R21)."""
+
+    def count(self, text):
+        """Count the words of a text as the token proxy."""
+        return len(text.split())
+
+    def test_appendix_pages_after_references_are_body(self):
+        pages = ["Intro text.", "## References\n[1] Fictitious Author, 2020.", "## Annexe A\nBilan fictif des heures."]
+        body, refs = split_body_and_references(pages)
+        self.assertIn("Bilan fictif des heures.", body)
+        self.assertEqual([ref["text"] for ref in refs], ["[1] Fictitious Author, 2020."])
+
+    def test_an_appendix_heading_may_follow_a_title_but_a_body_mention_is_not_one(self):
+        from ugs_text import _is_appendix_heading
+        self.assertTrue(_is_appendix_heading("## Bilan Annexe A : fiche fictive"))
+        self.assertFalse(_is_appendix_heading("Voir l'Annexe A pour la fiche fictive."))
+
+    def test_a_section_term_selects_its_page(self):
+        long_page = "## Introduction\n" + " ".join(["mot"] * 60)
+        pages = [long_page, "## Bilan heures\nFiche fictive."]
+        item = {"id": "I07", "title": "Analyse des feuilles de temps", "max_points": 0.5}
+        terms = [["feuilles de temps", "bilan des heures", "heures", "timesheet"]]
+        self.assertEqual(select_pages(item, pages, 40, self.count, 3, []), [])
+        self.assertEqual(select_pages(item, pages, 40, self.count, 3, terms), [2])
+
+    def test_the_section_terms_file_is_read_and_a_missing_key_is_named(self):
+        folder = Path(tempfile.mkdtemp())
+        good = folder / "terms.json"
+        good.write_text(json.dumps({"groups": [["budget", "courbe en S"]]}), encoding="utf-8")
+        self.assertEqual(load_section_terms(good), [["budget", "courbe en S"]])
+        bad = folder / "broken.json"
+        bad.write_text(json.dumps({"other": []}), encoding="utf-8")
+        with self.assertRaises(ValueError) as raised:
+            load_section_terms(bad)
+        self.assertIn("groups", str(raised.exception))
+        self.assertTrue(load_section_terms(SECTION_TERMS_FILE))
+
+
+class TestSelectPagesNotRunFallThrough(unittest.TestCase):
+    """The whole-report count raises NotRun("over_budget"); select_pages must fall through to keyword selection."""
+
+    PAGES = [
+        "# Introduction\nTexte court",
+        "# Analyse des risques\nTexte court",
+        "# Conclusion\nTexte court",
+    ]
+    ITEM = {"id": "I01", "title": "Revue", "max_points": 1,
+            "text": "## 1. Revue (/1)\n\nAnalyser les risques du projet."}
+
+    @staticmethod
+    def _count_raising_on_whole_report(kind):
+        # A single page counts normally; the whole report (several page markers) raises the real NotRun.
+        def count(text):
+            if text.count("### Page") > 1:
+                raise NotRun(kind, "x")
+            return len(text.split())
+        return count
+
+    def test_over_budget_on_the_whole_report_selects_keyword_pages_without_a_name_error(self):
+        chosen = select_pages(self.ITEM, self.PAGES, 10,
+                              self._count_raising_on_whole_report("over_budget"), 3)
+        self.assertEqual(chosen, [2])
+
+    def test_over_budget_fall_through_keeps_page_order_within_budget(self):
+        pages = ["# Risques\nA", "# Autre\nB", "# Risques projet\nC"]
+        item = {"id": "I01", "title": "Risques projet", "max_points": 1, "criteria": [], "checklist": []}
+        chosen = select_pages(item, pages, 14, self._count_raising_on_whole_report("over_budget"), 3)
+        self.assertEqual(chosen, [1, 3])
+
+    @staticmethod
+    def _count_with_one_giant_page(kind):
+        # A report whose page 2 alone is larger than the window: the count of that page is refused by the bridge.
+        def count(text):
+            if "GIANT" in text:
+                raise NotRun(kind, "x")
+            if text.count("### Page") > 1:
+                raise NotRun("over_budget", "x")
+            return len(text.split())
+        return count
+
+    def test_a_single_page_larger_than_the_window_is_a_named_error_never_a_skipped_page(self):
+        # Measured 2026-12-06 on a real report: one page of 92218 tokens against a window of 65536 raised a bare
+        # over_budget out of select_pages. Owner: a page is never ignored, so the error names the page.
+        pages = ["# Risques\nA", "# Risques GIANT\nB", "# Risques projet\nC"]
+        item = {"id": "I01", "title": "Risques projet", "max_points": 1, "criteria": [], "checklist": []}
+        with self.assertRaises(NotRun) as caught:
+            select_pages(item, pages, 30, self._count_with_one_giant_page("over_budget"), 3)
+        self.assertEqual(caught.exception.kind, "page_too_large")
+        self.assertIn("page 2", caught.exception.reason)
+        self.assertFalse(caught.exception.retryable)
+
+    def test_a_page_whose_count_fails_for_another_reason_still_propagates(self):
+        pages = ["# Risques\nA", "# Risques GIANT\nB"]
+        item = {"id": "I01", "title": "Risques projet", "max_points": 1, "criteria": [], "checklist": []}
+        with self.assertRaises(NotRun) as caught:
+            select_pages(item, pages, 30, self._count_with_one_giant_page("unreachable"), 3)
+        self.assertEqual(caught.exception.kind, "unreachable")
+
+    def test_a_notrun_of_another_kind_still_propagates(self):
+        with self.assertRaises(NotRun) as ctx:
+            select_pages(self.ITEM, self.PAGES, 10,
+                         self._count_raising_on_whole_report("unreachable"), 3)
+        self.assertEqual(ctx.exception.kind, "unreachable")
 
 
 if __name__ == '__main__':

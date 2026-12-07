@@ -169,5 +169,191 @@ class TestPdfAnnex(unittest.TestCase):
         self.assertEqual(fake.read_bytes(), b"plain text, not a pdf")
 
 
+LABELS_FILE = Path(__file__).parent.parent.parent / "assets" / "annex_labels.json"
+MODELS = {"corrector": {"role": "role-a", "model": "tag-a"}, "auditor": {"role": "role-b", "model": "tag-b"}}
+
+
+def _entry(loop, grade_items, total, models=MODELS):
+    """One loop of the history of an annex: its grade, its totals and its models file (fictitious data)."""
+    return {"loop": loop, "grade": {"items": grade_items}, "totals": {"total": total}, "models": models}
+
+
+def _graded(item_id, score, audit_score=None, status="rated"):
+    """One grade record of a fictitious item, with the auditor's note when there is one."""
+    record = {"item_id": item_id, "status": status, "score": score, "comment": "ok"}
+    if audit_score is not None:
+        record["audit_score"] = audit_score
+    return record
+
+
+class TestAnnexScoreColumns(unittest.TestCase):
+    """Plan 36, owner 2026-12-07: two notes per item and per loop, the corrector's and the auditor's, each column
+    headed by its role and its model; a later loop adds two revision columns; the professor decides."""
+
+    def setUp(self):
+        self.rubric = {"items": [{"id": "I01", "title": "Item one", "max_points": 10},
+                                 {"id": "I02", "title": "Item two", "max_points": 5}]}
+        self.fr = pdf_annex.load_labels(LABELS_FILE, "fr")
+        self.en = pdf_annex.load_labels(LABELS_FILE, "en")
+        self.loop1 = _entry(1, [_graded("I01", 8.75, 8.0), _graded("I02", 4.0)], "12.75")
+        self.loop2 = _entry(2, [_graded("I01", 9.0, 9.0), _graded("I02", 4.5, 4.0)], "13.5")
+
+    def rows(self, history, labels=None):
+        current = history[-1]
+        return pdf_annex.render_rows(self.rubric, current["grade"], current["totals"], labels or self.fr,
+                                     history=history)
+
+    def test_loop_one_shows_the_corrector_note_then_the_auditor_note(self):
+        rows = self.rows([self.loop1])
+        first = rows.split("</tr>")[0]
+        self.assertIn("<td>8.75</td><td>8</td>", first)
+
+    def test_a_missing_auditor_note_is_a_dash_never_zero(self):
+        second = self.rows([self.loop1]).split("</tr>")[1]
+        self.assertIn("<td>4</td><td>-</td>", second)
+
+    def test_the_header_names_the_role_and_the_model_in_french(self):
+        header = pdf_annex.render_header(self.fr, [self.loop1])
+        for text in ("Correcteur", "tag-a", "Auditeur", "tag-b"):
+            self.assertIn(text, header)
+
+    def test_the_header_names_the_role_and_the_model_in_english(self):
+        header = pdf_annex.render_header(self.en, [self.loop1])
+        for text in ("Corrector", "tag-a", "Auditor", "tag-b"):
+            self.assertIn(text, header)
+        self.assertNotIn("Correcteur", header)
+
+    def test_a_loop_with_no_models_file_shows_the_role_name(self):
+        header = pdf_annex.render_header(self.fr, [_entry(1, [], "0", models=None)])
+        self.assertIn("Correcteur", header)
+        self.assertNotIn("tag-a", header)
+
+    def test_a_model_not_recorded_shows_the_role_of_the_loop_file(self):
+        header = pdf_annex.render_header(self.fr, [_entry(1, [], "0", models={
+            "corrector": {"role": "role-a", "model": None}, "auditor": {"role": "role-b", "model": None}})])
+        self.assertIn("role-a", header)
+        self.assertIn("role-b", header)
+
+    def test_loop_two_adds_two_revision_columns_after_the_first_two(self):
+        header = pdf_annex.render_header(self.fr, [self.loop1, self.loop2])
+        self.assertEqual(header.count("<th"), 1 + 4 + 2)  # item, four notes, status, comment
+        self.assertEqual(header.count("Révision 1"), 2)
+        self.assertLess(header.index("Correcteur"), header.index("Révision 1"))
+
+    def test_revision_numbers_follow_the_loops(self):
+        loop3 = _entry(3, [_graded("I01", 9.5, 9.5)], "14")
+        header = pdf_annex.render_header(self.en, [self.loop1, self.loop2, loop3])
+        self.assertEqual((header.count("Revision 1"), header.count("Revision 2")), (2, 2))
+
+    def test_loop_two_rows_carry_four_notes_from_the_two_loops(self):
+        first = self.rows([self.loop1, self.loop2]).split("</tr>")[0]
+        self.assertIn("<td>8.75</td><td>8</td><td>9</td><td>9</td>", first)
+
+    def test_the_total_row_has_a_total_for_each_score_column(self):
+        last = self.rows([self.loop1, self.loop2]).strip().split("<tr>")[-1]
+        self.assertIn("Total", last)
+        self.assertIn("<td>12.75</td>", last)
+        self.assertIn("<td>13.5</td>", last)
+
+    def test_the_auditor_total_is_a_dash_when_an_item_has_no_auditor_note(self):
+        last = self.rows([self.loop1]).strip().split("<tr>")[-1]
+        self.assertIn("<td>12.75</td><td>-</td>", last)
+
+    def test_the_auditor_total_adds_the_notes_when_every_item_has_one(self):
+        loop = _entry(1, [_graded("I01", 8.75, 8.0), _graded("I02", 4.0, 3.5)], "12.75")
+        last = self.rows([loop]).strip().split("<tr>")[-1]
+        self.assertIn("<td>12.75</td><td>11.5</td>", last)
+
+    def test_an_item_the_corrector_did_not_grade_shows_its_status_and_a_dash(self):
+        loop = _entry(1, [_graded("I01", None, status="not_run"), _graded("I02", 4.0, 4.0)], "4")
+        first = self.rows([loop]).split("</tr>")[0]
+        self.assertIn("<td>Non exécuté</td><td>-</td>", first)
+
+    def test_the_comment_of_the_current_loop_is_unchanged(self):
+        self.assertIn("ok", self.rows([self.loop1, self.loop2]).split("</tr>")[0])
+
+    def test_widths_add_up_to_one_hundred_and_the_comment_keeps_its_minimum(self):
+        minimum = self.fr["comment_min_percent"]
+        for loops in (1, 2, 3):
+            widths = pdf_annex.column_widths(self.fr, 2 * loops)
+            total = widths["item"] + widths["status"] + widths["comment"] + widths["score"] * 2 * loops
+            self.assertAlmostEqual(total, 100, delta=0.05, msg="%d loops" % loops)
+            self.assertGreaterEqual(widths["comment"], minimum - 0.05, "%d loops" % loops)
+
+    def test_a_single_note_column_keeps_the_widths_of_before(self):
+        widths = pdf_annex.column_widths(self.fr, 1)
+        fixed = self.fr["column_widths_percent"]
+        self.assertEqual((widths["item"], widths["score"], widths["status"]),
+                         (fixed["item"], fixed["score"], fixed["status"]))
+        self.assertAlmostEqual(widths["comment"], 100 - sum(fixed.values()), delta=0.01)
+
+    def test_a_history_needs_labels(self):
+        with self.assertRaises(pdf_annex.AnnexError):
+            pdf_annex.render_rows(self.rubric, self.loop1["grade"], self.loop1["totals"], None,
+                                  history=[self.loop1])
+
+    def test_without_a_history_the_old_four_cell_row_is_kept(self):
+        rows = pdf_annex.render_rows(self.rubric, self.loop1["grade"], self.loop1["totals"], self.fr)
+        self.assertEqual(rows.split("</tr>")[0].count("<td>"), 4)
+
+    def test_the_shipped_template_gives_the_html_its_header_and_no_placeholder(self):
+        template = (LABELS_FILE.parent / "annex.template.html").read_text(encoding="utf-8")
+        html = pdf_annex.build_html(template, self.rows([self.loop1, self.loop2]), "R01", 2, "13.5", self.fr,
+                                    history=[self.loop1, self.loop2])
+        self.assertNotIn("{{", html)
+        self.assertIn("Révision 1", html)
+
+    def test_the_annex_with_two_loops_is_appended_to_a_pdf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "report.pdf"
+            make_report(pdf, [{"text": "Page 1 content", "font_size": 12}])
+            template = (LABELS_FILE.parent / "annex.template.html").read_text(encoding="utf-8")
+            html = pdf_annex.build_html(template, self.rows([self.loop1, self.loop2]), "R01", 2, "13.5", self.fr,
+                                        history=[self.loop1, self.loop2])
+            self.assertGreater(pdf_annex.append_annex(pdf, html), 0)
+
+    def test_a_label_file_without_the_new_labels_is_named(self):
+        data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))
+        del data["fr"]["corrector"]
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "labels.json"
+            broken.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(pdf_annex.AnnexError) as raised:
+                pdf_annex.load_labels(broken, "fr")
+        self.assertIn("corrector", str(raised.exception))
+
+    def test_the_corrector_total_is_formatted_like_the_other_figures(self):
+        loop = _entry(1, [_graded("I01", 8.75, 8.0), _graded("I02", 4.0, 3.5)], "17.50")
+        last = self.rows([loop]).strip().split("<tr>")[-1]
+        self.assertIn("<td>17.5</td>", last)
+
+    def test_a_total_with_more_places_than_the_figures_keeps_its_exact_value(self):
+        # Review round 2: the annex must not show a total the totals file does not hold.
+        loop = _entry(1, [_graded("I01", 8.75, 8.0), _graded("I02", 4.0, 3.5)], "17.1255")
+        last = self.rows([loop]).strip().split("<tr>")[-1]
+        self.assertIn("<td>17.1255</td>", last)
+
+    def test_the_header_font_comes_from_the_layout_data(self):
+        self.assertIn("font-size:%gpt" % self.fr["note_header_font_pt"], pdf_annex.render_header(self.fr, [self.loop1]))
+        data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))
+        del data["layout"]["note_header_font_pt"]
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "labels.json"
+            broken.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(pdf_annex.AnnexError) as raised:
+                pdf_annex.load_layout(broken)
+        self.assertIn("note_header_font_pt", str(raised.exception))
+
+    def test_a_layout_without_the_comment_minimum_is_named(self):
+        data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))
+        del data["layout"]["comment_min_percent"]
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "labels.json"
+            broken.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(pdf_annex.AnnexError) as raised:
+                pdf_annex.load_layout(broken)
+        self.assertIn("comment_min_percent", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

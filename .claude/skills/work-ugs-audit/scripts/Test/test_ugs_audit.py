@@ -11,7 +11,7 @@ _LOOP_ENGINEER_SCRIPTS = _SCRIPTS_DIR.parent.parent / "loop-engineer" / "scripts
 if _LOOP_ENGINEER_SCRIPTS.exists() and str(_LOOP_ENGINEER_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_LOOP_ENGINEER_SCRIPTS))
 
-from ugs_audit import audit_report, audit_item
+from ugs_audit import audit_report, audit_item, audit_fingerprint
 from ugs_bridge import NotRun
 from ugs_text import StepContext
 from ugs_grade import grade_item
@@ -34,7 +34,9 @@ def make_ctx():
     return StepContext(
         prompts={
             "audit_item": "AUDIT {{ITEM}} {{GRADE_RECORD}} {{EVIDENCE_PAGES}}",
-            "grade_item": "GRADE {{ITEM}} {{SECTIONS}} {{LEVELS}} {{LANGUAGE_OF_REPORT}} {{CALIBRATION_NOTE}}"
+            "grade_item": "GRADE {{ITEM}} {{SECTIONS}} {{LEVELS}} {{LANGUAGE_OF_REPORT}} {{CALIBRATION_NOTE}}",
+            # The retry template of a model-named item with too few elements (review round 1, finding 7).
+            "retry_grade_item": "## fr_few\nFew.\n\n## en_few\nFew.\n"
         },
         schemas={
             "audit_item": {"type": "object"},
@@ -56,6 +58,7 @@ class TestAuditItem(unittest.TestCase):
         self.record = {
             "item_id": "I01",
             "status": "rated",
+            "level": "complete_correct",
             "score": 8.0,
             "comment": "Good",
             "evidence": [{"page": 1, "quote": "text"}],
@@ -90,12 +93,39 @@ class TestAuditItem(unittest.TestCase):
             audit_item(self.item, self.record, self.pages, call, self.ctx)
         self.assertEqual(ctx.exception.kind, "unreachable")
 
-    def test_evidence_pages_are_the_pages_named_by_the_evidence(self):
+    def test_the_prompt_carries_the_level_and_the_element_verdicts(self):
+        # Review round 1, decision 4: the auditor checks the level and the verdicts, not a summary of them.
+        record = dict(self.record, level="partial", model_score="present 1, partial 0, absent 1",
+                      elements=[{"element": "a", "verdict": "present", "page": 1},
+                                {"element": "b", "verdict": "absent", "page": None}])
+        call = FakeCall([{"verdict": "agree", "reason": "ok", "elements": ["present", "absent"]}])
+        audit_item(self.item, record, self.pages, call, self.ctx)
+        prompt = call.prompts[0]
+        self.assertIn('"level": "partial"', prompt)
+        self.assertIn('"verdict": "absent"', prompt)
+        self.assertNotIn("present 1, partial 0", prompt)
+
+    def test_a_reason_kept_from_an_earlier_audit_never_reaches_the_next_prompt(self):
+        # 2026-12-06: audit_reason and audit_regrade_reason are for the professor; an auditor that read the reason of
+        # the previous audit would no longer judge the grade on its own.
+        record = dict(self.record, audit_reason="REASON_ONE", audit_regrade_reason="REASON_TWO",
+                      audit_fingerprint="abc")
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(self.item, record, self.pages, call, self.ctx)
+        self.assertNotIn("REASON_ONE", call.prompts[0])
+        self.assertNotIn("REASON_TWO", call.prompts[0])
+
+    def test_the_cited_pages_are_always_sent(self):
+        # Review round 2, item 5: the cited pages are joined with the selection, so the cited page is always there.
         call = FakeCall([{"verdict": "agree", "reason": "ok"}])
         audit_item(self.item, self.record, self.pages, call, self.ctx)
-        prompt = call.prompts[0]
-        self.assertIn("text on page 1", prompt)
-        self.assertNotIn("text on page 2", prompt)
+        self.assertIn("text on page 1", call.prompts[0])
+
+    def test_each_quote_is_paired_with_its_element_name(self):
+        record = dict(self.record, evidence=[{"element": "Method named", "page": 1, "quote": "text on page one"}])
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(self.item, record, self.pages, call, self.ctx)
+        self.assertIn("- Method named (page 1): text on page one", call.prompts[0])
 
     def test_audit_item_skips_an_evidence_page_that_is_not_an_int(self):
         bad_records = [
@@ -126,6 +156,7 @@ class TestAuditReport(unittest.TestCase):
                 {
                     "item_id": "I01",
                     "status": "rated",
+                    "level": "complete_correct",
                     "score": 8.0,
                     "comment": "Good",
                     "evidence": [{"page": 1, "quote": "text"}],
@@ -150,13 +181,13 @@ class TestAuditReport(unittest.TestCase):
         # Auditor agrees with new record
         call = FakeCall([
             {"verdict": "disagree", "reason": "bad"}, # Audit 1
-            {"status": "rated", "score": 9.0, "comment": "Better", "evidence": [{"page": 1, "quote": "text"}]}, # Regrade
-            {"verdict": "agree", "reason": "ok"} # Audit 2
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"}, # Regrade
+            {"verdict": "agree", "reason": "ok", "elements": ["present"]} # Audit 2
         ])
         result = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")
         item = result["items"][0]
         self.assertEqual(item["audit"], "agree")
-        self.assertEqual(item["score"], 9.0)
+        self.assertEqual(item["score"], 10)  # every element present: the whole maximum (2026-11-27)
         self.assertFalse(item["flag"])
 
     def test_disagree_twice_keeps_the_first_record_and_flags(self):
@@ -165,14 +196,64 @@ class TestAuditReport(unittest.TestCase):
         # Auditor disagrees again
         call = FakeCall([
             {"verdict": "disagree", "reason": "bad"}, # Audit 1
-            {"status": "rated", "score": 9.0, "comment": "Better", "evidence": [{"page": 1, "quote": "text"}]}, # Regrade
-            {"verdict": "disagree", "reason": "still bad"} # Audit 2
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"}, # Regrade
+            {"verdict": "disagree", "reason": "still bad", "elements": ["absent"]} # Audit 2
         ])
         result = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")
         item = result["items"][0]
         self.assertEqual(item["audit"], "disagree")
         self.assertEqual(item["score"], 8.0) # Original score
         self.assertTrue(item["flag"])
+
+    def test_a_flagged_disagreement_keeps_both_reasons_of_the_auditor(self):
+        # 2026-12-06 (R01 acceptance, owner): a flag must explain itself. The reason of the first audit is about the
+        # record that is kept, the reason of the second one is about the regrade that was dropped.
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "still bad", "elements": ["absent"]},
+        ])
+        item = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit_reason"], "bad")
+        self.assertEqual(item["audit_regrade_reason"], "still bad")
+
+    def test_an_agreement_carries_no_reason(self):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        item = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")["items"][0]
+        self.assertNotIn("audit_reason", item)
+        self.assertNotIn("audit_regrade_reason", item)
+
+    def test_a_disagreement_settled_by_the_regrade_carries_no_stale_reason(self):
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "agree", "reason": "ok", "elements": ["present"]},
+        ])
+        item = audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit"], "agree")
+        self.assertNotIn("audit_reason", item)
+
+    def test_a_disagreement_with_its_reason_is_not_audited_again(self):
+        record = dict(self.grade["items"][0], audit="disagree", flag=True, audit_reason="bad")
+        record["audit_fingerprint"] = audit_fingerprint(record)
+        grade = dict(self.grade, items=[record])
+        item = audit_report(self.rubric, self.pages, grade, FakeCall([]), self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit_reason"], "bad")
+
+    def test_a_disagreement_saved_without_its_reason_is_audited_again(self):
+        # A grade written before the reason was kept: no model call would give the reason, so the item is audited
+        # again once and the reason lands in the record.
+        record = dict(self.grade["items"][0], audit="disagree", flag=True)
+        record["audit_fingerprint"] = audit_fingerprint(record)
+        grade = dict(self.grade, items=[record])
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "found now"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "found again", "elements": ["absent"]},
+        ])
+        item = audit_report(self.rubric, self.pages, grade, call, self.ctx, "en", "")["items"][0]
+        self.assertEqual(item["audit_reason"], "found now")
+        self.assertEqual(item["audit_regrade_reason"], "found again")
 
     def test_not_applicable_and_not_run_items_are_not_audited(self):
         grade_na = {
@@ -232,8 +313,8 @@ class TestAuditReport(unittest.TestCase):
         # Disagree -> Regrade -> Agree
         call = FakeCall([
             {"verdict": "disagree", "reason": "specific_reason"},
-            {"status": "rated", "score": 9.0, "comment": "Better", "evidence": [{"page": 1, "quote": "text"}]},
-            {"verdict": "agree", "reason": "ok"}
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1, "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "agree", "reason": "ok", "elements": ["present"]}
         ])
         audit_report(self.rubric, self.pages, self.grade, call, self.ctx, "en", "calibration_note")
         
@@ -260,6 +341,7 @@ class TestAuditTimeoutIsOneItem(unittest.TestCase):
             return {
                 "item_id": item_id,
                 "status": "rated",
+                "level": "complete_correct",
                 "score": 8.0,
                 "comment": "Good",
                 "evidence": [{"page": 1, "quote": "text"}],
@@ -291,7 +373,7 @@ class TestMissingInTheAudit(unittest.TestCase):
         self.item = {"id": "I01", "title": "Intro", "max_points": 10}
         self.pages = ["text on page 1", "text on page 2"]
         self.record = {
-            "item_id": "I01", "status": "rated", "score": 5, "comment": "CMT_ONE",
+            "item_id": "I01", "status": "rated", "level": "attempted", "score": 5, "comment": "CMT_ONE",
             "evidence": [{"page": 1, "quote": "text"}], "missing": "MISS_ONE", "audit": "not_run", "flag": False,
         }
 
@@ -308,6 +390,535 @@ class TestMissingInTheAudit(unittest.TestCase):
         result = audit_report(rubric, self.pages, grade, call, self.ctx, "en", "")
         self.assertEqual(result["items"][0]["missing"], "MISS_ONE")
         self.assertEqual(result["items"][0]["comment"], "CMT_ONE")
+
+
+from unittest import mock as _mock
+
+_MIN_ELEMENTS = _mock.patch("ugs_grade.read_min_model_elements", return_value=1)
+
+
+def setUpModule():
+    """Pin the minimum of model-named elements to 1: these tests pin the audit rules (review round 1, finding 7)."""
+    _MIN_ELEMENTS.start()
+
+
+def tearDownModule():
+    _MIN_ELEMENTS.stop()
+
+
+class Killed(Exception):
+    """Stands for a process killed in the middle of the audit (fictitious, R21)."""
+
+
+def _rated(item_id, score=8.0):
+    """Return one fictitious rated grade record that is not audited yet."""
+    return {"item_id": item_id, "status": "rated", "level": "complete_correct", "score": score, "comment": "Good",
+            "evidence": [{"page": 1, "quote": "text"}], "audit": "not_run", "flag": False}
+
+
+class AuditResumeTest(unittest.TestCase):
+    """Plan 30 Task 1: the audit resumes at the first item not audited; an agree is kept, a not_run is retried."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.rubric = {"assessment_type": "lab_report", "total_points": 11,
+                       "items": [{"id": "I%02d" % n, "title": "T", "max_points": 1} for n in range(1, 12)]}
+        self.pages = ["text on page 1", "text on page 2"]
+
+    def test_a_run_killed_after_four_of_eleven_items_audits_seven_on_the_rerun(self):
+        grade = {"report_id": "R01", "loop": 1, "items": [_rated("I%02d" % n, 1.0) for n in range(1, 12)]}
+        saved = {}
+
+        def on_item(item_id, record):
+            saved[item_id] = record
+
+        # First run: four agree, then the process is killed during the fifth audit.
+        first = FakeCall([{"verdict": "agree", "reason": "ok"}] * 4 + [Killed()])
+        with self.assertRaises(Killed):
+            audit_report(self.rubric, self.pages, grade, first, self.ctx, "en", "", on_item)
+        self.assertEqual(len(saved), 4)
+        # The file as the run left it: the four audited records, the others as they were graded.
+        resumed = {"report_id": "R01", "loop": 1,
+                   "items": [saved.get(item["item_id"], item) for item in grade["items"]]}
+        second = FakeCall([{"verdict": "agree", "reason": "ok"}] * 7)
+        result = audit_report(self.rubric, self.pages, resumed, second, self.ctx, "en", "")
+        self.assertEqual(len(second.prompts), 7)
+        self.assertEqual([item["audit"] for item in result["items"]], ["agree"] * 11)
+
+    def test_an_agree_is_kept_and_a_not_run_is_retried(self):
+        agreed = dict(_rated("I01"), audit="agree", audit_fingerprint=audit_fingerprint(_rated("I01")))
+        retry = dict(_rated("I02"), audit="not_run")
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_report({"assessment_type": "lab_report", "total_points": 2, "items": [
+            {"id": "I01", "title": "T", "max_points": 1}, {"id": "I02", "title": "T", "max_points": 1}]},
+            self.pages, {"report_id": "R01", "loop": 1, "items": [agreed, retry]}, call, self.ctx, "en", "")
+        self.assertEqual(len(call.prompts), 1)
+        self.assertEqual([item["audit"] for item in result["items"]], ["agree", "agree"])
+
+    def test_a_record_whose_grade_changed_since_its_audit_is_audited_again(self):
+        audited = dict(_rated("I01", 8.0), audit="agree", audit_fingerprint=audit_fingerprint(_rated("I01", 8.0)))
+        edited = dict(audited, score=9.0)
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_report({"assessment_type": "lab_report", "total_points": 1, "items": [
+            {"id": "I01", "title": "T", "max_points": 1}]},
+            self.pages, {"report_id": "R01", "loop": 1, "items": [edited]}, call, self.ctx, "en", "")
+        self.assertEqual(len(call.prompts), 1)
+
+
+class TestAuditItemOverBudgetFallThrough(unittest.TestCase):
+    """audit_item reaches select_pages, whose whole-report count raises the real NotRun("over_budget")."""
+
+    def test_audit_item_completes_when_the_whole_report_is_over_budget(self):
+        from dataclasses import replace
+
+        def count(text):
+            # A whole report (several page markers) is over budget; a single page counts normally.
+            if text.count("### Page") > 1:
+                raise NotRun("over_budget", "x")
+            return len(text.split())
+
+        ctx = replace(make_ctx(), count=count)
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        record = {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0,
+                  "comment": "Good", "evidence": [{"page": 1, "quote": "text"}],
+                  "audit": "not_run", "flag": False}
+        pages = ["text on page 1", "text on page 2"]
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_item(item, record, pages, call, ctx)
+        self.assertEqual(result["verdict"], "agree")
+        self.assertEqual(len(call.prompts), 1)
+
+
+class TestAuditItemBudgetsItsWholePrompt(unittest.TestCase):
+    """2026-12-06 (plan 34): the audit of a report larger than the window budgets the template, the record JSON, the
+    quotes and the cited pages together, not the pages alone. Fictitious text only (R34)."""
+
+    @staticmethod
+    def _large_report(count_pages=10):
+        # Each page is 300 characters, 75 tokens with len // 4: ten pages are far over a 380-token budget.
+        # A heading that holds the item keyword ("Intro") makes every page a keyword match, so the keyword fill runs.
+        return [f"# Intro section {n}\n" + ("lorem ipsum dolor " * 17) for n in range(1, count_pages + 1)]
+
+    @staticmethod
+    def _small_ctx():
+        from dataclasses import replace
+        return replace(make_ctx(), window_tokens=400, reserve_tokens=20)
+
+    @staticmethod
+    def _record(cited_pages, quote="a fictitious quote of the grade"):
+        return {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0,
+                "comment": "Good", "audit": "not_run", "flag": False,
+                "evidence": [{"element": "Method", "page": n, "quote": quote} for n in cited_pages]}
+
+    def test_the_audit_prompt_of_a_large_report_stays_within_the_window_minus_reserve(self):
+        ctx = self._small_ctx()
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = self._large_report()
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record([2, 7]), pages, call, ctx)
+        self.assertLessEqual(ctx.count(call.prompts[0]), ctx.window_tokens - ctx.reserve_tokens)
+
+    def test_the_cited_pages_are_in_the_prompt_in_ascending_page_order(self):
+        import re
+        ctx = self._small_ctx()
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = self._large_report()
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record([7, 2]), pages, call, ctx)
+        shown = [int(n) for n in re.findall(r"### Page (\d+)", call.prompts[0])]
+        self.assertIn(2, shown)
+        self.assertIn(7, shown)
+        self.assertEqual(shown, sorted(shown))
+
+    def test_a_report_that_fits_whole_is_still_sent_whole(self):
+        # Control: the early path must not change for a report that fits with its template and record.
+        import re
+        ctx = self._small_ctx()
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = ["short page one", "short page two"]
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record([1]), pages, call, ctx)
+        shown = [int(n) for n in re.findall(r"### Page (\d+)", call.prompts[0])]
+        self.assertEqual(shown, [1, 2])
+
+    def test_cited_pages_alone_over_budget_are_bounded_and_the_first_are_kept(self):
+        # Ten evidence entries make the record and the quotes about 400 tokens, so this window leaves room for the
+        # cited pages that come first (about eight of ten), and the rest is dropped.
+        import re
+        from dataclasses import replace
+        ctx = replace(make_ctx(), window_tokens=1000, reserve_tokens=20)
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        pages = self._large_report()
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(item, self._record(list(range(1, 11))), pages, call, ctx)
+        prompt = call.prompts[0]
+        self.assertLessEqual(ctx.count(prompt), ctx.window_tokens - ctx.reserve_tokens)
+        shown = [int(n) for n in re.findall(r"### Page (\d+)", prompt)]
+        self.assertIn(1, shown)
+        self.assertEqual(shown, list(range(1, len(shown) + 1)))
+        self.assertLess(len(shown), 10)
+
+    def test_a_prompt_that_cannot_fit_degrades_to_not_run_without_a_call(self):
+        # The template and the record alone exceed the window: no page can help, so the item is not run
+        # (over_budget), and no model call is made with a prompt the window cannot hold.
+        from dataclasses import replace
+        ctx = replace(make_ctx(), window_tokens=40, reserve_tokens=0)
+        item = {"id": "I01", "title": "Intro", "max_points": 10}
+        record = self._record([1], quote="fictitious words " * 60)
+        call = FakeCall([])
+        result = audit_item(item, record, self._large_report(2), call, ctx)
+        self.assertEqual(result["verdict"], "not_run")
+        self.assertEqual(call.prompts, [])
+
+    def test_a_call_refused_as_over_budget_degrades_and_the_run_goes_on(self):
+        # The live failure of 2026-12-06: the bridge refused the prompt as over_budget, which is not retryable and
+        # stopped the whole run. The item is now recorded not_run and the next item is audited.
+        rubric = {"assessment_type": "lab_report", "total_points": 20,
+                  "items": [{"id": "I01", "title": "Intro", "max_points": 10},
+                            {"id": "I02", "title": "Body", "max_points": 10}]}
+        rated = lambda i: {"item_id": i, "status": "rated", "level": "complete_correct", "score": 8.0,
+                           "comment": "Good", "evidence": [{"page": 1, "quote": "text"}],
+                           "audit": "not_run", "flag": False}
+        grade = {"report_id": "R01", "loop": 1, "items": [rated("I01"), rated("I02")]}
+        call = FakeCall([NotRun("over_budget", "prompt exceeds the window"),
+                         {"verdict": "agree", "reason": "ok"}])
+        result = audit_report(rubric, ["text on page 1"], grade, call, make_ctx(), "en", "")
+        by_id = {record["item_id"]: record for record in result["items"]}
+        self.assertEqual(by_id["I01"]["audit"], "not_run")
+        self.assertEqual(by_id["I02"]["audit"], "agree")
+
+
+class TestRegradeAuditThatDidNotRun(unittest.TestCase):
+    """Review round 1 of plan 34: a second audit of a regraded record that did not run (not_run, here over_budget)
+    is not a professor-check disagreement. Fictitious text only (R34)."""
+
+    def _grade(self):
+        return {"report_id": "R01", "loop": 1, "items": [{
+            "item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+            "evidence": [{"page": 1, "quote": "text"}], "audit": "not_run", "flag": False}]}
+
+    def _rubric(self):
+        return {"assessment_type": "lab_report", "total_points": 10,
+                "items": [{"id": "I01", "title": "Intro", "max_points": 10}]}
+
+    def test_a_second_audit_that_did_not_run_is_not_a_flag(self):
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},  # audit 1
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},  # regrade
+            NotRun("over_budget", "prompt exceeds the window"),  # audit 2 did not run
+        ])
+        result = audit_report(self._rubric(), ["text on page 1", "text on page 2"], self._grade(), call,
+                              make_ctx(), "en", "")
+        item = result["items"][0]
+        self.assertEqual(item["audit"], "not_run")
+        self.assertFalse(item["flag"])
+        self.assertNotIn("audit_regrade_reason", item)
+        self.assertNotIn("audit_reason", item)
+        self.assertNotIn("audit_fingerprint", item)
+
+    def test_a_second_audit_that_disagrees_still_flags_with_both_reasons(self):
+        # Control: a real second disagreement keeps today's behaviour.
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "still bad", "elements": ["absent"]},
+        ])
+        result = audit_report(self._rubric(), ["text on page 1", "text on page 2"], self._grade(), call,
+                              make_ctx(), "en", "")
+        item = result["items"][0]
+        self.assertEqual(item["audit"], "disagree")
+        self.assertTrue(item["flag"])
+        self.assertEqual(item["audit_reason"], "bad")
+        self.assertEqual(item["audit_regrade_reason"], "still bad")
+
+
+class TestRegradeNamesItsReport(unittest.TestCase):
+    """Owner, 2026-12-06: the regrade of a disagreement printed "None  audit  I03" because its model call carried no
+    report id. Fictitious text only (R34)."""
+
+    def test_the_regrade_call_is_recorded_with_the_report_id_of_the_grade(self):
+        grade = {"report_id": "R07", "loop": 1, "items": [{
+            "item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+            "evidence": [{"page": 1, "quote": "text"}], "audit": "not_run", "flag": False}]}
+        rubric = {"assessment_type": "lab_report", "total_points": 10,
+                  "items": [{"id": "I01", "title": "Intro", "max_points": 10}]}
+        records = []
+        ctx = make_ctx()
+        ctx.emit = lambda action, target, report_id=None, detail=None: records.append((action, target, report_id))
+        call = FakeCall([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "agree", "reason": "", "elements": ["present"]}])
+        audit_report(rubric, ["text on page 1"], grade, call, ctx, "en", "")
+        calls = [record for record in records if record[0] == "call"]
+        self.assertTrue(calls, records)
+        self.assertEqual({record[2] for record in calls}, {"R07"})
+
+
+class TestReauditedRecordDropsStaleFlag(unittest.TestCase):
+    """Review round 1 of plan 31: a record saved flagged with no reason (written before the reasons were kept) is
+    audited again, and its new verdict replaces the old flag. Fictitious text only (R34)."""
+
+    def _grade(self):
+        return {"report_id": "R01", "loop": 1, "items": [{
+            "item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+            "evidence": [{"page": 1, "quote": "text"}], "audit": "disagree", "flag": True}]}
+
+    def _rubric(self):
+        return {"assessment_type": "lab_report", "total_points": 10,
+                "items": [{"id": "I01", "title": "Intro", "max_points": 10}]}
+
+    def _run(self, answers):
+        return audit_report(self._rubric(), ["text on page 1"], self._grade(), FakeCall(answers),
+                            make_ctx(), "en", "")["items"][0]
+
+    def test_an_auditor_that_now_agrees_clears_the_flag(self):
+        item = self._run([{"verdict": "agree", "reason": ""}])
+        self.assertEqual(item["audit"], "agree")
+        self.assertFalse(item["flag"])
+
+    def test_an_audit_that_did_not_run_clears_the_flag_and_keeps_no_reason(self):
+        item = self._run([NotRun("over_budget", "prompt exceeds the window")])
+        self.assertEqual(item["audit"], "not_run")
+        self.assertFalse(item["flag"])
+        self.assertNotIn("audit_reason", item)
+
+    def test_an_audit_that_did_not_run_drops_the_fingerprint_of_the_earlier_audit(self):
+        grade = self._grade()
+        grade["items"][0]["audit_fingerprint"] = "0123456789abcdef"
+        item = audit_report(self._rubric(), ["text on page 1"], grade,
+                            FakeCall([NotRun("over_budget", "prompt exceeds the window")]),
+                            make_ctx(), "en", "")["items"][0]
+        self.assertNotIn("audit_fingerprint", item)
+
+    def test_a_regrade_whose_second_audit_did_not_run_clears_the_flag(self):
+        item = self._run([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            NotRun("over_budget", "prompt exceeds the window")])
+        self.assertEqual(item["audit"], "not_run")
+        self.assertFalse(item["flag"])
+
+    def test_a_double_disagreement_flags_with_fresh_reasons(self):
+        # Control: a real second disagreement flags again, with the new reasons.
+        item = self._run([
+            {"verdict": "disagree", "reason": "bad"},
+            {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                              "quote": "text on page 1"}], "comment": "Better"},
+            {"verdict": "disagree", "reason": "still bad", "elements": ["absent"]}])
+        self.assertTrue(item["flag"])
+        self.assertEqual(item["audit_reason"], "bad")
+        self.assertEqual(item["audit_regrade_reason"], "still bad")
+
+
+class TestAuditSchemaFixesTheCount(unittest.TestCase):
+    """Review round 1 of plans 35 and 36: the schema sent to the auditor fixes the number of verdicts to the number of
+    elements of the grade, so a constrained decoder cannot return one too many or too few. Fictitious text only."""
+
+    def test_the_schema_of_an_item_with_elements_fixes_the_count(self):
+        ctx = make_ctx()
+        ctx.schemas["audit_item"] = {"type": "object", "properties": {"verdict": {"type": "string"},
+                                     "elements": {"type": "array", "items": {"type": "string"}}}}
+        record = {"item_id": "I01", "status": "rated", "score": 8.0, "comment": "ok",
+                  "evidence": [{"page": 1, "quote": "text"}], "audit": "not_run", "flag": False,
+                  "elements": [{"element": "a", "verdict": "present", "page": 1},
+                               {"element": "b", "verdict": "absent", "page": None},
+                               {"element": "c", "verdict": "present", "page": 1}]}
+        seen = []
+
+        def call(prompt, schema, images=None):
+            seen.append(schema)
+            return {"verdict": "agree", "reason": "ok", "elements": ["present", "absent", "present"]}
+
+        audit_item({"id": "I01", "title": "Intro", "max_points": 10}, record, ["text on page 1"], call, ctx)
+        self.assertEqual((seen[0]["properties"]["elements"]["minItems"],
+                          seen[0]["properties"]["elements"]["maxItems"]), (3, 3))
+        self.assertNotIn("minItems", ctx.schemas["audit_item"]["properties"]["elements"])  # the shared schema is kept
+
+    def test_the_shipped_schema_still_has_no_fixed_count(self):
+        import json as _json
+        shipped = _json.loads((_SCRIPTS_DIR.parent / "prompts" / "schemas.json").read_text(encoding="utf-8"))
+        self.assertNotIn("minItems", shipped["audit_item"]["properties"]["elements"])
+
+
+class TestAuditorNote(unittest.TestCase):
+    """Plan 35, owner 2026-12-07: the auditor gives a verdict for each element of the grade and the code computes its
+    own note from them, with the scale of the corrector. A model never writes a score. Fictitious text only (R34)."""
+
+    RUBRIC = {"assessment_type": "lab_report", "total_points": 10,
+              "items": [{"id": "I01", "title": "Intro", "max_points": 10}]}
+    PAGES = ["text on page 1", "text on page 2"]
+
+    def _record(self, **extra):
+        record = {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 10.0, "comment": "Good",
+                  "evidence": [{"page": 1, "quote": "text on page 1"}], "audit": "not_run", "flag": False,
+                  "elements": [{"element": "a", "verdict": "present", "effective": "present", "page": 1},
+                               {"element": "b", "verdict": "present", "effective": "present", "page": 1}]}
+        record.update(extra)
+        return record
+
+    def _audit(self, answers, record=None):
+        grade = {"report_id": "R01", "loop": 1, "items": [record or self._record()]}
+        call = FakeCall(answers)
+        result = audit_report(self.RUBRIC, self.PAGES, grade, call, make_ctx(), "en", "")
+        return result["items"][0], call
+
+    def test_the_note_of_the_auditor_follows_its_verdicts_with_the_scale_of_the_corrector(self):
+        item, _ = self._audit([{"verdict": "agree", "reason": "ok", "elements": ["present", "present"]}])
+        self.assertEqual((item["audit_score"], item["audit_level"]), (10.0, "complete_correct"))
+        self.assertEqual(item["audit_elements"], ["present", "present"])
+
+    def test_an_auditor_that_finds_every_element_absent_gives_zero(self):
+        item, _ = self._audit([{"verdict": "disagree", "reason": "no", "elements": ["absent", "absent"]},
+                               {"status": "rated", "elements": [{"element": "x", "verdict": "absent", "page": None,
+                                                                 "quote": ""}], "missing": "all", "comment": "c"},
+                               {"verdict": "disagree", "reason": "still", "elements": ["absent"]}])
+        self.assertEqual(item["audit_elements"], ["absent", "absent"])
+        self.assertEqual((item["audit_score"], item["audit_level"]), (0.0, "absent"))
+
+    def test_the_corrector_score_is_not_touched_by_the_note_of_the_auditor(self):
+        item, _ = self._audit([{"verdict": "agree", "reason": "ok", "elements": ["present", "absent"]}])
+        self.assertEqual(item["score"], 10.0)
+        self.assertLess(item["audit_score"], 10.0)
+
+    def test_a_disagreement_kept_after_the_regrade_carries_the_note_of_the_first_audit(self):
+        regrade = {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                                    "quote": "text on page 1"}], "comment": "Better"}
+        item, _ = self._audit([{"verdict": "disagree", "reason": "bad", "elements": ["present", "absent"]}, regrade,
+                               {"verdict": "disagree", "reason": "still", "elements": ["absent"]}])
+        self.assertTrue(item["flag"])
+        self.assertEqual(item["audit_elements"], ["present", "absent"])
+
+    def test_a_regrade_that_the_second_audit_accepts_carries_the_note_of_the_second_audit(self):
+        regrade = {"status": "rated", "elements": [{"element": "x", "verdict": "present", "page": 1,
+                                                    "quote": "text on page 1"}], "comment": "Better"}
+        item, _ = self._audit([{"verdict": "disagree", "reason": "bad", "elements": ["present", "absent"]}, regrade,
+                               {"verdict": "agree", "reason": "ok", "elements": ["present"]}])
+        self.assertEqual(item["audit"], "agree")
+        self.assertEqual((item["audit_elements"], item["audit_score"]), (["present"], 10.0))
+
+    def test_an_answer_with_the_wrong_number_of_verdicts_is_asked_again(self):
+        item, call = self._audit([{"verdict": "agree", "reason": "ok", "elements": ["present"]},
+                                  {"verdict": "agree", "reason": "ok", "elements": ["present", "present"]}])
+        self.assertEqual(len(call.prompts), 2)
+        self.assertEqual(item["audit_elements"], ["present", "present"])
+
+    def test_a_verdict_outside_present_partial_absent_is_asked_again(self):
+        item, call = self._audit([{"verdict": "agree", "reason": "ok", "elements": ["present", "maybe"]},
+                                  {"verdict": "agree", "reason": "ok", "elements": ["present", "partial"]}])
+        self.assertEqual(len(call.prompts), 2)
+        self.assertEqual(item["audit_elements"], ["present", "partial"])
+
+    def test_an_answer_with_no_verdicts_is_asked_again(self):
+        item, call = self._audit([{"verdict": "agree", "reason": "ok"},
+                                  {"verdict": "agree", "reason": "ok", "elements": ["present", "present"]}])
+        self.assertEqual(len(call.prompts), 2)
+
+    def test_two_wrong_answers_in_a_row_leave_the_item_not_audited_and_say_so(self):
+        item, _ = self._audit([{"verdict": "agree", "reason": "ok", "elements": ["present"]},
+                               {"verdict": "agree", "reason": "ok", "elements": ["present"]}])
+        self.assertEqual(item["audit"], "not_run")
+        self.assertNotIn("audit_score", item)
+
+    def test_a_grade_with_no_elements_gets_a_verdict_and_no_note(self):
+        record = self._record()
+        del record["elements"]
+        item, _ = self._audit([{"verdict": "agree", "reason": "ok"}], record)
+        self.assertEqual(item["audit"], "agree")
+        self.assertNotIn("audit_score", item)
+
+    def test_a_record_audited_before_the_note_existed_is_audited_once_more(self):
+        record = self._record(audit="agree")
+        from ugs_audit import audit_fingerprint as fingerprint
+        record["audit_fingerprint"] = fingerprint(record)
+        item, call = self._audit([{"verdict": "agree", "reason": "ok", "elements": ["present", "present"]}], record)
+        self.assertEqual(len(call.prompts), 1)
+        self.assertEqual(item["audit_score"], 10.0)
+
+    def test_a_record_that_already_has_its_note_is_not_audited_again(self):
+        from ugs_audit import audit_fingerprint as fingerprint
+        record = self._record(audit="agree", audit_score=10.0, audit_level="complete_correct",
+                              audit_elements=["present", "present"])
+        record["audit_fingerprint"] = fingerprint(record)
+        item, call = self._audit([], record)
+        self.assertEqual(call.prompts, [])
+        self.assertEqual(item["audit_score"], 10.0)
+
+    def test_the_note_of_an_earlier_audit_never_reaches_the_next_prompt(self):
+        record = self._record(audit="not_run", audit_score=3.0, audit_level="partial", audit_elements=["partial", "absent"])
+        _, call = self._audit([{"verdict": "agree", "reason": "ok", "elements": ["present", "present"]}], record)
+        for key in ("audit_score", "audit_level", "audit_elements"):
+            self.assertNotIn(key, call.prompts[0])
+
+    def test_the_prompt_asks_for_the_verdicts_and_the_shipped_schema_requires_them(self):
+        import json
+        schemas = json.loads((_SCRIPTS_DIR.parent / "prompts" / "schemas.json").read_text(encoding="utf-8"))
+        schema = schemas["audit_item"]
+        self.assertIn("elements", schema["required"])
+        self.assertEqual(schema["properties"]["elements"]["items"]["enum"], ["present", "partial", "absent"])
+        prompt = (_SCRIPTS_DIR.parent / "prompts" / "audit_item.md").read_text(encoding="utf-8")
+        self.assertIn("elements", prompt)
+
+class TestAuditSectionPages(unittest.TestCase):
+    """Plan 38 (owner, 2026-12-07): the auditor sees the exact pages the grader saw, and no other."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.item = {"id": "I01", "title": "Intro", "max_points": 10}
+        self.record = {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+                       "evidence": [{"page": 2, "quote": "beta quote"}], "audit": "not_run", "flag": False}
+        self.pages = ["alpha one page", "beta two page", "gamma three page"]
+
+    def test_the_audit_prompt_holds_the_section_pages_and_no_other(self):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(self.item, self.record, self.pages, call, self.ctx, section_pages=[2])
+        self.assertIn("beta two page", call.prompts[0])
+        self.assertNotIn("alpha one", call.prompts[0])
+        self.assertNotIn("gamma three", call.prompts[0])
+
+    def test_section_pages_outside_the_report_are_a_named_not_run_and_not_over_budget(self):
+        # Review round 1 (2026-12-07): pages that are not in the report said over_budget, which points to a wrong remedy.
+        for numbers in ([7, 9], []):
+            with self.subTest(numbers=numbers):
+                call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+                result = audit_item(self.item, self.record, self.pages, call, self.ctx, section_pages=numbers)
+                self.assertEqual(result, {"verdict": "not_run", "reason": "section_pages_missing"})
+                self.assertEqual(call.prompts, [])
+
+    def test_a_section_that_does_not_fit_is_not_run_and_never_cut(self):
+        pages = ["word " * 20000, "word " * 20000]
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_item(self.item, self.record, pages, call, self.ctx, section_pages=[1, 2])
+        self.assertEqual(result, {"verdict": "not_run", "reason": "over_budget"})
+        self.assertEqual(call.prompts, [])
+
+    def test_a_report_audit_uses_the_section_pages_of_the_item_and_of_its_regrade(self):
+        rubric = {"items": [self.item]}
+        grade = {"report_id": "R01", "loop": 1, "items": [self.record]}
+        sections = {"items": {"I01": {"status": "ok", "pages": [2]}}}
+        regrade = {"status": "rated", "elements": [{"element": "e", "verdict": "present", "page": 2,
+                                                    "quote": "beta two page"}], "comment": "ok"}
+        call = FakeCall([{"verdict": "disagree", "reason": "no"}, regrade,
+                         {"verdict": "agree", "reason": "ok", "elements": ["present"]}])
+        result = audit_report(rubric, self.pages, grade, call, self.ctx, "en", "", None, sections=sections)
+        self.assertEqual(len(call.prompts), 3)
+        for prompt in call.prompts:
+            self.assertNotIn("alpha one", prompt)
+            self.assertNotIn("gamma three", prompt)
+        self.assertEqual(result["items"][0]["audit"], "agree")
+
+    def test_a_rated_item_with_no_ok_section_is_not_audited(self):
+        rubric = {"items": [self.item]}
+        grade = {"report_id": "R01", "loop": 1, "items": [self.record]}
+        call = FakeCall([])
+        result = audit_report(rubric, self.pages, grade, call, self.ctx, "en", "", None,
+                              sections={"items": {"I01": {"status": "section_conflict"}}})
+        self.assertEqual(result["items"][0]["audit"], "not_run")
+        self.assertEqual(call.prompts, [])
 
 
 if __name__ == '__main__':

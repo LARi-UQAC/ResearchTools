@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Put the figure-review test folder on the path for _pdf_fixtures
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "figure-review" / "scripts" / "Test"))
 
-from ugs_run import run_report
+from ugs_run import run_report, load_or_locate_sections
 from ugs_ledger import new_ledger, add_report, read
 from ugs_bridge import NotRun
 from _pdf_fixtures import make_report
@@ -37,6 +37,9 @@ FIGURES_DOC = {"report_id": "R01", "figures": [], "report_criteria": {}}
 LANGUAGE_DOC = {"annotations": [], "rejected": 0, "not_run": []}
 ASSEMBLE_DOC = {"report_id": "R01", "placed": 1, "not_found": 0, "duplicates": 0, "annex_pages": 1,
                 "complete": True, "percent": 100.0}
+SECTIONS_DOC = {"headings": [{"id": "S01", "page": 1, "line": 0, "level": 2, "title": "1 Item", "first_on_page": True}],
+                "items": {"I01": {"status": "ok", "ranges": [{"start": "S01", "stop": "END"}], "pages": [1],
+                                  "title_id": "S01", "title": "1 Item", "page": 1}}}
 
 
 class TestRunReport(unittest.TestCase):
@@ -77,13 +80,17 @@ class TestRunReport(unittest.TestCase):
         grade = grade if grade is not None else grade_doc(grade_record())
         with patch("ugs_run.grade_report") as g, patch("ugs_run.language_report") as lang, \
                 patch("ugs_run.figures_report") as fig, patch("ugs_run.audit_report") as aud, \
-                patch("ugs_run.assemble_report") as asm:
+                patch("ugs_run.assemble_report") as asm, patch("ugs_run.locate_sections") as loc:
+            loc.return_value = SECTIONS_DOC
             g.return_value = grade
             lang.return_value = language if language is not None else LANGUAGE_DOC
             fig.return_value = figures if figures is not None else FIGURES_DOC
-            aud.return_value = audit if audit is not None else grade
+            # By default the audit answers the grade with every rated item audited and agreed.
+            audited = dict(grade, items=[dict(item, audit="agree") if item.get("status") == "rated" else item
+                                         for item in grade["items"]])
+            aud.return_value = audit if audit is not None else audited
             asm.return_value = assemble if assemble is not None else ASSEMBLE_DOC
-            yield {"grade": g, "language": lang, "figures": fig, "audit": aud, "assemble": asm}
+            yield {"grade": g, "language": lang, "figures": fig, "audit": aud, "assemble": asm, "locate": loc}
 
     def ledger(self):
         return read(self.ledger_path)
@@ -96,6 +103,32 @@ class TestRunReport(unittest.TestCase):
         text = self.ledger()
         for line in ("- [x] grade I01", "- [x] language", "- [x] figures", "- [x] audit", "- [x] assemble - pages=1"):
             self.assertIn(line, text)
+
+    def test_the_grade_step_locates_the_sections_saves_them_and_grades_on_them(self):
+        with self.steps() as m:
+            self.run_it()
+        self.assertEqual(m["locate"].call_count, 1)
+        saved = json.loads((self.work_dir / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["items"]["I01"]["pages"], [1])
+        self.assertEqual(m["grade"].call_args.kwargs["sections"], SECTIONS_DOC)
+        self.assertEqual(m["audit"].call_args.kwargs["sections"], SECTIONS_DOC)
+
+    def test_a_resume_reuses_the_saved_sections_and_does_not_call_the_model_for_them(self):
+        folder = self.work_dir / "loop-1" / "R01"
+        folder.mkdir(parents=True)
+        (folder / "sections.json").write_text(json.dumps(SECTIONS_DOC), encoding="utf-8")
+        with self.steps() as m:
+            self.run_it()
+        self.assertEqual(m["locate"].call_count, 0)
+        self.assertEqual(m["grade"].call_args.kwargs["sections"], SECTIONS_DOC)
+
+    def test_a_locate_that_cannot_run_stops_the_report_and_grades_nothing(self):
+        with self.steps() as m:
+            m["locate"].side_effect = NotRun("unreachable", "gone")
+            with self.assertRaises(NotRun):
+                self.run_it()
+        self.assertEqual(m["grade"].call_count, 0)
+        self.assertFalse((self.work_dir / "loop-1" / "R01" / "sections.json").exists())
 
     def test_vision_not_validated_blocks_the_figures_line_only(self):
         self.services["vision_ok"] = False
@@ -135,7 +168,8 @@ class TestRunReport(unittest.TestCase):
         self.rubric["items"].append({"id": "I02", "title": "Item 2", "max_points": 10})
         self.ledger_path.write_text(add_report(new_ledger("Test Ledger"), "R01", ["I01", "I02"]), encoding="utf-8")
 
-        def interrupted(rubric, pages, report_id, loop, call, ctx, language, note, existing=None, on_item=None):
+        def interrupted(rubric, pages, report_id, loop, call, ctx, language, note, existing=None, on_item=None,
+                        sections=None):
             on_item("I01", grade_record("I01"))
             raise NotRun("unreachable", "the daemon went away")
 
@@ -202,12 +236,56 @@ class TestRunReport(unittest.TestCase):
         existing = mocks["figures"].call_args[0][9]
         self.assertEqual(list(existing), ["F01"])
 
-    def test_flagged_item_blocks_the_audit_line_with_a_count(self):
+    def test_a_disagreement_leaves_the_audit_line_done_with_its_count(self):
+        # Plan 35, owner 2026-12-07: a disagreement must not stop a note. The auditor's own note sits beside the
+        # corrector's and the professor decides, so the line is done and the count is only a note.
         flagged = grade_doc(grade_record(audit="disagree", flag=True))
         with self.steps(audit=flagged):
             result = self.run_it()
-        self.assertIn("- [!] audit - flags=1", self.ledger())
+        self.assertIn("- [x] audit - disagree=1", self.ledger())
+        self.assertNotIn("- [!] audit", self.ledger())
+        self.assertEqual(result["steps"]["audit"], "done")
+
+    def test_a_rated_item_whose_audit_did_not_run_blocks_the_audit_line_with_a_count(self):
+        # Plan 34 follow-up (owner, 2026-12-06): an unaudited item is not a finished audit.
+        unaudited = grade_doc(grade_record(audit="not_run", flag=False))
+        with self.steps(audit=unaudited):
+            result = self.run_it()
+        self.assertIn("- [!] audit - not_run=1", self.ledger())
         self.assertEqual(result["steps"]["audit"], "blocked")
+
+    def test_an_item_that_was_never_rated_is_not_counted_as_unaudited(self):
+        # Control: a grade that did not run has nothing to audit, its audit is not_run by design.
+        blocked_grade = grade_doc(grade_record(item_id="I01", status="not_run", audit="not_run"),
+                                  grade_record(item_id="I02", audit="agree"))
+        with self.steps(audit=blocked_grade):
+            result = self.run_it()
+        self.assertEqual(result["steps"]["audit"], "done")
+        self.assertIn("- [x] audit", self.ledger())
+
+    def test_an_unaudited_item_still_blocks_a_line_that_also_has_a_disagreement(self):
+        mixed = grade_doc(grade_record(item_id="I01", audit="disagree", flag=True),
+                          grade_record(item_id="I02", audit="not_run"))
+        with self.steps(audit=mixed):
+            result = self.run_it()
+        self.assertIn("- [!] audit - not_run=1 disagree=1", self.ledger())
+        self.assertEqual(result["steps"]["audit"], "blocked")
+
+    def test_a_grade_that_did_not_run_is_not_counted_as_an_audit_disagreement(self):
+        # R05 of a real batch: the item I11 was not graded (evidence_missing) and its record carries a flag. Its own
+        # grade line is already blocked; the audit line must not call it an auditor disagreement.
+        not_graded = grade_record(item_id="I01", status="not_run", audit="not_run", flag=True)
+        flagged = grade_record(item_id="I02", audit="disagree", flag=True)
+        with self.steps(audit=grade_doc(not_graded, flagged)):
+            self.run_it()
+        self.assertIn("- [x] audit - disagree=1", self.ledger())
+
+    def test_only_a_not_graded_item_leaves_the_audit_line_done(self):
+        not_graded = grade_record(item_id="I01", status="not_run", audit="not_run", flag=True)
+        audited = grade_record(item_id="I02", audit="agree")
+        with self.steps(audit=grade_doc(not_graded, audited)):
+            result = self.run_it()
+        self.assertEqual(result["steps"]["audit"], "done")
 
     def test_the_audit_rewrites_the_saved_grade(self):
         flagged = grade_doc(grade_record(audit="disagree", flag=True))
@@ -225,6 +303,19 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(result["steps"]["figures"], "skipped")
         mocks["figures"].assert_not_called()
         self.assertIn("- [!] language - error=ValueError", self.ledger())
+
+    def test_a_failed_report_names_the_exception_type_and_the_place_but_not_its_message(self):
+        with self.steps() as mocks:
+            mocks["language"].side_effect = ValueError(MARKER)
+            result = self.run_it()
+        self.assertEqual(result["error"]["type"], "ValueError")
+        self.assertRegex(result["error"]["where"], r"^[A-Za-z0-9_]+\.py:\d+$")
+        self.assertNotIn("SECRET", json.dumps(result))
+
+    def test_a_report_that_ends_done_has_no_error_key(self):
+        with self.steps():
+            result = self.run_it()
+        self.assertNotIn("error", result)
 
     def test_an_ordinary_error_in_the_grade_step_marks_the_first_open_grade_line(self):
         with self.steps() as mocks:
@@ -279,7 +370,7 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(first["status"], "failed")
         self.assertIn("- [!] audit - error=TypeError", self.ledger())
         order = []
-        grade = grade_doc(grade_record())
+        grade = grade_doc(grade_record(audit="agree"))
         with self.steps() as mocks:
             mocks["audit"].side_effect = lambda *args, **kwargs: (order.append("audit"), grade)[1]
             mocks["assemble"].side_effect = lambda *args, **kwargs: (order.append("assemble"), ASSEMBLE_DOC)[1]
@@ -336,6 +427,67 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(set(bad["steps"].values()), {"skipped"})
         self.assertEqual(good["status"], "done")
         self.assertEqual(mocks["grade"].call_count, 1)
+
+
+class SectionsCarryForwardTests(unittest.TestCase):
+    """Review round 1 (2026-12-07): a new loop reads the sections of the earlier one, with the owner's choices."""
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, True)
+        self.calls = []
+        patcher = patch("ugs_run.locate_sections", lambda *args: self.calls.append(1) or SECTIONS_DOC)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def folder(self, loop):
+        path = self.work / f"loop-{loop}" / "R01"
+        path.mkdir(parents=True)
+        return path
+
+    def load(self, loop_dir):
+        return load_or_locate_sections(loop_dir, "R01", {"items": []}, ["page"], lambda prompt, schema: {},
+                                       MagicMock(emit=None))
+
+    def test_a_new_loop_takes_the_sections_of_the_previous_one_and_asks_the_model_nothing(self):
+        saved = dict(SECTIONS_DOC, confirmed=True)
+        (self.folder(1) / "sections.json").write_text(json.dumps(saved), encoding="utf-8")
+        loop_two = self.folder(2)
+        self.assertEqual(self.load(loop_two), saved)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(json.loads((loop_two / "sections.json").read_text(encoding="utf-8")), saved)
+
+    def test_the_nearest_earlier_loop_that_has_the_file_is_used(self):
+        saved = dict(SECTIONS_DOC, confirmed=True)
+        (self.folder(1) / "sections.json").write_text(json.dumps(saved), encoding="utf-8")
+        self.folder(2)
+        self.assertEqual(self.load(self.folder(3)), saved)
+        self.assertEqual(self.calls, [])
+
+    def test_the_first_loop_locates_and_the_loop_after_it_takes_that_file(self):
+        self.load(self.folder(1))
+        self.load(self.folder(2))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_loop_with_no_earlier_file_locates(self):
+        self.load(self.folder(2))
+        self.assertEqual(len(self.calls), 1)
+
+
+class AtomicStepWriteTest(unittest.TestCase):
+    """Plan 30 Task 1: a step's JSON write is atomic; a crash before the replace keeps the previous complete file."""
+
+    def test_a_crash_before_the_replace_keeps_the_previous_file(self):
+        import ugs_run
+        folder = Path(tempfile.mkdtemp())
+        path = folder / "grade.json"
+        ugs_run._write_json(path, {"v": 1})
+        before = path.read_bytes()
+        with patch("os.replace", side_effect=OSError("crash")):
+            with self.assertRaises(OSError):
+                ugs_run._write_json(path, {"v": 2})
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["grade.json"])
 
 
 if __name__ == "__main__":

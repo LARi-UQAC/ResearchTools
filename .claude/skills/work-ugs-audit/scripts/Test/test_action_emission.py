@@ -37,6 +37,14 @@ def make_ctx(emit=None, *, prompts=None) -> StepContext:
     return StepContext(
         prompts=prompts if prompts is not None else {
             "grade_item": "{{ITEM}}|{{SECTIONS}}|{{LEVELS}}|{{LANGUAGE_OF_REPORT}}|{{CALIBRATION_NOTE}}",
+            "retry_grade_item": ("## fr_elements\nnFictif.\n\n"
+                                "## en_elements\nnFictive.\n\n"
+                                "## fr_evidence\nnFictif.\n\n"
+                                "## en_evidence\nnFictive.\n\n"
+                                "## fr_not_applicable\nnFictif.\n\n"
+                                "## en_not_applicable\nnFictive.\n\n"
+                                "## fr_few\nFew.\n\n"
+                                "## en_few\nFew.\n"),
         },
         schemas={"grade_item": {}}, levels={"0": 0.0, "10": 1.0}, window_tokens=100000, reserve_tokens=10,
         count=lambda text: 1, grade_retries=0, audit_retries=0, min_word_len=3, emit=emit,
@@ -107,14 +115,16 @@ class _RunFixture(unittest.TestCase):
     def run_once(self, ctx, grade_answer=None):
         """Run the five steps; grade_report is patched to call on_item once, as the real one does."""
         answer = grade_answer if grade_answer is not None else {
-            "item_id": "I01", "status": "rated", "score": 10, "comment": "ok", "evidence": [], "audit": "not_run",
+            "item_id": "I01", "status": "rated", "score": 10, "comment": "ok", "evidence": [], "audit": "agree",
             "flag": False}
 
-        def fake_grade(rubric, pages, report_id, loop, call, ctx_, language, note, existing, on_item):
+        def fake_grade(rubric, pages, report_id, loop, call, ctx_, language, note, existing, on_item, sections=None):
             on_item("I01", answer)
             return {"report_id": report_id, "loop": loop, "items": [answer]}
 
+        located = {"headings": [], "items": {"I01": {"status": "ok", "pages": [1]}}}
         with patch("ugs_run.grade_report", side_effect=fake_grade), \
+                patch("ugs_run.locate_sections", return_value=located), \
                 patch("ugs_run.language_report", return_value=LANGUAGE_DOC), \
                 patch("ugs_run.figures_report", return_value=FIGURES_DOC), \
                 patch("ugs_run.audit_report", side_effect=lambda rubric, pages, grade, *a, **k: grade), \

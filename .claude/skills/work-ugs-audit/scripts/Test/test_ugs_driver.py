@@ -1402,5 +1402,64 @@ class GpuBusyTests(unittest.TestCase):
         self.assertIsNone(ugs_driver.gpu_busy(run=lambda *a, **k: self.Done("", 9), allowed=[], timeout=5))
 
 
+class LoopModelsTests(unittest.TestCase):
+    """Plan 35, owner 2026-12-07: the models of each loop are written once into loop-N/models.json so the annex can
+    name the corrector and the auditor of every note. Fictitious tags only (R34)."""
+
+    CONFIG = {"roles.grader": "role-grader", "roles.auditor": "role-auditor"}
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def models(self, loop=1):
+        return json.loads((self.tmp / ("loop-%d" % loop) / "models.json").read_text(encoding="utf-8"))
+
+    def test_a_real_run_records_the_tag_of_each_role(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "tag-of-" + role)
+        self.assertEqual(self.models(), {"loop": 1,
+                                         "corrector": {"role": "role-grader", "model": "tag-of-role-grader"},
+                                         "auditor": {"role": "role-auditor", "model": "tag-of-role-auditor"}})
+
+    def test_an_injected_run_records_the_role_names_and_no_tag(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, None)
+        data = self.models()
+        self.assertEqual((data["corrector"]["role"], data["auditor"]["role"]), ("role-grader", "role-auditor"))
+        self.assertIsNone(data["corrector"]["model"])
+        self.assertIsNone(data["auditor"]["model"])
+
+    def test_a_second_run_of_the_same_loop_keeps_the_file(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "first")
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "second")
+        self.assertEqual(self.models()["corrector"]["model"], "first")
+
+    def test_each_loop_has_its_own_file(self):
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "one")
+        ugs_driver.write_loop_models(self.tmp, 2, self.CONFIG, lambda role: "two")
+        self.assertEqual((self.models(1)["auditor"]["model"], self.models(2)["auditor"]["model"]), ("one", "two"))
+
+    def test_a_missing_role_key_is_named(self):
+        with self.assertRaises(ugs_driver.DriverError) as raised:
+            ugs_driver.write_loop_models(self.tmp, 1, {"roles.grader": "g"}, None)
+        self.assertIn("roles.auditor", str(raised.exception))
+
+    def test_an_injected_driver_run_writes_the_file(self):
+        reports = self.tmp / "reports"
+        reports.mkdir()
+        make_report(reports / "student1.pdf", [{"text": "SCORE=9 Introduction text of the fictitious report."}])
+        rubric = self.tmp / "rubric.json"
+        rubric.write_text(json.dumps(RUBRIC), encoding="utf-8")
+        buffer = io.StringIO()
+        author = patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author")
+        sleeper = patch("ugs_driver.time.sleep")
+        with author, sleeper, contextlib.redirect_stdout(buffer):
+            for argv in (["prepare", "--reports", str(reports), "--rubric", str(rubric), "--type", "lab_report"],
+                         ["run", "--work", str(reports / "_correction"), "--reports", str(reports), "--loop", "1"]):
+                ugs_driver.main(argv, call=FakeModel(), fetch=None, window=100000,
+                                count=lambda text: len(text.split()))
+        written = json.loads((reports / "_correction" / "loop-1" / "models.json").read_text(encoding="utf-8"))
+        self.assertIsNone(written["corrector"]["model"])
+
+
 if __name__ == "__main__":
     unittest.main()

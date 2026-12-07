@@ -180,6 +180,46 @@ def _real_deps(config: Dict[str, Any]) -> Dict[str, Any]:
     return {"deps": deps, "window": window, "count": lambda text: deps.count(text, tags["grader"], window)}
 
 
+def write_loop_models(work: Path, loop: int, config: Dict[str, Any],
+                      tag_of: Optional[Callable[[str], str]]) -> Path:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Record, once per loop, which model corrected and which audited, so the annex can name them above the two
+        notes of each item (owner, 2026-12-07).
+
+    Details:
+        The file is `loop-N/models.json`. It is written the first time a loop runs and kept afterwards: a resume of
+        the same loop must not rewrite it with a model that was swapped in between. An injected run (tests) has no
+        tag, so it records the role names and a null model.
+
+    Inputs:
+        work (Path): the work folder.
+        loop (int): the loop number.
+        config (dict): the driver configuration, with `roles.grader` and `roles.auditor`.
+        tag_of (callable or None): role name to model tag (the resolver), or None for an injected run.
+
+    Outputs:
+        path (Path): the models file.
+
+    Raises:
+        DriverError: a role key is missing from the configuration (named).
+    --------------------------------------------------------------------------
+    """
+    path = work / f"loop-{loop}" / "models.json"
+    if path.is_file():
+        return path
+    entries = {}
+    for name, key in (("corrector", "roles.grader"), ("auditor", "roles.auditor")):
+        if key not in config:
+            raise DriverError(f"configuration key {key} is missing (needed for {path.name})")
+        role = config[key]
+        entries[name] = {"role": role, "model": tag_of(role) if tag_of is not None else None}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    batch_stats.write_json_atomic(path, {"loop": loop, **entries})
+    return path
+
+
 def _real_call(config: Dict[str, Any], work: Path, deps: OllamaDeps) -> Callable:
     """The model call `call(kind, prompt, schema, images)`, one role per kind, the limits from the configuration."""
     def call(kind: str, prompt: str, schema: dict, images: Optional[List[str]] = None) -> dict:
@@ -908,6 +948,9 @@ def cmd_run(args, call, fetch, window, count) -> int:
     # never reach a model, and a verdict that exists is kept.
     probe_wanted = call is None and (only_steps is None or "figures" in only_steps)
     model_call, model_window, model_count = _inputs(call, window, count, config, work)
+    # Plan 35: the models of this loop, named once for the annex (a real run resolves the tags, an injected one has none).
+    write_loop_models(work, current, config,
+                      OllamaDeps(config["driver.count_timeout_s"]).tag if call is None else None)
     # The actions are recorded only on the real run: an injected call (tests) writes nothing to the machine's log.
     active: Dict[str, Optional[str]] = {"step": None}  # the step running now, set by on_step; None before any
     emitter = _action_emitter(OllamaDeps(config["driver.count_timeout_s"]) if call is None else None,

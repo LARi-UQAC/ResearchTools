@@ -754,6 +754,19 @@ Since 2026-12-06 (Issue 126) the tool tells you what it does, and checks the con
   lets the declared figure and table counts be read from it, which corrected the element list. A work folder prepared before
   this date should be prepared again for the reports not yet graded. One report fell from 100 270 to 62 068 tokens.
 
+Since 2026-12-07 (Issue 126) a disagreement between the two models no longer stops a note, and the professor sees both
+notes.
+
+- **The auditor gives its own note.** Besides agree or disagree, the second model gives its own verdict for each element
+  of the grade, and the code (never the model) turns them into a note with the same scale as the first. A disagreement
+  leaves the audit line done (`disagree=N` in its note) and the item stays flagged in `grade.json`. Nothing is normalised:
+  the first model's note stays the one of the totals and the batch statistics, the auditor's note is an addition. A grade
+  saved before this change has no auditor note and is audited again once.
+- **Two notes per item in the annex.** The annex of notation shows, for each item, the corrector's note and the auditor's
+  note side by side, each column headed by its role and the model that gave it (`loop-N/models.json`, written once per
+  loop). The annex of a second loop adds two more columns, Revision 1, read from the first loop's own files, and so on for
+  each loop. A missing note is a dash, a total row follows, and the professor decides the final note.
+
 ### `figure-review` - figures of a report, paper or thesis
 
 One place that knows how to look at a figure, for the student-report audit (criteria scope `undergraduate`) and for the

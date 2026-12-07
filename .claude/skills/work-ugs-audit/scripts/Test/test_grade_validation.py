@@ -485,6 +485,17 @@ class TestRetryWording(unittest.TestCase):
         with self.assertRaises(Exception):  # a slot with no value is a PromptError (R3), never a guessed number
             ugs_grade._retry_note(ctx, "evidence_missing", "fr")
 
+    def test_the_evidence_note_says_what_to_do_when_the_only_proof_is_a_short_heading(self):
+        # Measured 2026-12-07 on a real report, item "References": the model quoted the two words of the heading
+        # twice, under the floor of three, and the item stayed not graded. The note must tell it to extend the heading
+        # with the lines that follow it.
+        ctx = make_ctx()
+        ctx.prompts["retry_grade_item"] = (PROMPTS_DIR / "retry_grade_item.md").read_text(encoding="utf-8")
+        for language, phrase in (("fr", "titre"), ("en", "heading")):
+            note = ugs_grade._retry_note(ctx, "evidence_missing", language, 17)
+            self.assertIn(phrase, note)
+            self.assertIn("17", note.split(phrase, 1)[1])  # the floor is repeated where the advice is given
+
     def test_every_refusal_that_retries_has_its_section(self):
         text = (PROMPTS_DIR / "retry_grade_item.md").read_text(encoding="utf-8")
         for section in set(ugs_grade.RETRY_SECTION_BY_CODE.values()):

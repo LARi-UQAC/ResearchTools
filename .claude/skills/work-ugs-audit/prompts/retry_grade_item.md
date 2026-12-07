@@ -8,11 +8,11 @@ Your previous answer names too few of the elements this item asks for. List ever
 
 ## fr_evidence
 
-Dans ta réponse précédente, au moins un élément present ou partial n'a pas de citation utilisable : elle est absente, trop courte, ou introuvable sur sa page. Relis les pages, et pour chaque élément present ou partial donne sa page et une citation exacte, copiée telle quelle, d'au moins {{MIN_WORDS}} mots et de douze mots au plus. Si tous les éléments sont absents, donne plutôt le texte manquant.
+Dans ta réponse précédente, au moins un élément present ou partial n'a pas de citation utilisable : elle est absente, trop courte, ou introuvable sur sa page. Relis les pages, et pour chaque élément present ou partial donne sa page et une citation exacte, copiée telle quelle, d'au moins {{MIN_WORDS}} mots et de douze mots au plus. Si la seule preuve est un titre court, copie ce titre suivi des mots qui le suivent sur la page, jusqu'à atteindre au moins {{MIN_WORDS}} mots. Si tous les éléments sont absents, donne plutôt le texte manquant.
 
 ## en_evidence
 
-In your previous answer, at least one present or partial element has no usable quote: it is missing, too short, or not found on its page. Read the pages again, and for each present or partial element give its page and a quote copied exactly, of at least {{MIN_WORDS}} words and of twelve words at most. If every element is absent, give the missing text instead.
+In your previous answer, at least one present or partial element has no usable quote: it is missing, too short, or not found on its page. Read the pages again, and for each present or partial element give its page and a quote copied exactly, of at least {{MIN_WORDS}} words and of twelve words at most. If the only proof is a short heading, copy that heading followed by the words that come after it on the page, until you reach at least {{MIN_WORDS}} words. If every element is absent, give the missing text instead.
 
 ## fr_not_applicable
 

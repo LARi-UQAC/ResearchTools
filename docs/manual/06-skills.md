@@ -713,8 +713,12 @@ reads only the rubric and the step ledger.
 
 Since 2026-12-07 (Issue 126, plans 37 to 39) each rubric item is graded and audited on the exact pages of its own section,
 found from the headings of the report, by an equal title or by one small model call per item that the code checks
-(`ugs_sections.py`, `sections.json` in the loop folder), and its note is highlighted on the title of that section instead of on a quote. An item with no section, a section
-that does not fit the window or two items on one title are named blocks, never a grade on fewer pages.
+(`ugs_sections.py`, `sections.json` in the loop folder), and its note is highlighted on the title of that section instead of on a quote.
+Since plan 41 the section is the closest one in meaning, not an identical title: an item left without a section gets a second
+question over the free headings. Before any grading the professor reads the item to section map (`ugs_driver.py sections`, the file
+`loop-N/sections_map.md`), gives an item a heading with `--assign R01:I05=S12` or accepts what is left with `--confirm`, and `run`
+and `auto` stop with `sections-review` until that is done. An item that stays without a section, a section that does not fit the
+window or two items on one title are named blocks, never a grade on fewer pages.
 
 Since 2026-11-17 (Issue 122) the preparation also detects the language, repairs the damaged pages by OCR in that
 language, excludes the cover and signature pages, extracts typed elements (figure, table, logo) and writes the five

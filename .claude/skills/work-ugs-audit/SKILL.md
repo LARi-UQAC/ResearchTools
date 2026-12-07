@@ -104,16 +104,32 @@ items one model call per item shows the headings (id, the pages of their section
 `sections.heading_text_chars` characters of the text under it) and the item (its title, the first `sections.item_text_chars`
 characters of its text, the sub-titles of its text) and returns the ids of the headings that open its section; an annex that
 belongs to the item is a second heading. The code refuses an unknown id and a heading another item already holds (the later item
-is asked again naming the holder, then `section_conflict`; a title match keeps its heading). `how` in each entry says `title` or
-`model`. An item no heading holds is `section_not_found`; a section whose pages do not fit the window is `section_too_large`:
-both are `not_run` grade records that name the code, and the grader is never shown fewer pages. The auditor and the regrade see
+is asked again naming the holder; a title match keeps its heading). An item still without a section (no heading, a conflict, no
+valid answer) gets a second question over the headings no item holds: the closest one by meaning, not by identical words
+(`prompts/sections_similar.md`, the model answers `match` `close` or `weak`). A `close` answer assigns the section (`how` is
+`similar`); a `weak` one assigns nothing and is kept as a `suggestion` for the professor. `how` in each entry says `title`,
+`model`, `similar` or `user`. What stays without a section is `section_not_found`, `section_conflict` or `section_invalid`; a
+section whose pages do not fit the window is `section_too_large`: all are `not_run` grade records that name the code, and the
+grader is never shown fewer pages. The auditor and the regrade see
 the same pages, and a quote is verified on them only. The note of a rated item is highlighted on the title of its section, one
 note per title, never on a quote; the PDF page fallback of the note stays for a title the PDF does not hold. A report with no
-heading gives `section_not_found` for every item. `run --retry-blocked` deletes `sections.json` when an item was blocked for its
-section, so the next run locates again; a rated item keeps its grade and the audit then uses the new map. A loop graded before
+heading gives `section_not_found` for every item. `run --retry-blocked` keeps `sections.json`, which holds the professor's
+assignments, and reopens the item, which is then graded on the section the professor gave it; a rated item keeps its grade and the audit then uses the new map. A loop graded before
 this change has no `sections.json`: its audit locates then, and its annotations stay on the quotes. Measured 2026-12-07 on three
 real reports with the local grader: 9 to 12 of the 12 items got a section, the others were named blocks (`section_conflict`,
 `section_not_found`) for the professor.
+
+Confirmation before grading (owner, 2026-12-07, plan 41). `ugs_driver.py sections --work W [--only R] [--assign R01:I05=S12 ...]
+[--confirm] [--plain]` settles the sections of every report before any grading. It locates the reports that have no `sections.json`
+in the current loop, writes `loop-N/sections_map.md` (for each report the item to section table with the pages and how each was
+found, the reason and the guess of an item with none, and the heading list to pick an id from), applies the assignments (an item
+to a heading id of the list, or to `none`; a heading another item holds is refused) and, with `--confirm`, records that the
+professor accepts the items that have no section. Its JSON lines hold ids only (`status` ok, confirmed or needs_review, the
+unresolved item ids and the map path), because the headings of a report are report text: the agent never opens the map, the
+professor does, or reads it in the terminal with `--plain` (always in `auto`). `run` and `auto` locate any report that has no
+file and refuse to grade (exit 2, `sections-review`, `run_done.json` `stopped_at` step `sections`) while a report has an item
+without a section that is neither assigned nor confirmed; `--steps` that name none of grade, audit and assemble skip that check. An
+item left without a section after the confirmation stays a named block.
 
 Elements and levels (Issue #126 plan 25, review round 1). The model lists the elements a rubric item asks for and gives each
 a verdict: `present`, `partial` or `absent`; a present or partial element carries its page and a quote, checked on the page

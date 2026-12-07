@@ -26,6 +26,30 @@ LANGUAGE_SLOT = "LANGUAGE_OF_REPORT"
 # The keys of the auditor's own note in a grade record (plan 35): its verdicts, then the note and level computed from them.
 NOTE_KEYS = ("audit_elements", "audit_score", "audit_level")
 
+def _schema_for(schema: dict, wanted: int) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The audit schema of one item: the number of verdicts is fixed to the number of elements of the grade, so a
+        constrained decoder cannot return one too many or too few (review round 1 of plans 35 and 36).
+
+    Inputs:
+        schema (dict): the shared audit_item schema; it is never changed.
+        wanted (int): the number of elements of the grade; zero leaves the schema as it is.
+
+    Outputs:
+        schema (dict): a copy with minItems and maxItems on `elements`, or the schema itself when wanted is zero or
+        the schema has no `elements` array.
+    --------------------------------------------------------------------------
+    """
+    properties = schema.get("properties") or {}
+    if not wanted or not isinstance(properties.get("elements"), dict):
+        return schema
+    fixed = json.loads(json.dumps(schema))
+    fixed["properties"]["elements"].update(minItems=wanted, maxItems=wanted)
+    return fixed
+
+
 def audit_item(
     item: dict,
     record: dict,
@@ -57,7 +81,7 @@ def audit_item(
                                       "audit_regrade_reason", "audit_score", "audit_level", "audit_elements")}
 
     prompt_template = ctx.prompts["audit_item"]
-    schema = ctx.schemas["audit_item"]
+    schema = _schema_for(ctx.schemas["audit_item"], len(record.get("elements") or []))
     values = {
         "ITEM": item_prompt_text(item),
         "GRADE_RECORD": json.dumps(record_for_prompt)

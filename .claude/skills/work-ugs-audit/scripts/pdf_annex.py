@@ -26,9 +26,6 @@ LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total
 # The two notes of an item in each loop, in column order: the corrector's, then the auditor's (plan 36).
 SCORE_ROLES = ("corrector", "auditor")
 NO_NOTE_TEXT = "-"
-# The header font of a note column in points: chosen by the author on 2026-12-07 so that "Correcteur" and a model tag
-# fit a column of about 9 percent of an A4 page (checked on a rendered fictitious page).
-NOTE_HEADER_FONT_PT = 7
 REVISION_NUMBER_TOKEN = "{n}"
 ELEMENT_VERDICT_KEYS = ("present", "partial", "absent")
 STATUS_KEYS = ("rated", "not_applicable", "not_run")
@@ -164,6 +161,9 @@ def load_layout(path: Path = DEFAULT_LABELS) -> dict:
             raise AnnexError(f"key layout.column_widths_percent.{key} must be a positive number in {path}")
     if sum(widths[key] for key in COLUMN_KEYS) >= PERCENT_TOTAL:
         raise AnnexError(f"the fixed columns of layout.column_widths_percent leave no width for the comment in {path}")
+    header_font = _require(layout, "note_header_font_pt", path, "layout")
+    if not _is_number(header_font) or header_font <= 0:
+        raise AnnexError(f"key layout.note_header_font_pt must be a positive number in {path}")
     comment_min = _require(layout, "comment_min_percent", path, "layout")
     if not _is_number(comment_min) or comment_min <= 0:
         raise AnnexError(f"key layout.comment_min_percent must be a positive number in {path}")
@@ -175,6 +175,7 @@ def load_layout(path: Path = DEFAULT_LABELS) -> dict:
         "max_unbroken_run": run,
         "column_widths_percent": {key: widths[key] for key in COLUMN_KEYS},
         "comment_min_percent": comment_min,
+        "note_header_font_pt": header_font,
     }
 
 
@@ -314,6 +315,7 @@ def load_labels(path: Path, language: str) -> dict:
     layout = load_layout(path)
     labels["column_widths_percent"] = layout["column_widths_percent"]
     labels["comment_min_percent"] = layout["comment_min_percent"]
+    labels["note_header_font_pt"] = layout["note_header_font_pt"]
     labels["max_unbroken_run"] = layout["max_unbroken_run"]
     if REVISION_NUMBER_TOKEN not in labels["revision"]:
         raise AnnexError(f"key {where}.revision must hold {REVISION_NUMBER_TOKEN} for the revision number in {path}")
@@ -632,7 +634,7 @@ def render_header(labels: dict, history: Optional[List[dict]] = None) -> str:
 
     def cell(text: str, width: float, who: str = "", small: bool = False) -> str:
         body = html.escape(text) + (f"<br>{html.escape(who)}" if who else "")
-        size = f"font-size:{NOTE_HEADER_FONT_PT}pt;" if small else ""
+        size = f"font-size:{labels['note_header_font_pt']:g}pt;" if small else ""
         return f"<th style=\"{size}width:{width:g}%\">{body}</th>"
 
     cells = [cell(labels["item"], widths["item"])]
@@ -643,7 +645,23 @@ def render_header(labels: dict, history: Optional[List[dict]] = None) -> str:
 
 
 def _corrector_cell(grade_item: dict, labels: dict, decimals: int) -> str:
-    """The corrector's note of one item for the table: the number, the not-run label, or a dash."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The corrector's note of one item for the table: the number, the not-run label, or a dash.
+
+    Inputs:
+        grade_item (dict): the grade record of the item in one loop; empty when the loop has none for it.
+        labels (dict): the labels of one language, from load_labels.
+        decimals (int): the decimals of a point figure.
+
+    Outputs:
+        text (str): the cell text, not yet escaped.
+
+    Raises:
+        AnnexError: the not-run status has no label.
+    --------------------------------------------------------------------------
+    """
     status = grade_item.get("status", "not_run")
     if status == "rated" and _is_number(grade_item.get("score")):
         return _points_text(grade_item["score"], decimals)
@@ -653,7 +671,19 @@ def _corrector_cell(grade_item: dict, labels: dict, decimals: int) -> str:
 
 
 def _auditor_cell(grade_item: dict, decimals: int) -> str:
-    """The auditor's note of one item for the table: the number, or a dash when the auditor gave none."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The auditor's note of one item for the table: the number, or a dash when the auditor gave none.
+
+    Inputs:
+        grade_item (dict): the grade record of the item in one loop; empty when the loop has none for it.
+        decimals (int): the decimals of a point figure.
+
+    Outputs:
+        text (str): the cell text, not yet escaped.
+    --------------------------------------------------------------------------
+    """
     if grade_item.get("status") == "rated" and _is_number(grade_item.get("audit_score")):
         return _points_text(grade_item["audit_score"], decimals)
     return NO_NOTE_TEXT
@@ -690,7 +720,21 @@ def _auditor_total(rubric: dict, grade: dict, decimals: int) -> str:
 
 
 def _history_cells(item_id: str, history: List[dict], labels: dict, decimals: int) -> str:
-    """The note cells of one rubric item over the loops: the corrector's then the auditor's of each loop."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The note cells of one rubric item over the loops: the corrector's then the auditor's of each loop.
+
+    Inputs:
+        item_id (str): the rubric item id.
+        history (list[dict]): the loops from the first to the current, each with a `grade` dict.
+        labels (dict): the labels of one language, from load_labels.
+        decimals (int): the decimals of a point figure.
+
+    Outputs:
+        html (str): the concatenated `td` cells, escaped, two per loop.
+    --------------------------------------------------------------------------
+    """
     cells = []
     for entry in history:
         record = {r["item_id"]: r for r in entry["grade"].get("items", [])}.get(item_id, {})
@@ -700,11 +744,28 @@ def _history_cells(item_id: str, history: List[dict], labels: dict, decimals: in
 
 
 def _total_row(rubric: dict, history: List[dict], labels: dict, decimals: int) -> str:
-    """The last row of the table: a total under each note column, none under the status and the comment."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The last row of the table: a total under each note column, none under the status and the comment.
+
+    Inputs:
+        rubric (dict): the rubric definition.
+        history (list[dict]): the loops from the first to the current, each with `grade` and `totals`.
+        labels (dict): the labels of one language, from load_labels.
+        decimals (int): the decimals of a point figure.
+
+    Outputs:
+        html (str): one `tr` row; a total the totals file does not hold is a dash.
+    --------------------------------------------------------------------------
+    """
     cells = []
     for entry in history:
         total = (entry.get("totals") or {}).get("total")
-        cells.append(NO_NOTE_TEXT if total is None else str(total))
+        try:
+            cells.append(_points_text(total, decimals))  # the same figure format as the item rows
+        except (ArithmeticError, ValueError, TypeError):
+            cells.append(NO_NOTE_TEXT if total is None else str(total))
         cells.append(_auditor_total(rubric, entry["grade"], decimals))
     notes = "".join(f"<td>{html.escape(text)}</td>" for text in cells)
     return f"<tr><td><b>{html.escape(labels['total'])}</b></td>{notes}<td></td><td></td></tr>"

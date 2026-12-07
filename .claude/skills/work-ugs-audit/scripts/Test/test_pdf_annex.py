@@ -322,6 +322,22 @@ class TestAnnexScoreColumns(unittest.TestCase):
                 pdf_annex.load_labels(broken, "fr")
         self.assertIn("corrector", str(raised.exception))
 
+    def test_the_corrector_total_is_formatted_like_the_other_figures(self):
+        loop = _entry(1, [_graded("I01", 8.75, 8.0), _graded("I02", 4.0, 3.5)], "17.50")
+        last = self.rows([loop]).strip().split("<tr>")[-1]
+        self.assertIn("<td>17.5</td>", last)
+
+    def test_the_header_font_comes_from_the_layout_data(self):
+        self.assertIn("font-size:%gpt" % self.fr["note_header_font_pt"], pdf_annex.render_header(self.fr, [self.loop1]))
+        data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))
+        del data["layout"]["note_header_font_pt"]
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "labels.json"
+            broken.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(pdf_annex.AnnexError) as raised:
+                pdf_annex.load_layout(broken)
+        self.assertIn("note_header_font_pt", str(raised.exception))
+
     def test_a_layout_without_the_comment_minimum_is_named(self):
         data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))
         del data["layout"]["comment_min_percent"]

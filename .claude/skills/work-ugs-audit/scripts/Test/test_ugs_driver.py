@@ -109,8 +109,8 @@ class FakeModel:
             answer["comment"] = comment
             return answer
         # The audit schema reaches the call with the number of verdicts fixed (review round 1), so it is known by
-        # its required keys and not by equality.
-        if schema.get("required") == SCHEMAS["audit_item"]["required"]:
+        # the two properties only it has and not by equality.
+        if {"verdict", "elements"} <= set(schema.get("properties", {})):
             # Plan 35: the auditor gives a verdict for each of the eight elements the fake grader writes.
             return {"verdict": "agree", "reason": "r", "elements": ["present"] * 8}
         if schema == SCHEMAS["language"]:
@@ -1440,13 +1440,14 @@ class LoopModelsTests(unittest.TestCase):
         ugs_driver.write_loop_models(self.tmp, 2, self.CONFIG, lambda role: "two")
         self.assertEqual((self.models(1)["auditor"]["model"], self.models(2)["auditor"]["model"]), ("one", "two"))
 
-    def test_a_resolver_that_fails_records_the_role_and_no_model(self):
-        # Review round 1: a tag lookup that fails must not abort the run before its state is written.
+    def test_a_resolver_that_fails_writes_nothing_so_a_resume_can_try_again(self):
+        # Review rounds 1 and 2: a lookup that fails must not abort the run, and must not store a null model for good.
         def failing(role):
             raise NotRun("unadopted", "daemon starting")
         ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, failing)
-        data = self.models()
-        self.assertEqual((data["corrector"]["role"], data["corrector"]["model"]), ("role-grader", None))
+        self.assertFalse((self.tmp / "loop-1" / "models.json").exists())
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "later")
+        self.assertEqual(self.models()["corrector"]["model"], "later")
 
     def test_a_loop_already_graded_gets_no_models_file(self):
         # Review round 1: the file would name the models adopted now, not the ones that graded.

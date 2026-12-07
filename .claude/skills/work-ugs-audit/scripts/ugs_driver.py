@@ -201,7 +201,7 @@ def write_loop_models(work: Path, loop: int, config: Dict[str, Any],
 
     Outputs:
         path (Path): the models file, which is not written when the loop already holds a grade (it would name the
-        models adopted now) and records a null model for a role whose tag the resolver could not give.
+        models adopted now) or when the resolver could not give a tag (the next run tries again).
 
     Raises:
         DriverError: a role key is missing from the configuration (named).
@@ -223,7 +223,9 @@ def write_loop_models(work: Path, loop: int, config: Dict[str, Any],
             try:
                 model = tag_of(role)
             except NotRun:
-                model = None  # a lookup that fails must not abort the run: the annex then names the role only
+                # A lookup that fails must neither abort the run nor store a null model for the whole loop: nothing is
+                # written, and the next run of the loop tries again.
+                return path
         entries[name] = {"role": role, "model": model}
     path.parent.mkdir(parents=True, exist_ok=True)
     batch_stats.write_json_atomic(path, {"loop": loop, **entries})

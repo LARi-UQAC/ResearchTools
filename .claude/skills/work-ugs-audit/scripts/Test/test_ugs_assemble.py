@@ -648,11 +648,22 @@ class TestAssembleHistory(unittest.TestCase):
         self.assertIsNone(history[0]["models"])
         self.assertEqual(history[0]["grade"]["items"][0]["audit_score"], 40.0)
 
+    def test_the_models_written_by_the_driver_are_the_ones_the_annex_reads(self):
+        # Review round 2: the writer and the reader once used two different folders, and each was tested alone.
+        import ugs_driver
+        (self.report_dir / "grade.json").unlink()  # the driver writes the file before the first grade of a loop
+        ugs_driver.write_loop_models(self.work, 1, {"roles.grader": "grader", "roles.auditor": "auditor"},
+                                     lambda role: "tag-of-" + role)
+        self.write_grade(1)
+        history = self.assemble(1)
+        self.assertEqual(history[0]["models"]["corrector"]["model"], "tag-of-grader")
+        self.assertEqual(history[0]["models"]["auditor"]["model"], "tag-of-auditor")
+
     def test_loop_two_reads_the_grade_and_models_of_both_loops(self):
         self.write_grade(1, score=40.0, audit_score=38.0)
-        (self.loop_dir(1) / "models.json").write_text(json.dumps(self.MODELS), encoding="utf-8")
+        (self.work / "loop-1" / "models.json").write_text(json.dumps(self.MODELS), encoding="utf-8")
         self.write_grade(2, score=45.0, audit_score=44.0)
-        (self.loop_dir(2) / "models.json").write_text(json.dumps(dict(self.MODELS, loop=2)), encoding="utf-8")
+        (self.work / "loop-2" / "models.json").write_text(json.dumps(dict(self.MODELS, loop=2)), encoding="utf-8")
         history = self.assemble(2)
         self.assertEqual([entry["loop"] for entry in history], [1, 2])
         self.assertEqual(history[0]["grade"]["items"][0]["score"], 40.0)
@@ -684,7 +695,7 @@ class TestAssembleHistory(unittest.TestCase):
 
     def test_an_unreadable_models_file_is_a_named_error(self):
         self.write_grade(1)
-        (self.loop_dir(1) / "models.json").write_text("not json", encoding="utf-8")
+        (self.work / "loop-1" / "models.json").write_text("not json", encoding="utf-8")
         with self.assertRaises(ugs_assemble.AnnexError) as raised:
             self.assemble(1)
         self.assertIn("models", str(raised.exception))

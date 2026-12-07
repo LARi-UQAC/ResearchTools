@@ -13,6 +13,9 @@ You list the language errors of one page of an undergraduate report. The languag
 - Propose the corrected wording in the same language.
 - Give a short reason, one sentence.
 - Report at most the clearest errors of the page. If there is none, return an empty list.
+- The page may begin or end where a page break fell. The last sentence is completed with the start of the next page, and
+  the fragment that opened the page was already judged on the page above. Never report a sentence as cut or incomplete
+  because of a page break, and quote only words written in the page text.
 
 ## Page
 

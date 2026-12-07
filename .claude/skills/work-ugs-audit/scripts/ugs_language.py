@@ -2,7 +2,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # Import dependencies
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -15,6 +15,7 @@ if str(_LOOP_ENGINEER_SCRIPTS) not in sys.path:
 from ugs_bridge import NotRun
 from ugs_text import LanguageUndecidable, StepContext, detect_language, fill, load_hints
 from pdf_annotate import normalize
+import page_cut
 import ugs_config
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
@@ -251,6 +252,10 @@ def language_report(
     spelling_value = spelling_code()
     accepted = load_accepted(language)
     
+    # Plan 42: a sentence cut by a page break is completed at the bottom of its page and dropped at the top of the next.
+    skipped = frozenset(number for number, mode in modes.items() if mode == NONE_PAGE_MODE)
+    cuts = page_cut.plan_cuts(pages, page_cut.load_settings(), skipped)
+
     table_txt = table_text(entries, language)
     # Plan 22 task 1: a comment in the other language takes the label of its code in the report language
     label_map = {e["code"]: e.get(f"label_{language}") or e.get("label_en", "") for e in entries}
@@ -268,11 +273,13 @@ def language_report(
         if mode == NONE_PAGE_MODE:
             continue
             
+        sent_text, appended = page_cut.apply_cut(page_text, cuts[i])
+        own_text = page_cut.apply_cut(page_text, dict(cuts[i], append=""))[0]
         prompt = fill(
             ctx.prompts["language"],
             {
                 "LANGUAGE_TABLE": table_txt,
-                "SECTION": page_text,
+                "SECTION": sent_text,
                 "LANGUAGE_OF_REPORT": language
             }
         )
@@ -293,9 +300,9 @@ def language_report(
         if answer is None:
             records[page_num] = {"annotations": [], "rejected": 0, "not_run": True}
         else:
-            records[page_num] = _answer_record(answer, page_num, page_text, valid_codes, spelling_value, accepted,
+            records[page_num] = _answer_record(answer, page_num, sent_text, valid_codes, spelling_value, accepted,
                                                report_language=language, labels=label_map, hints=hints,
-                                               min_words=min_words)
+                                               min_words=min_words, appended=appended, own_text=own_text)
             if mode == SPELLING_ONLY_PAGE_MODE:
                 kept = [a for a in records[page_num]["annotations"] if a["code"] == spelling_value]
                 # M1: the findings of another code are dropped by the page's scope, and the count is kept.
@@ -339,10 +346,49 @@ def _comment_in_report_language(comment: str, report_language: str, hints: Dict[
     return detected == report_language
 
 
+def _placed(page_num: int, quote: str, norm_quote: str, norm_own: str, norm_appended: str) -> Tuple[int, str]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Say on which page a finding is drawn and with which quote, when the page was sent with the start of the next
+        page added at the end of its body (plan 42).
+
+    Details:
+        A quote that lies in the page's own text stays on the page. A quote found only in the added words goes to the next
+        page, where those words are printed. A quote that crosses the break is cut to its part on this page, the longest
+        one that is followed by the start of the added words. Anything else keeps the page and the quote as given.
+
+    Inputs:
+        page_num (int): the page that was sent.
+        quote (str): the quote as the model gave it.
+        norm_quote (str): the quote, normalised.
+        norm_own (str): the normalised page text without the added words.
+        norm_appended (str): the normalised added words, "" when none.
+
+    Outputs:
+        placed (tuple): (page of the annotation, quote of the annotation).
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if not norm_appended or norm_quote in norm_own:
+        return page_num, quote
+    if norm_quote in norm_appended:
+        return page_num + 1, quote
+    words = norm_quote.split()
+    for cut in range(len(words) - 1, 0, -1):
+        head, tail = " ".join(words[:cut]), " ".join(words[cut:])
+        if head in norm_own and norm_appended.startswith(tail):
+            return page_num, head
+    return page_num, quote
+
+
 def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set,
                    spelling_code_value: Optional[str] = None, accepted: Optional[set] = None,
                    report_language: Optional[str] = None, labels: Optional[Dict[str, str]] = None,
-                   hints: Optional[Dict[str, List[str]]] = None, min_words: int = 0) -> dict:
+                   hints: Optional[Dict[str, List[str]]] = None, min_words: int = 0, appended: str = "",
+                   own_text: Optional[str] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -351,8 +397,12 @@ def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set
     Inputs:
         answer (dict): the model answer, with a `findings` list
         page_num (int): the page number
-        page_text (str): the page text the quotes must be found in
+        page_text (str): the page text the quotes must be found in, as the model was shown it (a sentence cut by a
+            page break completed, the fragment that opened the page removed)
         valid_codes (set): the codes of the language table
+        appended (str): the words of the next page added at the end of this page's body, "" when none; a quote
+            found only there is placed on the next page, a quote across the break is cut to its part on this page
+        own_text (str or None): the page text without the appended words; None reads page_text
 
     Outputs:
         record (dict): {annotations, rejected, not_run: False}; a finding with an unknown code or a quote not in the
@@ -393,6 +443,9 @@ def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set
             rejected += 1
             continue
 
+        annotation_page, quote = _placed(page_num, quote, norm_quote, normalize(own_text if own_text is not None else page_text),
+                                         normalize(appended))
+
         # N1: a spelling finding is refused when its quote is an accepted spelling (either form of a 1990 reform
         # pair) or when its proposal equals the quote: the word is correct, so a finding on it is never a fault.
         proposal = normalize(f.get("proposed", "")).casefold()
@@ -422,7 +475,7 @@ def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set
             replaced += 1
 
         page_annotations.append({
-            "page": page_num,
+            "page": annotation_page,
             "kind": "language",
             "code": code,
             "quote": quote,

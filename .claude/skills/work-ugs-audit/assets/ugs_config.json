@@ -296,6 +296,22 @@
     "value": 6,
     "provenance": "chosen by the session 2026-11-26 under the owner's delegation: a shorter comment is too short for detect_language and is kept as written (words of a comment, R01 case 3)"
   },
+  "language.cut_continuation_max_chars": {
+    "value": 400,
+    "provenance": "chosen 2026-12-07 under the owner's delegation (Issue #126 plan 42): the most characters taken from the next page to complete a sentence cut by a page break, cut at a word; a sentence of a report is far shorter, so the cap only stops a run-on line from doubling a page"
+  },
+  "language.cut_running_edge_lines": {
+    "value": 3,
+    "provenance": "chosen 2026-12-07 (Issue #126 plan 42): how many lines at the top and at the bottom of a page are looked at to find a running header or footer; measured on a real report, whose footer is one table row and whose header is one line"
+  },
+  "language.cut_running_share": {
+    "value": 0.3,
+    "provenance": "chosen 2026-12-07 (Issue #126 plan 42): a line at the edge of a page that repeats, digits ignored, on at least this share of the pages is a running header or footer and is not part of the body; measured on a real report, whose header and footer repeat on nearly every page"
+  },
+  "language.cut_running_min_pages": {
+    "value": 2,
+    "provenance": "chosen 2026-12-07 (Issue #126 plan 42): a line must repeat on at least this many pages to be a running header or footer, so a report of a few pages never calls a single line running"
+  },
   "vision.min_word_share": {
     "value": 0.8,
     "provenance": "chosen 2026-11-15: a figure of a report is read when four words out of five of the text printed on it are found, so one misread word does not stop the step; adjustable by the professor (a number above 0 and at most 1)"

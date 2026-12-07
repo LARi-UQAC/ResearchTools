@@ -440,6 +440,89 @@ class TestCommentLanguage(unittest.TestCase):
         self.assertEqual(record["comment_language_replaced"], 0)
 
 
+CUT_FOOTER = "| Rapport fictif | Page %d |"
+CUT_PAGES = [
+    "## 1 Introduction\n\nLe système retenu fonctionne avec une puissance de\n\n" + CUT_FOOTER % 1,
+    "800 kW pendant la nuit. Il recharge ensuite le stockage avec une errur.\n\n" + CUT_FOOTER % 2,
+    "Un autre paragraphe complet se termine ici.\n\n" + CUT_FOOTER % 3,
+    "Un dernier paragraphe sans faute.\n\n" + CUT_FOOTER % 4,
+]
+
+
+class TestPageCuts(unittest.TestCase):
+    """Plan 42 (owner, 2026-12-07): a sentence cut by a page break is completed at the bottom of its page and ignored
+    at the top of the next one, so it is judged whole and once. Fictitious text only (R34)."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.entries = [{"code": "SP", "label_fr": "Ortho", "label_en": "Spelling", "severity": "minor"}]
+
+    def run_report(self, answers, **extra):
+        call = FakeCall(list(answers))
+        result = ugs_language.language_report(list(CUT_PAGES), call, self.ctx, self.entries, "fr", **extra)
+        return result, call
+
+    def finding(self, quote, proposed="x"):
+        return {"findings": [{"code": "SP", "quote": quote, "proposed": proposed, "reason": "Raison."}]}
+
+    def test_the_page_that_ends_mid_sentence_is_sent_with_the_end_of_its_sentence(self):
+        _, call = self.run_report([{"findings": []}] * 4)
+        self.assertIn("avec une puissance de 800 kW pendant la nuit.", call.calls[0])
+        self.assertIn("Page 1 |", call.calls[0])  # the footer stays below the completed line
+
+    def test_the_next_page_no_longer_shows_the_fragment_it_opens_with(self):
+        _, call = self.run_report([{"findings": []}] * 4)
+        self.assertNotIn("800 kW pendant la nuit.", call.calls[1])
+        self.assertIn("Il recharge ensuite le stockage avec une errur.", call.calls[1])
+
+    def test_a_page_with_no_cut_is_sent_as_it_is(self):
+        _, call = self.run_report([{"findings": []}] * 4)
+        self.assertIn(CUT_PAGES[2], call.calls[2])
+        self.assertIn(CUT_PAGES[3], call.calls[3])
+
+    def test_an_error_in_the_completed_part_is_reported_once_on_the_next_page(self):
+        result, _ = self.run_report([self.finding("800 kW pendant la nuit"), {"findings": []}, {"findings": []}, {"findings": []}])
+        self.assertEqual([(a["page"], a["quote"]) for a in result["annotations"]], [(2, "800 kW pendant la nuit")])
+        self.assertEqual(result["rejected"], 0)
+
+    def test_a_quote_across_the_break_is_cut_to_the_part_on_its_own_page(self):
+        result, _ = self.run_report([self.finding("puissance de 800 kW"), {"findings": []}, {"findings": []}, {"findings": []}])
+        self.assertEqual([(a["page"], a["quote"]) for a in result["annotations"]], [(1, "puissance de")])
+
+    def test_an_error_in_the_own_text_of_the_cut_page_stays_on_its_page(self):
+        result, _ = self.run_report([self.finding("retenu fonctionne"), {"findings": []}, {"findings": []}, {"findings": []}])
+        self.assertEqual([(a["page"], a["quote"]) for a in result["annotations"]], [(1, "retenu fonctionne")])
+
+    def test_a_quote_in_the_fragment_the_next_page_no_longer_shows_is_refused(self):
+        result, _ = self.run_report([{"findings": []}, self.finding("800 kW pendant la nuit"), {"findings": []}, {"findings": []}])
+        self.assertEqual(result["annotations"], [])
+        self.assertEqual(result["rejected"], 1)
+
+    def test_an_error_after_the_fragment_is_found_on_the_next_page(self):
+        result, _ = self.run_report([{"findings": []}, self.finding("errur", "erreur"), {"findings": []}, {"findings": []}])
+        self.assertEqual([(a["page"], a["quote"]) for a in result["annotations"]], [(2, "errur")])
+
+    def test_a_page_that_is_never_judged_takes_no_part_in_a_cut(self):
+        _, call = self.run_report([{"findings": []}] * 3, page_modes={2: "none"})
+        self.assertNotIn("800 kW", call.calls[0])
+        self.assertEqual(len(call.calls), 3)
+
+    def test_a_resumed_run_cuts_the_pages_it_still_sends_the_same_way(self):
+        saved = {1: {"annotations": [], "rejected": 0, "not_run": False}}
+        _, call = self.run_report([{"findings": []}] * 3, existing=saved)
+        self.assertEqual(len(call.calls), 3)
+        self.assertNotIn("800 kW pendant la nuit.", call.calls[0])
+
+    def test_the_pages_given_to_the_function_are_not_changed(self):
+        pages = list(CUT_PAGES)
+        ugs_language.language_report(pages, FakeCall([{"findings": []}] * 4), self.ctx, self.entries, "fr")
+        self.assertEqual(pages, CUT_PAGES)
+
+    def test_the_prompt_tells_the_model_about_the_page_break(self):
+        prompt = (Path(__file__).resolve().parent.parent.parent / "prompts" / "language.md").read_text(encoding="utf-8")
+        self.assertIn("page break", prompt)
+
+
 class TestFinalResultKeepsPages(unittest.TestCase):
     """The final result of a language run carries `pages`, so --retry-blocked can remove only the pages not run."""
 

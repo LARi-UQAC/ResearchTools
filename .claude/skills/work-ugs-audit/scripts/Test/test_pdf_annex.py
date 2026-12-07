@@ -327,6 +327,12 @@ class TestAnnexScoreColumns(unittest.TestCase):
         last = self.rows([loop]).strip().split("<tr>")[-1]
         self.assertIn("<td>17.5</td>", last)
 
+    def test_a_total_with_more_places_than_the_figures_keeps_its_exact_value(self):
+        # Review round 2: the annex must not show a total the totals file does not hold.
+        loop = _entry(1, [_graded("I01", 8.75, 8.0), _graded("I02", 4.0, 3.5)], "17.1255")
+        last = self.rows([loop]).strip().split("<tr>")[-1]
+        self.assertIn("<td>17.1255</td>", last)
+
     def test_the_header_font_comes_from_the_layout_data(self):
         self.assertIn("font-size:%gpt" % self.fr["note_header_font_pt"], pdf_annex.render_header(self.fr, [self.loop1]))
         data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))

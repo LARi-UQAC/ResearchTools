@@ -743,6 +743,33 @@ def _history_cells(item_id: str, history: List[dict], labels: dict, decimals: in
     return "".join(f"<td>{html.escape(text)}</td>" for text in cells)
 
 
+def _total_text(total: object, decimals: int) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The corrector's total of one loop as the totals file holds it, in the figure format of the item rows when
+        that format loses nothing, so the annex never shows a total the totals file does not hold.
+
+    Inputs:
+        total (object): the `total` of a totals dict: a number, a numeric text or None.
+        decimals (int): the decimals of a point figure.
+
+    Outputs:
+        text (str): a dash for None, the exact text when it has more places than `decimals` or is not a number,
+        else the figure formatted like the item rows.
+    --------------------------------------------------------------------------
+    """
+    if total is None:
+        return NO_NOTE_TEXT
+    try:
+        exact = Decimal(str(total))
+    except ArithmeticError:
+        return str(total)
+    if not exact.is_finite() or -exact.as_tuple().exponent > decimals:
+        return str(total)
+    return _points_text(exact, decimals)
+
+
 def _total_row(rubric: dict, history: List[dict], labels: dict, decimals: int) -> str:
     """
     --------------------------------------------------------------------------
@@ -762,10 +789,7 @@ def _total_row(rubric: dict, history: List[dict], labels: dict, decimals: int) -
     cells = []
     for entry in history:
         total = (entry.get("totals") or {}).get("total")
-        try:
-            cells.append(_points_text(total, decimals))  # the same figure format as the item rows
-        except (ArithmeticError, ValueError, TypeError):
-            cells.append(NO_NOTE_TEXT if total is None else str(total))
+        cells.append(_total_text(total, decimals))
         cells.append(_auditor_total(rubric, entry["grade"], decimals))
     notes = "".join(f"<td>{html.escape(text)}</td>" for text in cells)
     return f"<tr><td><b>{html.escape(labels['total'])}</b></td>{notes}<td></td><td></td></tr>"

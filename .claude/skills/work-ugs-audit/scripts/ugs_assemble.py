@@ -690,7 +690,7 @@ def _read_models(folder: Path, loop: int) -> Optional[dict]:
         The models file of one loop folder, None when the loop ran before the file existed.
 
     Inputs:
-        folder (Path): the loop folder of the report, work/loop-N/Rxx.
+        folder (Path): the loop folder, work/loop-N, where the driver writes the file once for every report.
         loop (int): the loop number, for the message.
 
     Outputs:
@@ -756,8 +756,8 @@ def load_loop_history(report_dir: Path, report_id: str, loop: int, rubric: dict,
             raise AnnexError(f"the grade of loop {earlier} cannot be totalled, so the annex of loop {loop} cannot "
                              f"show it (loop-{earlier}/{report_id}/grade.json)") from error
         history.append({"loop": earlier, "grade": earlier_grade, "totals": earlier_totals,
-                        "models": _read_models(folder, earlier)})
-    history.append({"loop": loop, "grade": grade, "totals": totals, "models": _read_models(report_dir, loop)})
+                        "models": _read_models(work / f"loop-{earlier}", earlier)})
+    history.append({"loop": loop, "grade": grade, "totals": totals, "models": _read_models(report_dir.parent, loop)})
     return history
 
 

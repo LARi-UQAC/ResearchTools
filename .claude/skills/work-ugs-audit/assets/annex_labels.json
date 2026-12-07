@@ -2,11 +2,12 @@
   "provenance": "Labels and layout numbers chosen by the author of the work-ugs-audit skill (plan 7, spec 2026-11-16) and to be reviewed by the owner. The wording is data (R6): a label is shown in the language of the report only, and a missing key is a named error (R3).",
   "default_language": "fr",
   "layout": {
-    "provenance": "Chosen by the author on 2026-11-16 for an A4 page; checked on fictitious PDFs by Test/test_annex_layout.py, which reads word boxes against this margin. The comment column takes the width the three fixed columns leave. The two values after page_margin were measured on the same fixtures on 2026-11-17: a story run of 300 unbroken characters overflowed the comment column unless split, and the first line of a row continued on the next page started 2.6 points above the content box. comment_min_percent (2026-12-07, plan 36) is the narrowest the comment may get when loops add note columns, chosen by the author: the note columns then shrink from the width of column_widths_percent.score so that the widths always add up to 100.",
+    "provenance": "Chosen by the author on 2026-11-16 for an A4 page; checked on fictitious PDFs by Test/test_annex_layout.py, which reads word boxes against this margin. The comment column takes the width the three fixed columns leave. The two values after page_margin were measured on the same fixtures on 2026-11-17: a story run of 300 unbroken characters overflowed the comment column unless split, and the first line of a row continued on the next page started 2.6 points above the content box. comment_min_percent (2026-12-07, plan 36) is the narrowest the comment may get when loops add note columns, chosen by the author: the note columns then shrink from the width of column_widths_percent.score so that the widths always add up to 100. note_header_font_pt (2026-12-07) is the header font of a note column, chosen by the author so that Correcteur and a model tag fit a column of about 9 percent of an A4 page, checked on a rendered fictitious page.",
     "page_margin": 36,
     "text_top_inset": 4,
     "max_unbroken_run": 24,
     "comment_min_percent": 20,
+    "note_header_font_pt": 7,
     "column_widths_percent": {
       "item": 28,
       "score": 12,

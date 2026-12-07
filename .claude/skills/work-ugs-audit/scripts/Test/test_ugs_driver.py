@@ -108,7 +108,9 @@ class FakeModel:
             answer = answer_for_points(score)
             answer["comment"] = comment
             return answer
-        if schema == SCHEMAS["audit_item"]:
+        # The audit schema reaches the call with the number of verdicts fixed (review round 1), so it is known by
+        # its required keys and not by equality.
+        if schema.get("required") == SCHEMAS["audit_item"]["required"]:
             # Plan 35: the auditor gives a verdict for each of the eight elements the fake grader writes.
             return {"verdict": "agree", "reason": "r", "elements": ["present"] * 8}
         if schema == SCHEMAS["language"]:
@@ -1437,6 +1439,21 @@ class LoopModelsTests(unittest.TestCase):
         ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "one")
         ugs_driver.write_loop_models(self.tmp, 2, self.CONFIG, lambda role: "two")
         self.assertEqual((self.models(1)["auditor"]["model"], self.models(2)["auditor"]["model"]), ("one", "two"))
+
+    def test_a_resolver_that_fails_records_the_role_and_no_model(self):
+        # Review round 1: a tag lookup that fails must not abort the run before its state is written.
+        def failing(role):
+            raise NotRun("unadopted", "daemon starting")
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, failing)
+        data = self.models()
+        self.assertEqual((data["corrector"]["role"], data["corrector"]["model"]), ("role-grader", None))
+
+    def test_a_loop_already_graded_gets_no_models_file(self):
+        # Review round 1: the file would name the models adopted now, not the ones that graded.
+        (self.tmp / "loop-1" / "R01").mkdir(parents=True)
+        (self.tmp / "loop-1" / "R01" / "grade.json").write_text("{}", encoding="utf-8")
+        ugs_driver.write_loop_models(self.tmp, 1, self.CONFIG, lambda role: "now")
+        self.assertFalse((self.tmp / "loop-1" / "models.json").exists())
 
     def test_a_missing_role_key_is_named(self):
         with self.assertRaises(ugs_driver.DriverError) as raised:

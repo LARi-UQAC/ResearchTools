@@ -673,6 +673,15 @@ class TestAssembleHistory(unittest.TestCase):
             self.assemble(2)
         self.assertIn("loop 1", str(raised.exception))
 
+    def test_an_earlier_grade_that_cannot_be_totalled_is_a_named_error(self):
+        # Review round 1: a partial earlier grade must not escape as a bare exception.
+        (self.report_dir / "grade.json").write_text(json.dumps({"report_id": "R01", "items": [{"item_id": "I01"}]}),
+                                                    encoding="utf-8")
+        self.write_grade(2)
+        with self.assertRaises(ugs_assemble.AnnexError) as raised:
+            self.assemble(2)
+        self.assertIn("loop 1", str(raised.exception))
+
     def test_an_unreadable_models_file_is_a_named_error(self):
         self.write_grade(1)
         (self.loop_dir(1) / "models.json").write_text("not json", encoding="utf-8")

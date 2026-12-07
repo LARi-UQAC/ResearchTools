@@ -715,6 +715,36 @@ class TestReauditedRecordDropsStaleFlag(unittest.TestCase):
         self.assertEqual(item["audit_regrade_reason"], "still bad")
 
 
+class TestAuditSchemaFixesTheCount(unittest.TestCase):
+    """Review round 1 of plans 35 and 36: the schema sent to the auditor fixes the number of verdicts to the number of
+    elements of the grade, so a constrained decoder cannot return one too many or too few. Fictitious text only."""
+
+    def test_the_schema_of_an_item_with_elements_fixes_the_count(self):
+        ctx = make_ctx()
+        ctx.schemas["audit_item"] = {"type": "object", "properties": {"verdict": {"type": "string"},
+                                     "elements": {"type": "array", "items": {"type": "string"}}}}
+        record = {"item_id": "I01", "status": "rated", "score": 8.0, "comment": "ok",
+                  "evidence": [{"page": 1, "quote": "text"}], "audit": "not_run", "flag": False,
+                  "elements": [{"element": "a", "verdict": "present", "page": 1},
+                               {"element": "b", "verdict": "absent", "page": None},
+                               {"element": "c", "verdict": "present", "page": 1}]}
+        seen = []
+
+        def call(prompt, schema, images=None):
+            seen.append(schema)
+            return {"verdict": "agree", "reason": "ok", "elements": ["present", "absent", "present"]}
+
+        audit_item({"id": "I01", "title": "Intro", "max_points": 10}, record, ["text on page 1"], call, ctx)
+        self.assertEqual((seen[0]["properties"]["elements"]["minItems"],
+                          seen[0]["properties"]["elements"]["maxItems"]), (3, 3))
+        self.assertNotIn("minItems", ctx.schemas["audit_item"]["properties"]["elements"])  # the shared schema is kept
+
+    def test_the_shipped_schema_still_has_no_fixed_count(self):
+        import json as _json
+        shipped = _json.loads((_SCRIPTS_DIR.parent / "prompts" / "schemas.json").read_text(encoding="utf-8"))
+        self.assertNotIn("minItems", shipped["audit_item"]["properties"]["elements"])
+
+
 class TestAuditorNote(unittest.TestCase):
     """Plan 35, owner 2026-12-07: the auditor gives a verdict for each element of the grade and the code computes its
     own note from them, with the scale of the corrector. A model never writes a score. Fictitious text only (R34)."""

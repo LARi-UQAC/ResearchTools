@@ -684,7 +684,22 @@ MODELS_FILE_NAME = "models.json"
 
 
 def _read_models(folder: Path, loop: int) -> Optional[dict]:
-    """The models file of one loop folder, None when the loop ran before the file existed; a named error if unreadable."""
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The models file of one loop folder, None when the loop ran before the file existed.
+
+    Inputs:
+        folder (Path): the loop folder of the report, work/loop-N/Rxx.
+        loop (int): the loop number, for the message.
+
+    Outputs:
+        models (dict | None): corrector and auditor with their role and model, or None without a file.
+
+    Raises:
+        AnnexError: the file cannot be read or does not hold an object.
+    --------------------------------------------------------------------------
+    """
     path = folder / MODELS_FILE_NAME
     if not path.is_file():
         return None
@@ -735,7 +750,12 @@ def load_loop_history(report_dir: Path, report_id: str, loop: int, rubric: dict,
         except (OSError, ValueError) as error:
             raise AnnexError(f"the grade of loop {earlier} cannot be read, so the annex of loop {loop} cannot "
                              f"show it (loop-{earlier}/{report_id}/grade.json)") from error
-        history.append({"loop": earlier, "grade": earlier_grade, "totals": compute(rubric, earlier_grade),
+        try:
+            earlier_totals = compute(rubric, earlier_grade)
+        except (ValueError, KeyError, TypeError) as error:
+            raise AnnexError(f"the grade of loop {earlier} cannot be totalled, so the annex of loop {loop} cannot "
+                             f"show it (loop-{earlier}/{report_id}/grade.json)") from error
+        history.append({"loop": earlier, "grade": earlier_grade, "totals": earlier_totals,
                         "models": _read_models(folder, earlier)})
     history.append({"loop": loop, "grade": grade, "totals": totals, "models": _read_models(report_dir, loop)})
     return history

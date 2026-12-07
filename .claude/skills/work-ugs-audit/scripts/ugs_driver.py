@@ -200,7 +200,8 @@ def write_loop_models(work: Path, loop: int, config: Dict[str, Any],
         tag_of (callable or None): role name to model tag (the resolver), or None for an injected run.
 
     Outputs:
-        path (Path): the models file.
+        path (Path): the models file, which is not written when the loop already holds a grade (it would name the
+        models adopted now) and records a null model for a role whose tag the resolver could not give.
 
     Raises:
         DriverError: a role key is missing from the configuration (named).
@@ -209,12 +210,21 @@ def write_loop_models(work: Path, loop: int, config: Dict[str, Any],
     path = work / f"loop-{loop}" / "models.json"
     if path.is_file():
         return path
+    if any((work / f"loop-{loop}").glob("*/grade.json")):
+        # A loop already graded before this file existed: the models adopted now are not the ones that graded it.
+        return path
     entries = {}
     for name, key in (("corrector", "roles.grader"), ("auditor", "roles.auditor")):
         if key not in config:
             raise DriverError(f"configuration key {key} is missing (needed for {path.name})")
         role = config[key]
-        entries[name] = {"role": role, "model": tag_of(role) if tag_of is not None else None}
+        model = None
+        if tag_of is not None:
+            try:
+                model = tag_of(role)
+            except NotRun:
+                model = None  # a lookup that fails must not abort the run: the annex then names the role only
+        entries[name] = {"role": role, "model": model}
     path.parent.mkdir(parents=True, exist_ok=True)
     batch_stats.write_json_atomic(path, {"loop": loop, **entries})
     return path

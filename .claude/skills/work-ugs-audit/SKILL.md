@@ -94,19 +94,26 @@ The auditor gives its own note (owner, 2026-12-07, plan 35). A disagreement no l
 
 Sections (owner, 2026-12-07, plans 37 to 39). An item is graded and audited on the exact pages of its own section of the
 report, never on pages picked by keywords. The grade step first runs `ugs_sections.locate_sections` once per loop and saves
-`loop-N/Rxx/sections.json`: the headings of the page files (`#` lines, in document order, minus the extracted-table and the
-figure or table caption lines listed in `assets/section_headings.json`) and, for each rubric item, the heading that opens its
-section and the first heading that is not part of it, found by one model call from the headings and the first
-`sections.item_text_chars` characters of each item. The code turns the answer into the pages, the stop page included unless the
-stop title opens its page, and refuses an unknown heading, a stop before its start and two items starting at the same heading
-(asked again with both ids named, then `section_conflict`). An item may have several ranges, so an annex that belongs to it is
-graded with it. An item no heading holds is `section_not_found`; a section whose pages do not fit the window is
-`section_too_large`: both are `not_run` grade records that name the code, and the grader is never shown fewer pages. The
-auditor and the regrade see the same pages, and a quote is verified on them only. The note of a rated item is highlighted on the
-title of its section, one note per title, never on a quote; the PDF page fallback of the note stays for a title the PDF does not
-hold. A report with no heading gives `section_not_found` for every item. `run --retry-blocked` deletes `sections.json` when an
-item was blocked for its section, so the next run locates again; a rated item keeps its grade and the audit then uses the new
-map. A loop graded before this change has no `sections.json`: its audit locates then, and its annotations stay on the quotes.
+`loop-N/Rxx/sections.json`. The map is the headings of the page files (`#` lines in document order, minus the extracted-table
+and the figure or table caption lines listed in `assets/section_headings.json`). Each heading has a depth: the parts of its
+number (3.1.2 is 3), a single number that does not go beyond the last chapter is a list item inside it, an unnumbered contents,
+list, references or appendix heading is depth 1, any other unnumbered heading is one level below the last numbered one. The
+section of a heading runs to the next heading of the same or a shallower depth. A heading whose title equals the item title
+(number, accents and case ignored) and is the only one of its depth is assigned by the code with no model call. For the other
+items one model call per item shows the headings (id, the pages of their section, the title indented by depth, the first
+`sections.heading_text_chars` characters of the text under it) and the item (its title, the first `sections.item_text_chars`
+characters of its text, the sub-titles of its text) and returns the ids of the headings that open its section; an annex that
+belongs to the item is a second heading. The code refuses an unknown id and a heading another item already holds (the later item
+is asked again naming the holder, then `section_conflict`; a title match keeps its heading). `how` in each entry says `title` or
+`model`. An item no heading holds is `section_not_found`; a section whose pages do not fit the window is `section_too_large`:
+both are `not_run` grade records that name the code, and the grader is never shown fewer pages. The auditor and the regrade see
+the same pages, and a quote is verified on them only. The note of a rated item is highlighted on the title of its section, one
+note per title, never on a quote; the PDF page fallback of the note stays for a title the PDF does not hold. A report with no
+heading gives `section_not_found` for every item. `run --retry-blocked` deletes `sections.json` when an item was blocked for its
+section, so the next run locates again; a rated item keeps its grade and the audit then uses the new map. A loop graded before
+this change has no `sections.json`: its audit locates then, and its annotations stay on the quotes. Measured 2026-12-07 on three
+real reports with the local grader: 9 to 12 of the 12 items got a section, the others were named blocks (`section_conflict`,
+`section_not_found`) for the professor.
 
 Elements and levels (Issue #126 plan 25, review round 1). The model lists the elements a rubric item asks for and gives each
 a verdict: `present`, `partial` or `absent`; a present or partial element carries its page and a quote, checked on the page

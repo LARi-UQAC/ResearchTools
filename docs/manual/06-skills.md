@@ -712,8 +712,8 @@ reads only the rubric and the step ledger.
 `prompts/`, and an offline test beside each script in `scripts/Test/`.
 
 Since 2026-12-07 (Issue 126, plans 37 to 39) each rubric item is graded and audited on the exact pages of its own section,
-found from the headings of the report by one model call that the code checks (`ugs_sections.py`, `sections.json` in the loop
-folder), and its note is highlighted on the title of that section instead of on a quote. An item with no section, a section
+found from the headings of the report, by an equal title or by one small model call per item that the code checks
+(`ugs_sections.py`, `sections.json` in the loop folder), and its note is highlighted on the title of that section instead of on a quote. An item with no section, a section
 that does not fit the window or two items on one title are named blocks, never a grade on fewer pages.
 
 Since 2026-11-17 (Issue 122) the preparation also detects the language, repairs the damaged pages by OCR in that

@@ -324,6 +324,10 @@
     "value": 400,
     "provenance": "chosen 2026-12-07 (plan 37): the characters of each rubric item shown to the locate call beside its title, enough to tell a section from its neighbour (the items of the real rubric run 300 to 2900 characters) while 12 items and about 90 headings stay far under the window"
   },
+  "sections.heading_text_chars": {
+    "value": 140,
+    "provenance": "chosen 2026-12-07 (plan 37, measured on a real report): the characters of the first text line under each heading that the locate call shows beside the title; headings alone gave a different and often wrong section for the same item from one prompt wording to the next, a short start of the text steers the choice while 80 headings stay near 3000 tokens"
+  },
   "checks.max_number": {
     "value": 100000,
     "provenance": "proposal 2026-11-17, a figure, table or equation number above this is refused rather than read, so a report citing a very large number cannot build an unbounded list"

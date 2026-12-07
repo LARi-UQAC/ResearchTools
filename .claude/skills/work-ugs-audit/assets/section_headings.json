@@ -1,7 +1,12 @@
 {
-  "_provenance": "Owner review 2026-12-07 (plan 37), real reports: the page files hold markdown headings for the sections of a report and also for the tables the pipeline extracted (a table id followed by the word detected) and for figure and table captions the converter took for headings. None of those is a section. Case-insensitive regular expressions, generic, never per report (R7).",
+  "_provenance": "Owner review 2026-12-07 (plan 37), real reports: the page files hold markdown headings for the sections of a report and also for the tables the pipeline extracted (a table id followed by the word detected) and for figure and table captions the converter took for headings. None of those is a section. top_level_patterns: unnumbered headings that open a part of the report by themselves (contents, lists, references, appendices, acknowledgements, glossary); an unnumbered introduction, conclusion or summary is not listed, since inside a numbered report it is a subsection (real report, 2026-12-07), so they end the numbered section before them instead of nesting under it. Case-insensitive regular expressions, generic, never per report (R7).",
   "not_section_patterns": [
     "^(tableau|table|figure|fig\\.?)\\s+(?:[A-Za-z]-[iu])?\\d+",
     "\\(d[ée]tect[ée]\\)\\s*$"
+  ],
+  "top_level_patterns": [
+    "^(table\\s+des\\s+mati[èe]res|table\\s+of\\s+contents|contents|sommaire)\\b",
+    "^(liste|list)\\s+(des|of)\\b",
+    "^(r[ée]f[ée]rences?|bibliograph\\w+|works\\s+cited|annexes?|appendi\\w+|appendices)\\b"
   ]
 }

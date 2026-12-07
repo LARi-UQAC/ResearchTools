@@ -1,0 +1,7 @@
+{
+  "_provenance": "Owner review 2026-12-07 (plan 37), real reports: the page files hold markdown headings for the sections of a report and also for the tables the pipeline extracted (a table id followed by the word detected) and for figure and table captions the converter took for headings. None of those is a section. Case-insensitive regular expressions, generic, never per report (R7).",
+  "not_section_patterns": [
+    "^(tableau|table|figure|fig\\.?)\\s+(?:[A-Za-z]-[iu])?\\d+",
+    "\\(d[ée]tect[ée]\\)\\s*$"
+  ]
+}

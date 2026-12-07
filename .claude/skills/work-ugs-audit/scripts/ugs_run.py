@@ -478,7 +478,9 @@ def _step_audit(job: _Job) -> str:
     result = audit_report(job.services["rubric"], job.pages, grade, job.call_for("audit"), job.ctx, job.language,
                           job.calibration_note, on_item)
     job.save(grade_path, result)
-    flags = sum(1 for item in result["items"] if item.get("flag"))
+    # A flag counts here only on an item that was graded: an item that was not graded carries a flag too, but its own
+    # grade line is already blocked and the auditor never judged it (R05 of a real batch, 2026-12-07).
+    flags = sum(1 for item in result["items"] if item.get("flag") and item.get("status") == "rated")
     # A rated item whose audit did not run is unaudited, not audited: it blocks the line too (owner, 2026-12-06). An
     # item that was never rated has nothing to audit and is not counted. A blocked line is settled for a plain resume,
     # so `run --retry-blocked` is what opens it and audits the unaudited items again.

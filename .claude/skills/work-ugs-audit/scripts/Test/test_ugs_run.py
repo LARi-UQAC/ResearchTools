@@ -236,6 +236,22 @@ class TestRunReport(unittest.TestCase):
             self.run_it()
         self.assertIn("- [!] audit - flags=1 not_run=1", self.ledger())
 
+    def test_a_grade_that_did_not_run_is_not_counted_as_an_audit_flag(self):
+        # R05 of a real batch: the item I11 was not graded (evidence_missing) and its record carries a flag. Its own
+        # grade line is already blocked; the audit line must not call it an auditor disagreement.
+        not_graded = grade_record(item_id="I01", status="not_run", audit="not_run", flag=True)
+        flagged = grade_record(item_id="I02", audit="disagree", flag=True)
+        with self.steps(audit=grade_doc(not_graded, flagged)):
+            self.run_it()
+        self.assertIn("- [!] audit - flags=1", self.ledger())
+
+    def test_only_a_not_graded_item_leaves_the_audit_line_done(self):
+        not_graded = grade_record(item_id="I01", status="not_run", audit="not_run", flag=True)
+        audited = grade_record(item_id="I02", audit="agree")
+        with self.steps(audit=grade_doc(not_graded, audited)):
+            result = self.run_it()
+        self.assertEqual(result["steps"]["audit"], "done")
+
     def test_the_audit_rewrites_the_saved_grade(self):
         flagged = grade_doc(grade_record(audit="disagree", flag=True))
         with self.steps(audit=flagged):

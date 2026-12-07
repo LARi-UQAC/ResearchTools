@@ -50,10 +50,11 @@
   },
   "audit_item": {
     "type": "object",
-    "required": ["verdict", "reason"],
+    "required": ["verdict", "reason", "elements"],
     "properties": {
       "verdict": {"type": "string", "enum": ["agree", "disagree"]},
-      "reason": {"type": "string"}
+      "reason": {"type": "string"},
+      "elements": {"type": "array", "items": {"type": "string", "enum": ["present", "partial", "absent"]}}
     }
   },
   "language": {

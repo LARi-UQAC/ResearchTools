@@ -9,6 +9,9 @@ level computed from the verdicts and, for each element the item asks for, its ve
 - Answer "disagree" when a verdict is false, when a quote is not on the pages or does not support its element, when an
   element the item asks for is missing from the grade, or when the level does not follow from the verdicts.
 - Give a reason in one sentence. If you disagree, say which element is wrong and why.
+- Give your own verdict on EACH element of the grade, present, partial or absent, from the pages and the item and not
+  from the verdict of the grade. List them in the SAME ORDER as the `elements` of the grade, one verdict for each, no
+  more and no fewer. Your verdicts give your note, so give them even when you agree.
 - The comment of the grade and your reason are written in {{LANGUAGE_OF_REPORT}}.
 
 ## Item
@@ -25,4 +28,4 @@ level computed from the verdicts and, for each element the item asks for, its ve
 
 ## Answer
 
-Return one JSON object with the keys verdict and reason. Nothing else.
+Return one JSON object with the keys verdict, reason and elements (the list of your verdicts). Nothing else.

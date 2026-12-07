@@ -317,6 +317,36 @@ def points_for_elements(elements: List[dict], max_points: Any, scale: GradeScale
     return min(units * step, maximum)
 
 
+def note_from_verdicts(verdicts: List[str], max_points: Any, scale: Optional[GradeScale] = None,
+                       step: Optional[Decimal] = None) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The note and the level an item gets from a list of element verdicts, with the scale, the partial weight and the
+        rounding of the corrector. The auditor gives its verdicts and never a score: its note comes from here.
+
+    Inputs:
+        verdicts (List[str]): one verdict per element, each present, partial or absent.
+        max_points (Any): the maximum of the item.
+        scale (GradeScale | None): the level scale; the shipped one when None.
+        step (Decimal | None): the rounding step; the configured one when None.
+
+    Outputs:
+        note (dict): `score` (float, from 0 to the maximum) and `level` (a level name of grade_levels.json).
+
+    Raises:
+        ValueError: a verdict is not present, partial or absent, or the scale or the step cannot be read (R3).
+    --------------------------------------------------------------------------
+    """
+    if any(verdict not in VERDICTS for verdict in verdicts):
+        raise ValueError("a verdict must be present, partial or absent")
+    scale = load_grade_scale() if scale is None else scale
+    step = read_grade_settings()["step"] if step is None else step
+    elements = [{"effective": verdict, "verdict": verdict} for verdict in verdicts]
+    return {"score": float(points_for_elements(elements, max_points, scale, step)),
+            "level": level_for_elements(elements, False, scale)}
+
+
 def element_losses(elements: List[dict], max_points: Any, scale: GradeScale) -> List[dict]:
     """
     Purpose: Name every element that cost points, with the points it cost (owner, 2026-11-27: the comment names each

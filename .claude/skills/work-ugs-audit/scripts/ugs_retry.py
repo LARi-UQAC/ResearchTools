@@ -58,7 +58,8 @@ def _retry_grade(loop_dir: Path, ids: List[str], dry_run: bool) -> None:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Remove the not_run records of the blocked grade lines; a rated record is never removed.
+        Remove the not_run records of the blocked grade lines; a rated record is never removed. When a removed record
+        was blocked for its section (validation `section_*`), the saved `sections.json` is deleted too.
     Inputs:
         loop_dir (Path): the loop folder of the report.
         ids (List[str]): the item ids of the blocked grade lines.
@@ -73,10 +74,14 @@ def _retry_grade(loop_dir: Path, ids: List[str], dry_run: bool) -> None:
     doc = _load_json(path)
     if not doc:
         return
-    kept = [record for record in doc.get("items", [])
-            if not (record.get("item_id") in ids and record.get("status") == "not_run")]
+    removed = [record for record in doc.get("items", [])
+               if record.get("item_id") in ids and record.get("status") == "not_run"]
+    kept = [record for record in doc.get("items", []) if record not in removed]
     if len(kept) != len(doc.get("items", [])):
         _save(path, dict(doc, items=kept), dry_run)
+    # Plan 39: an item blocked for its section is located again, so the saved sections go and the next run asks once.
+    if not dry_run and any(str(record.get("validation", "")).startswith("section_") for record in removed):
+        (loop_dir / "sections.json").unlink(missing_ok=True)
 
 
 def _retry_language(loop_dir: Path, dry_run: bool) -> List[int]:

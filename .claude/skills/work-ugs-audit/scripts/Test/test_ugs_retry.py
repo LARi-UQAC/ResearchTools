@@ -80,6 +80,38 @@ class RetryFixture(unittest.TestCase):
         return ugs_retry.reopen_blocked(self.tmp, 1, report, steps, dry_run=dry_run)
 
 
+class TestSectionRetry(RetryFixture):
+    """Plan 39: an item blocked for its section makes the next run locate the sections again."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("sections.json", {"headings": [], "items": {"I01": {"status": "ok", "pages": [1]},
+                                                                "I02": {"status": "section_not_found"}}})
+
+    def block(self, code):
+        self.write("grade.json", {"report_id": REPORT, "loop": 1,
+                                  "items": [_grade_record("I01"), _grade_record("I02", "not_run", validation=code)]})
+        self.mark("grade I02", "!", code)
+
+    def test_an_item_blocked_for_its_section_removes_the_saved_sections(self):
+        for code in ("section_not_found", "section_conflict", "section_invalid", "section_too_large"):
+            with self.subTest(code=code):
+                (self.loop_dir / "sections.json").write_text("{}", encoding="utf-8")
+                self.block(code)
+                self.reopen()
+                self.assertFalse((self.loop_dir / "sections.json").exists())
+
+    def test_an_item_blocked_for_another_reason_keeps_the_saved_sections(self):
+        self.block("evidence_missing")
+        self.reopen()
+        self.assertTrue((self.loop_dir / "sections.json").exists())
+
+    def test_a_dry_run_keeps_the_saved_sections(self):
+        self.block("section_not_found")
+        self.reopen(dry_run=True)
+        self.assertTrue((self.loop_dir / "sections.json").exists())
+
+
 class TestGradeRetry(RetryFixture):
 
     def setUp(self):

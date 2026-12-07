@@ -92,6 +92,22 @@ are model text: they never reach the ledger, a log or the dashboard. A disagreem
 
 The auditor gives its own note (owner, 2026-12-07, plan 35). A disagreement no longer blocks the audit line: the line is done with the note `disagree=N`, the item stays flagged in `grade.json`, and nothing is normalised. Besides its verdict and its reason, the auditor answers with its own verdict for each element of the grade, in the order of the grade (`present`, `partial` or `absent`). The code, never the model, turns those verdicts into `audit_elements`, `audit_score` and `audit_level` with the same scale, partial weight and rounding as the corrector's note, and an answer with the wrong number of verdicts is asked again. The corrector's `score` stays the note of the totals, the batch statistics and the annotations: the auditor's note is an addition, and the professor decides the final note. A grade saved before this change has no auditor note and is audited again once. Each loop also writes `loop-N/models.json` once, with the role and the model of the corrector and of the auditor (a run with an injected call records the role names and no model).
 
+Sections (owner, 2026-12-07, plans 37 to 39). An item is graded and audited on the exact pages of its own section of the
+report, never on pages picked by keywords. The grade step first runs `ugs_sections.locate_sections` once per loop and saves
+`loop-N/Rxx/sections.json`: the headings of the page files (`#` lines, in document order, minus the extracted-table and the
+figure or table caption lines listed in `assets/section_headings.json`) and, for each rubric item, the heading that opens its
+section and the first heading that is not part of it, found by one model call from the headings and the first
+`sections.item_text_chars` characters of each item. The code turns the answer into the pages, the stop page included unless the
+stop title opens its page, and refuses an unknown heading, a stop before its start and two items starting at the same heading
+(asked again with both ids named, then `section_conflict`). An item may have several ranges, so an annex that belongs to it is
+graded with it. An item no heading holds is `section_not_found`; a section whose pages do not fit the window is
+`section_too_large`: both are `not_run` grade records that name the code, and the grader is never shown fewer pages. The
+auditor and the regrade see the same pages, and a quote is verified on them only. The note of a rated item is highlighted on the
+title of its section, one note per title, never on a quote; the PDF page fallback of the note stays for a title the PDF does not
+hold. A report with no heading gives `section_not_found` for every item. `run --retry-blocked` deletes `sections.json` when an
+item was blocked for its section, so the next run locates again; a rated item keeps its grade and the audit then uses the new
+map. A loop graded before this change has no `sections.json`: its audit locates then, and its annotations stay on the quotes.
+
 Elements and levels (Issue #126 plan 25, review round 1). The model lists the elements a rubric item asks for and gives each
 a verdict: `present`, `partial` or `absent`; a present or partial element carries its page and a quote, checked on the page
 by `quote_match.py` (review round 2). A quote matches in three tiers: a key tier (NFKC, case, invisible characters,
@@ -183,8 +199,16 @@ what the vision role reads on a figure of any kind (a chart, a Gantt chart, a CA
 figures are graded, and always writes a reason; a failed probe leaves the model-judged figure criteria `not_run`,
 it does not stop the run. Any figure of a report is classified into one schema kind: `chart` (curves, bars, budget
 charts, S-curves), `gantt`, `diagram` (UML, SysML, architectures, block diagrams, breakdown structures),
-`flowchart` (flowcharts, logigrams, activity diagrams), `technical_drawing` (CAD, PCB, schematics), `photo`, or
-`table` (a grid of rows and columns, such as a budget or a timesheet), `other` (a Kanban board, a screenshot). The kind decides which criteria are
+`flowchart` (flowcharts, logigrams, activity diagrams), `technical_drawing` (2D CAD, PCB, mechanical drawings), `circuit`
+(electrical or electronic circuits and schematics), `cad_3d` (3D models and renderings), `console` (text printed by a
+program: a console or terminal output, a log, a code listing), `photo`, or `table` (a grid of rows and columns, such as a
+budget or a timesheet), `other` (a Kanban board). A Simulink or MATLAB scope window with curves is a `chart` and a Simulink
+model is a `diagram`. A titled figure that the grid rule of the preparation read as a table (`title_kind_mismatch:
+"table_titled_figure"`, source `script`) is cleared when the vision model names one of `extraction.vision_veto_kinds` of
+`figure_criteria.json` (`chart`, `diagram`, `flowchart`, `technical_drawing`, `circuit`, `cad_3d`, `console`, `photo`; never
+`table`, `gantt` or `other`): the record keeps `title_kind_script_flag` and `title_kind_cleared_by: "vision"` and the figure
+is judged on its own kind (owner, 2026-12-07, plan 40; measured on the real model: the confirmed tables of the first R01 are
+named `table`, except one named `gantt` and one `other`). The kind decides which criteria are
 judged: axes and legend only for a chart, arrows and signals for a diagram or a flowchart, the general criteria
 (caption, resolution, text size, citation) for every kind. A figure call is answered under a per-figure schema
 (`ugs_figures.figure_item_schema`) that forces every sent criterion exactly once by id, so an answer omitting one

@@ -888,6 +888,83 @@ class TestNoteCarrier(unittest.TestCase):
         self.assertIn("Note of I03.", contents[0])
 
 
+class TestSectionTitleNotes(unittest.TestCase):
+    """Plan 39 (owner, 2026-12-07): the note of an item sits on the title of its section, never on a quote."""
+
+    COLOURS = {"technical": "#0072B2", "figure": "#E69F00"}
+    RUBRIC = {"items": [{"id": "I01", "title": "Intro", "max_points": 2}, {"id": "I02", "title": "Body", "max_points": 3}]}
+
+    def sections(self, **titles):
+        """A section map: item id -> (page, title)."""
+        return {"headings": [], "items": {item_id: {"status": "ok", "ranges": [], "pages": [page], "title_id": "S0",
+                                                    "title": title, "page": page}
+                                          for item_id, (page, title) in titles.items()}}
+
+    def grade(self, *item_ids, evidence=None):
+        evidence = evidence if evidence is not None else [{"page": 1, "quote": "Quoted words of the body"}]
+        return {"items": [{"item_id": item_id, "status": "rated", "score": 1, "comment": "Note of %s." % item_id,
+                           "evidence": evidence, "losses": []} for item_id in item_ids]}
+
+    def test_one_annotation_per_rated_item_on_the_title_and_none_on_the_evidence(self):
+        annotations = ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01"), "en",
+                                                     sections=self.sections(I01=(2, "2 Introduction")))
+        placed = [a for a in annotations if not a.get("fallback")]
+        self.assertEqual(len(placed), 1)
+        self.assertEqual((placed[0]["page"], placed[0]["quote"]), (2, "2 Introduction"))
+        self.assertTrue(placed[0]["comment"].startswith("I01 "))
+        self.assertTrue(all(a["quote"] in (None, "2 Introduction") for a in annotations))
+        self.assertFalse(any("Quoted words" in str(a.get("quote")) for a in annotations))
+
+    def test_the_fallback_note_is_on_the_page_of_the_title(self):
+        annotations = ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01"), "en",
+                                                     sections=self.sections(I01=(4, "2 Introduction")))
+        fallback = [a for a in annotations if a.get("fallback")]
+        self.assertEqual([a["page"] for a in fallback], [4])
+
+    def test_an_item_with_evidence_but_no_ok_section_has_no_annotation(self):
+        sections = {"items": {"I01": {"status": "section_not_found"}}}
+        self.assertEqual(ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01"), "en", sections=sections), [])
+
+    def test_an_item_with_no_evidence_still_gets_its_note_on_its_title(self):
+        annotations = ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01", evidence=[]), "en",
+                                                     sections=self.sections(I01=(1, "1 Summary")))
+        self.assertEqual(len([a for a in annotations if not a.get("fallback")]), 1)
+
+    def test_two_items_on_the_same_title_are_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01", "I02"), "en",
+                                           sections=self.sections(I01=(2, "2 Intro"), I02=(2, "2 Intro")))
+        self.assertIn("I01", str(caught.exception))
+        self.assertIn("I02", str(caught.exception))
+
+    def test_the_pdf_gets_one_highlight_on_the_title_with_the_note(self):
+        import pdf_annotate
+        folder = Path(tempfile.mkdtemp())
+        src = _pdf_with_text(folder, "2 Introduction")
+        annotations = ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01"), "en",
+                                                     sections=self.sections(I01=(1, "2 Introduction")))
+        dst = folder / "dst.pdf"
+        result = pdf_annotate.annotate(src, annotations, dst, self.COLOURS, "Author")
+        contents = _contents_on_page(dst)
+        self.assertEqual((result["placed"], len(contents)), (1, 1))
+        self.assertIn("Note of I01.", contents[0])
+
+    def test_a_title_the_pdf_does_not_hold_puts_the_note_on_the_page_once(self):
+        import pdf_annotate
+        folder = Path(tempfile.mkdtemp())
+        src = _pdf_with_text(folder, "Some other text")
+        annotations = ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01"), "en",
+                                                     sections=self.sections(I01=(1, "2 Introduction")))
+        dst = folder / "dst.pdf"
+        result = pdf_annotate.annotate(src, annotations, dst, self.COLOURS, "Author")
+        self.assertEqual(result["placed"], 1)
+        self.assertEqual(len(_contents_on_page(dst)), 1)
+
+    def test_without_a_section_map_the_notes_stay_on_the_quotes(self):
+        annotations = ugs_assemble.grade_annotations(self.RUBRIC, self.grade("I01"), "en")
+        self.assertEqual(annotations[0]["quote"], "Quoted words of the body")
+
+
 class TestFallbackNoteIsSmall(unittest.TestCase):
     """Review round 2, finding 6: the page fallback of a note is a small text note, never a page-sized square."""
 

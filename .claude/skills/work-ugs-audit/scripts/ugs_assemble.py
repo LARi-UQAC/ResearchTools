@@ -428,17 +428,68 @@ def _read_report_meta(path: Path) -> dict:
     return data
 
 
-def grade_annotations(rubric: dict, grade: dict, language: str) -> List[dict]:
+def _title_annotations(rubric: dict, grade: dict, language: str, sections: dict) -> List[dict]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The notes of the rated items placed on the title of the section of each item (owner, 2026-12-07): one
+        highlight on the title, and the page fallback of the same note in case the PDF does not hold the title text.
+
+    Inputs:
+        rubric (dict): the rubric definition.
+        grade (dict): the grade data.
+        language (str): the report language, fr or en.
+        sections (dict): the result of ugs_sections.locate_sections.
+
+    Outputs:
+        annotations (List[dict]): per rated item with an ok section, the title annotation then its fallback; nothing
+        for an item without an ok section. The evidence quotes are not annotated.
+
+    Raises:
+        ValueError: when two items would put their note on the same title (page and text), naming both items.
+    --------------------------------------------------------------------------
+    """
+    labels = load_labels(DEFAULT_LABELS, language)
+    max_points = {item.get("id"): item.get("max_points") for item in rubric.get("items", [])}
+    annotations: List[dict] = []
+    owner_of_title: Dict[tuple, str] = {}
+    for item in grade.get("items", []):
+        item_id = item.get("item_id")
+        entry = (sections.get("items") or {}).get(item_id)
+        if item.get("status") != "rated" or max_points.get(item_id) is None:
+            continue
+        if not isinstance(entry, dict) or entry.get("status") != "ok":
+            continue
+        key = (entry["page"], " ".join(entry["title"].split()).lower())
+        if key in owner_of_title:
+            raise ValueError(f"items {owner_of_title[key]} and {item_id} would share the section title of page {key[0]}")
+        owner_of_title[key] = item_id
+        note = item_comment(item, max_points[item_id], labels)
+        base = {"page": entry["page"], "kind": "technical", "code": item_id, "rect": None, "comment": note,
+                "note": note, "note_group": item_id}
+        annotations.append(dict(base, quote=entry["title"]))
+        annotations.append(dict(base, quote=None, fallback=True))
+    return annotations
+
+
+def grade_annotations(rubric: dict, grade: dict, language: str, sections: Optional[dict] = None) -> List[dict]:
     """
     Purpose: Generate annotations for rated items with evidence. The note carries the same comment as the annex row
         (item_comment, owner 2026-11-27).
+    Details: With a section map (plan 37) the note of each item is placed on the title of its section and the evidence
+        quotes are not annotated (owner, 2026-12-07). Without one, the note sits on the earliest quote as before.
     Inputs:
         rubric: dict - The rubric definition.
         grade: dict - The grade data.
         language: str - The report language, fr or en, which selects the labels of the comment.
+        sections: Optional[dict] - The result of ugs_sections.locate_sections, or None.
     Outputs:
         List[dict] - List of annotation dictionaries.
+    Raises:
+        ValueError: with a section map, when two items would share a section title.
     """
+    if sections is not None:
+        return _title_annotations(rubric, grade, language, sections)
     annotations = []
     labels = load_labels(DEFAULT_LABELS, language)
     for item in grade.get("items", []):
@@ -809,7 +860,9 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
 
     # Generate annotations
     annotations = []
-    annotations.extend(grade_annotations(rubric, grade, language))
+    sections_path = report_dir / "sections.json"  # plan 37: absent for a loop graded before the locate step
+    sections = json.loads(sections_path.read_text(encoding="utf-8")) if sections_path.exists() else None
+    annotations.extend(grade_annotations(rubric, grade, language, sections=sections))
     
     if language_data:
         # ugs_language.py returns "annotations" key

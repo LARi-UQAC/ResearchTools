@@ -446,13 +446,14 @@ def _title_annotations(rubric: dict, grade: dict, language: str, sections: dict)
         for an item without an ok section. The evidence quotes are not annotated.
 
     Raises:
-        ValueError: when two items would put their note on the same title (page and text), naming both items.
+        ValueError: when two items would put their note on the same heading, naming both items. Two different
+            headings with the same text on one page are allowed: the second item's note goes to the page.
     --------------------------------------------------------------------------
     """
     labels = load_labels(DEFAULT_LABELS, language)
     max_points = {item.get("id"): item.get("max_points") for item in rubric.get("items", [])}
     annotations: List[dict] = []
-    owner_of_title: Dict[tuple, str] = {}
+    owner_of_title: Dict[tuple, tuple] = {}
     for item in grade.get("items", []):
         item_id = item.get("item_id")
         entry = (sections.get("items") or {}).get(item_id)
@@ -461,13 +462,18 @@ def _title_annotations(rubric: dict, grade: dict, language: str, sections: dict)
         if not isinstance(entry, dict) or entry.get("status") != "ok":
             continue
         key = (entry["page"], " ".join(entry["title"].split()).lower())
-        if key in owner_of_title:
-            raise ValueError(f"items {owner_of_title[key]} and {item_id} would share the section title of page {key[0]}")
-        owner_of_title[key] = item_id
+        first = owner_of_title.get(key)
+        if first is not None and first[1] == entry.get("title_id"):
+            raise ValueError(f"items {first[0]} and {item_id} would share the section title of page {key[0]}")
+        # Two different headings with the same text on one page (two "Conclusion" subsections): a quote search finds the
+        # first one, so the second item's note goes to the page, never on the title already carrying another note.
+        on_title = first is None
+        owner_of_title.setdefault(key, (item_id, entry.get("title_id")))
         note = item_comment(item, max_points[item_id], labels)
         base = {"page": entry["page"], "kind": "technical", "code": item_id, "rect": None, "comment": note,
                 "note": note, "note_group": item_id}
-        annotations.append(dict(base, quote=entry["title"]))
+        if on_title:
+            annotations.append(dict(base, quote=entry["title"]))
         annotations.append(dict(base, quote=None, fallback=True))
     return annotations
 

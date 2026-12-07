@@ -128,6 +128,21 @@ class TestPageSearch(unittest.TestCase):
         self.assertTrue(result["verified"])
         self.assertEqual(result["page"], 1)
 
+    def test_a_quote_with_no_named_page_is_searched_on_every_page(self):
+        # Review round 1 (2026-12-07): the docstring said so and the code searched none, so a quote with a null page
+        # never verified.
+        pages = ["Page un texte fictif.", "Page deux : la conclusion fictive retient ce point.", "Page trois."]
+        for named in (None, "deux", True):
+            with self.subTest(named=named):
+                result = quote_match.verify_element("la conclusion fictive retient ce point", named, pages, SETTINGS)
+                self.assertTrue(result["verified"])
+                self.assertEqual(result["page"], 2)
+
+    def test_a_named_page_outside_the_report_still_searches_nothing(self):
+        pages = ["Page un texte fictif.", "Page deux : la conclusion fictive retient ce point."]
+        result = quote_match.verify_element("la conclusion fictive retient ce point", 99, pages, SETTINGS)
+        self.assertFalse(result["verified"])
+
     def test_the_named_page_wins_when_it_holds_the_quote(self):
         pages = ["texte fictif identique", "texte fictif identique"]
         result = quote_match.verify_element("texte fictif identique", 2, pages, SETTINGS)

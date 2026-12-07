@@ -124,6 +124,8 @@ def page_limit(ctx: Any, rubric: dict, note: str, count: Callable[[str], int], c
         PreflightError: the prompt without pages already fills the window, or the margin is missing.
     --------------------------------------------------------------------------
     """
+    if not rubric["items"]:
+        raise PreflightError("the rubric has no item, so no prompt can be measured")
     overhead = max(estimate(fill_overhead(ctx, item, note, language), count, config) for item in rubric["items"])
     limit = ctx.window_tokens - ctx.reserve_tokens - overhead
     if limit <= 0:

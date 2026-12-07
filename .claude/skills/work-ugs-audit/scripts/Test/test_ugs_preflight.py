@@ -49,6 +49,12 @@ class TestLimit(unittest.TestCase):
         self.assertEqual(result, 1000 - 100 - longest_item)
         self.assertLess(result, 900)
 
+    def test_a_rubric_with_no_item_is_a_named_error(self):
+        # Review round 1 (2026-12-07): max() of an empty list raised a bare ValueError.
+        with self.assertRaises(ugs_preflight.PreflightError) as caught:
+            ugs_preflight.page_limit(ctx(), {"items": []}, "", words, CONFIG)
+        self.assertIn("no item", str(caught.exception))
+
     def test_a_template_larger_than_the_window_is_a_named_error(self):
         with self.assertRaises(ugs_preflight.PreflightError) as caught:
             ugs_preflight.page_limit(ctx(window=10, reserve=5), RUBRIC, "", words, CONFIG)

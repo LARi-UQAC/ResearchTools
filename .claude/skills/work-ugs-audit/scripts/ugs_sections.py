@@ -32,7 +32,8 @@ MATCH_WEAK = "weak"
 HOW_TITLE, HOW_MODEL, HOW_SIMILAR, HOW_USER = "title", "model", "similar", "user"
 NONE_WORD = "none"
 EMPHASIS_RE = re.compile(r"[*_`]+")
-NUMBER_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?(?:\s|$)")
+# A number part has one or two digits: a title that opens with a year or a quantity (2024 Rapport...) has no number.
+NUMBER_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)\.?(?:\s|$)")
 PAREN_OPEN_RE = re.compile(r"\(\s+")
 PAREN_CLOSE_RE = re.compile(r"\s+\)")
 

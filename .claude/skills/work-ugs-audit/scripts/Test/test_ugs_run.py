@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Put the figure-review test folder on the path for _pdf_fixtures
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "figure-review" / "scripts" / "Test"))
 
-from ugs_run import run_report
+from ugs_run import run_report, load_or_locate_sections
 from ugs_ledger import new_ledger, add_report, read
 from ugs_bridge import NotRun
 from _pdf_fixtures import make_report
@@ -427,6 +427,51 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(set(bad["steps"].values()), {"skipped"})
         self.assertEqual(good["status"], "done")
         self.assertEqual(mocks["grade"].call_count, 1)
+
+
+class SectionsCarryForwardTests(unittest.TestCase):
+    """Review round 1 (2026-12-07): a new loop reads the sections of the earlier one, with the owner's choices."""
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, True)
+        self.calls = []
+        patcher = patch("ugs_run.locate_sections", lambda *args: self.calls.append(1) or SECTIONS_DOC)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def folder(self, loop):
+        path = self.work / f"loop-{loop}" / "R01"
+        path.mkdir(parents=True)
+        return path
+
+    def load(self, loop_dir):
+        return load_or_locate_sections(loop_dir, "R01", {"items": []}, ["page"], lambda prompt, schema: {},
+                                       MagicMock(emit=None))
+
+    def test_a_new_loop_takes_the_sections_of_the_previous_one_and_asks_the_model_nothing(self):
+        saved = dict(SECTIONS_DOC, confirmed=True)
+        (self.folder(1) / "sections.json").write_text(json.dumps(saved), encoding="utf-8")
+        loop_two = self.folder(2)
+        self.assertEqual(self.load(loop_two), saved)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(json.loads((loop_two / "sections.json").read_text(encoding="utf-8")), saved)
+
+    def test_the_nearest_earlier_loop_that_has_the_file_is_used(self):
+        saved = dict(SECTIONS_DOC, confirmed=True)
+        (self.folder(1) / "sections.json").write_text(json.dumps(saved), encoding="utf-8")
+        self.folder(2)
+        self.assertEqual(self.load(self.folder(3)), saved)
+        self.assertEqual(self.calls, [])
+
+    def test_the_first_loop_locates_and_the_loop_after_it_takes_that_file(self):
+        self.load(self.folder(1))
+        self.load(self.folder(2))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_loop_with_no_earlier_file_locates(self):
+        self.load(self.folder(2))
+        self.assertEqual(len(self.calls), 1)
 
 
 class AtomicStepWriteTest(unittest.TestCase):

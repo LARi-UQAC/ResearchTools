@@ -90,11 +90,11 @@ def _untitled_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     Inputs:
         records (List[dict]): the untitled element records of one type.
     Outputs:
-        dict - count and the sorted list of their pages, each page once.
+        dict - count and the sorted list of their pages, each page once; a record with no page is counted and has none.
     Raises:
         None.
     """
-    return {"count": len(records), "pages": sorted({record.get("page") for record in records})}
+    return {"count": len(records), "pages": sorted({record["page"] for record in records if record.get("page") is not None})}
 
 
 def compare_counts(declared: Dict[str, Any], elements: List[Dict[str, Any]]) -> Dict[str, Any]:

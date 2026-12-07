@@ -17,9 +17,10 @@
     {"prefix": "evidence_missing", "text": "the grader gave no usable evidence for this item; run --retry-blocked to grade it again"},
     {"prefix": "over_budget", "text": "the prompt does not fit the context window of the model"},
     {"prefix": "section_too_large", "text": "the pages of the section of this item do not fit the context window; the item is never graded on fewer pages"},
-    {"prefix": "section_not_found", "text": "no heading of the report holds this item; the professor grades it, or run --retry-blocked to locate the sections again"},
-    {"prefix": "section_conflict", "text": "two items were given the same section title; run --retry-blocked to locate the sections again"},
-    {"prefix": "section_invalid", "text": "the locate answer for this item was refused (unknown heading or a stop before its start); run --retry-blocked to locate again"},
+    {"prefix": "section_pages_missing", "text": "no page of the section of this item is in the report; give the item a heading with sections --assign, then run --retry-blocked"},
+    {"prefix": "section_not_found", "text": "no heading of the report holds this item; give it a heading with sections --assign then run --retry-blocked, or grade it by hand"},
+    {"prefix": "section_conflict", "text": "two items were given the same section; give one of them another heading with sections --assign, then run --retry-blocked"},
+    {"prefix": "section_invalid", "text": "the locate answer for this item was refused; give it a heading with sections --assign, then run --retry-blocked"},
     {"prefix": "unreachable", "text": "the model server did not answer"},
     {"prefix": "not_run", "text": "the model did not answer usably for this item (window, format or transport); run --retry-blocked to try again"}
   ]

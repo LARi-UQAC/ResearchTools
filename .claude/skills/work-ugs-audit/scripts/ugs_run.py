@@ -361,9 +361,41 @@ def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages:
     saved = _load_json(path)
     if saved and isinstance(saved.get("items"), dict):
         return saved
+    earlier = _earlier_sections(loop_dir)
+    if earlier is not None:  # a calibration loop grades the same pages: the sections and the owner's choices carry over
+        _write_sections(path, earlier, ctx, report_id)
+        return earlier
     result = locate_sections(rubric, pages, call, ctx)
     _write_sections(path, result, ctx, report_id)
     return result
+
+
+def _earlier_sections(loop_dir: Path) -> Optional[dict]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The sections of the nearest earlier loop of the same report that has a `sections.json`, so a new loop neither
+        asks the model again nor loses the professor's assignments and confirmation (review round 1, 2026-12-07).
+
+    Inputs:
+        loop_dir (Path): the loop folder of the report, `<work>/loop-N/<report id>`.
+
+    Outputs:
+        sections (dict or None): the saved file of loop N-1, else N-2, and so on down to 1; None for loop 1, a folder
+        that is not named loop-N, or when no earlier loop saved one.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    match = re.fullmatch(r"loop-(\d+)", loop_dir.parent.name)
+    if match is None:
+        return None
+    for number in range(int(match.group(1)) - 1, 0, -1):
+        found = _load_json(loop_dir.parent.parent / f"loop-{number}" / loop_dir.name / SECTIONS_NAME)
+        if found and isinstance(found.get("items"), dict):
+            return found
+    return None
 
 
 def _write_sections(path: Path, result: dict, ctx: StepContext, report_id: str) -> None:

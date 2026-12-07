@@ -880,6 +880,15 @@ class TestAuditSectionPages(unittest.TestCase):
         self.assertNotIn("alpha one", call.prompts[0])
         self.assertNotIn("gamma three", call.prompts[0])
 
+    def test_section_pages_outside_the_report_are_a_named_not_run_and_not_over_budget(self):
+        # Review round 1 (2026-12-07): pages that are not in the report said over_budget, which points to a wrong remedy.
+        for numbers in ([7, 9], []):
+            with self.subTest(numbers=numbers):
+                call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+                result = audit_item(self.item, self.record, self.pages, call, self.ctx, section_pages=numbers)
+                self.assertEqual(result, {"verdict": "not_run", "reason": "section_pages_missing"})
+                self.assertEqual(call.prompts, [])
+
     def test_a_section_that_does_not_fit_is_not_run_and_never_cut(self):
         pages = ["word " * 20000, "word " * 20000]
         call = FakeCall([{"verdict": "agree", "reason": "ok"}])

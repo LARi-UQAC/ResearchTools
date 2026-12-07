@@ -123,7 +123,9 @@ def audit_item(
 
     if section_pages is not None:
         numbers = sorted({n for n in section_pages if 1 <= n <= len(pages)})
-        tokens = _count_or_none(ctx.count, build(numbers)) if numbers else None
+        if not numbers:  # no page of the section is in the report: a different fault from a prompt that is too large
+            return {"verdict": "not_run", "reason": "section_pages_missing"}
+        tokens = _count_or_none(ctx.count, build(numbers))
         if tokens is None or tokens > budget:
             return _not_run_over_budget()
         cited_kept, extra = numbers, []

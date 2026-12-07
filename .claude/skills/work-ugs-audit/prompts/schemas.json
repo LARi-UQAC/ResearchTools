@@ -314,40 +314,13 @@
   "sections": {
     "type": "object",
     "required": [
-      "items"
+      "starts"
     ],
     "properties": {
-      "items": {
+      "starts": {
         "type": "array",
         "items": {
-          "type": "object",
-          "required": [
-            "id",
-            "ranges"
-          ],
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "ranges": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "start",
-                  "stop"
-                ],
-                "properties": {
-                  "start": {
-                    "type": "string"
-                  },
-                  "stop": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
+          "type": "string"
         }
       }
     }

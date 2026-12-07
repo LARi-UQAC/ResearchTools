@@ -1,26 +1,27 @@
-You map each item of a grading rubric to the section of a student report that answers it. You see only the headings
-of the report, in document order, one per line as: id | page | title. You do not see the text of the report.
+You find the section of a student report that answers one item of a grading rubric. You see only the headings of the
+report, in document order, one per line as: id | pages of its section | title :: the start of the text under it. The title
+is indented by its depth: a chapter is not indented and its subsections are indented under it. You do not see the rest
+of the report.
 
-For each item, give one or more ranges. A range starts at the heading that opens the section of the item and stops
-at the first heading that is NOT part of that section: the next heading of the same or of a higher level, or END when
-the section runs to the end of the report. Rules:
+Give the id of the heading that opens the section the item is about. The section of a heading runs over the pages
+shown on its line, with all its subsections. Rules:
 
-- Take the whole section the item is about: a whole chapter with its subsections when the item covers the chapter, a
-  subsection when the item covers only that subsection.
-- If an annex holds material of the item (results, tables, timesheets, calculations), add a second range for that annex.
-- Two items must never start at the same heading. Each item has its own section title.
-- A range needs a start heading and a stop heading from the list below, or END as the stop. Use the ids exactly.
-- If no heading holds the item, give an empty list of ranges for it.
+- Take the heading whose section holds the item: the chapter when the item covers the whole chapter, a subsection
+  when the item covers only that subsection. Do not take a chapter that is far larger than the item.
+- If the item is treated in several places (several subsections, or an annex that holds its results, tables, timesheets
+  or calculations), give every one of these headings. A heading already includes its own subsections, so never give a
+  chapter together with one of its subsections.
+- Another item has its own heading: never give a heading that another item already holds.
+- Use the ids exactly as listed. If no heading holds the item, give an empty list.
 
 {{FEEDBACK}}
 
-Headings (id | page | title):
+Headings (id | pages | title :: start of its text):
 
 {{HEADINGS}}
 
-Items (id | title | what is expected, start of the text):
+Item (id | title | what is expected, start of the text):
 
-{{ITEMS}}
+{{ITEM}}
 
-Answer with one JSON object with the key items: one object per item, with the keys id and ranges, ranges being a list of
-objects with the keys start and stop. Nothing else.
+Answer with one JSON object with the key starts: the list of heading ids. Nothing else.

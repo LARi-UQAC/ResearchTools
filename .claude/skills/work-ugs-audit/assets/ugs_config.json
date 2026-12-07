@@ -293,12 +293,16 @@
       "s curve": "chart", "budget curve": "chart", "cumulative curve": "chart", "graph": "chart", "plot": "chart",
       "bar chart": "chart", "histogram": "chart", "pie chart": "chart", "curve": "chart", "budget chart": "chart",
       "kanban": "other", "board": "other", "table": "table", "budget": "table", "budget table": "table",
-      "timesheet": "table", "time sheet": "table", "spreadsheet": "table", "screenshot": "other",
-      "cad": "technical_drawing", "pcb": "technical_drawing", "schematic": "technical_drawing",
-      "electrical drawing": "technical_drawing", "mechanical drawing": "technical_drawing", "3d model": "technical_drawing",
+      "timesheet": "table", "time sheet": "table", "spreadsheet": "table",
+      "cad": "technical_drawing", "pcb": "technical_drawing", "mechanical drawing": "technical_drawing",
+      "circuit": "circuit", "electrical circuit": "circuit", "electronic circuit": "circuit", "circuit diagram": "circuit",
+      "schematic": "circuit", "electrical schematic": "circuit", "electrical drawing": "circuit",
+      "3d": "cad_3d", "3d model": "cad_3d", "3d cad": "cad_3d", "cad 3d": "cad_3d", "render": "cad_3d",
+      "screenshot": "console", "console": "console", "console output": "console", "terminal": "console",
+      "log": "console", "code listing": "console",
       "picture": "photo", "image": "photo"
     },
-    "provenance": "chosen 2026-11-15 from the professor's list of figures a report can hold (UML, SysML, flowchart, logigram, software or electronic architecture, project breakdown structure, Gantt, Kanban, budget, S-curve, timesheet): the words the professor writes as the expected kind of a figure in the vision probe, each mapped to the schema kind the model answers; a table or a board has no criterion of its own so it is `other`; adjustable by the professor 2026-11-26 (review H, #126): a table, a budget table, a budget, a timesheet, a time sheet and a spreadsheet are the kind table, which the figure criteria judge; they were other."
+    "provenance": "chosen 2026-11-15 from the professor's list of figures a report can hold (UML, SysML, flowchart, logigram, software or electronic architecture, project breakdown structure, Gantt, Kanban, budget, S-curve, timesheet): the words the professor writes as the expected kind of a figure in the vision probe, each mapped to the schema kind the model answers; a table or a board has no criterion of its own so it is `other`; adjustable by the professor 2026-11-26 (review H, #126): a table, a budget table, a budget, a timesheet, a time sheet and a spreadsheet are the kind table, which the figure criteria judge; they were other. Owner 2026-12-07 (plan 40): a circuit or schematic is the kind circuit and a 3D model or render the kind cad_3d (both were technical_drawing), a console or terminal output, a log or a code listing the kind console (a screenshot was other); a Simulink scope is a chart and a Simulink model a diagram."
   },
   "rubric.element_regexes": {
     "value": ["^\\s*- \\[ \\]\\s+(.+)$", "^(\\d+)\\.\\s+(.+)$"],

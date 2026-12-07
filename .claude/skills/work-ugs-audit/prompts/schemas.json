@@ -213,6 +213,9 @@
           "diagram",
           "flowchart",
           "technical_drawing",
+          "circuit",
+          "cad_3d",
+          "console",
           "table",
           "photo",
           "other"
@@ -292,6 +295,9 @@
           "diagram",
           "flowchart",
           "technical_drawing",
+          "circuit",
+          "cad_3d",
+          "console",
           "table",
           "photo",
           "other"

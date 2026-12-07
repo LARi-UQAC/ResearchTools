@@ -354,7 +354,7 @@ class TestUgsFigures(unittest.TestCase):
         # Review H: a flagged table_titled_figure is judged as a table, so chart-only criteria are not applicable.
         elements = self.element_records(["Figure 1 - The plant.", None])
         elements[0].update(title_kind_mismatch="table_titled_figure", title_kind_source="script")
-        result = self.report(FakeModel(kind="chart"), elements=elements)
+        result = self.report(FakeModel(kind="other"), elements=elements)  # plan 40: a graphical kind would clear the flag
         record = result["figures"][0]
         self.assertEqual(record["kind"], "table")
         self.assertEqual(record["criteria"]["axis_titles"]["verdict"], "not_applicable")
@@ -429,13 +429,46 @@ class TestUgsFigures(unittest.TestCase):
         self.assertIsNone(result["figures"][0]["title_kind_mismatch"])
         self.assertIsNone(result["figures"][0]["title_kind_source"])
 
-    def test_a_script_flag_is_never_overwritten_by_a_vision_answer(self):
+    def test_a_script_flag_is_kept_when_vision_names_table_gantt_or_other(self):
+        # Plan 40 (2026-12-07): measured on the real model, the owner-confirmed tables of R01 are named table, except one
+        # named gantt and one named other; those kinds never clear a flag.
+        for kind in ("table", "gantt", "other"):
+            with self.subTest(kind=kind):
+                elements = self.element_records(["Figure 1 - The plant.", None])
+                elements[0].update(title_kind_mismatch="table_titled_figure", title_kind_source="script")
+                result = self.report(FakeModel(kind=kind), elements=elements)
+                record = result["figures"][0]
+                self.assertEqual(record["title_kind_mismatch"], "table_titled_figure")
+                self.assertEqual(record["title_kind_source"], "script")
+                self.assertNotIn("title_kind_cleared_by", record)
+
+    def test_a_script_grid_flag_is_cleared_when_vision_names_a_graphical_kind(self):
+        # Plan 40: an architecture diagram, a console output, a circuit, a chart in a scope window are figures.
+        for kind in ("chart", "diagram", "flowchart", "technical_drawing", "circuit", "cad_3d", "console", "photo"):
+            with self.subTest(kind=kind):
+                elements = self.element_records(["Figure 1 - The plant.", None])
+                elements[0].update(title_kind_mismatch="table_titled_figure", title_kind_source="script")
+                result = self.report(FakeModel(kind=kind), elements=elements)
+                record = result["figures"][0]
+                self.assertIsNone(record["title_kind_mismatch"])
+                self.assertIsNone(record["title_kind_source"])
+                self.assertEqual(record["title_kind_cleared_by"], "vision")
+                self.assertEqual(record["title_kind_script_flag"], "table_titled_figure")
+                self.assertEqual(record["kind"], kind)
+
+    def test_a_cleared_flag_leaves_the_chart_criteria_applicable(self):
         elements = self.element_records(["Figure 1 - The plant.", None])
         elements[0].update(title_kind_mismatch="table_titled_figure", title_kind_source="script")
         result = self.report(FakeModel(kind="chart"), elements=elements)
-        record = result["figures"][0]
-        self.assertEqual(record["title_kind_mismatch"], "table_titled_figure")
-        self.assertEqual(record["title_kind_source"], "script")
+        self.assertNotEqual(result["figures"][0]["criteria"]["axis_titles"]["verdict"], "not_applicable")
+
+    def test_the_veto_kinds_are_data_with_a_provenance_and_all_schema_kinds(self):
+        block = json.loads((FIGURE_SKILL / "assets" / "figure_criteria.json").read_text(encoding="utf-8"))["extraction"]
+        entry = block["vision_veto_kinds"]
+        self.assertTrue(entry["provenance"])
+        enum = set(REAL_FIGURE_SCHEMA["properties"]["kind"]["enum"])
+        self.assertTrue(set(entry["value"]) <= enum)
+        self.assertFalse({"table", "gantt", "other"} & set(entry["value"]))
 
     def test_without_vision_the_script_flag_stays_and_vision_adds_nothing(self):
         elements = self.element_records([None, None])

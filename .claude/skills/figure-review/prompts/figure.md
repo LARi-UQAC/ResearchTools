@@ -6,9 +6,12 @@ First name the kind of figure: chart (values on axes: curves, bars, points, a pi
 S-curve, the cumulative cost or progress against time), gantt (a task schedule drawn as bars on a time scale),
 diagram (boxes linked by lines or arrows: UML such as use case, class, sequence or state, SysML, a software or
 electronic architecture, a block diagram, a project or product breakdown structure, an organisation chart),
-flowchart (steps and decisions in sequence: a flowchart, a logigram, an activity diagram), technical_drawing (a CAD
-view, a PCB layout, an electrical schematic, a mechanical drawing), table (a grid of rows and columns, such as
-a budget or a timesheet, even when its printed title says Figure), photo, or other (a Kanban board, a screenshot). Then judge each criterion listed below, using the
+flowchart (steps and decisions in sequence: a flowchart, a logigram, an activity diagram), technical_drawing (a 2D CAD
+view, a PCB layout, a mechanical drawing), circuit (an electrical or electronic circuit or schematic: symbols such as
+resistors, capacitors, sources, switches or transistors joined by wires), cad_3d (a 3D model or rendering of a part or
+an assembly), console (text printed by a program: a console or terminal output, a log or a code listing; curves drawn on axes are a
+chart and a Simulink or block model is a diagram, even when a program window surrounds them), table (a grid of rows and columns, such as
+a budget or a timesheet, even when its printed title says Figure), photo, or other (a Kanban board). Then judge each criterion listed below, using the
 criterion id exactly as written. Judge only the criteria that fit the kind you named. For a criterion
 that does not fit, answer not_applicable.
 

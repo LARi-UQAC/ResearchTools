@@ -272,6 +272,25 @@ class TestProbeData(unittest.TestCase):
             self.assertNotIn(old, text)
         self.assertIn("visible_text", text)
 
+    def test_the_figure_and_probe_schemas_accept_circuit_cad_3d_and_console(self):
+        for name, path in (("figure", "kind"), ("vision_probe", "figure_kind")):
+            kinds = SCHEMAS[name]["properties"][path]["enum"]
+            for kind in ("circuit", "cad_3d", "console"):
+                self.assertIn(kind, kinds)
+
+    def test_every_kind_of_the_schema_is_named_in_the_figure_prompt(self):
+        text = (Path(__file__).resolve().parents[4] / "skills" / "figure-review" / "prompts" / "figure.md"
+                ).read_text(encoding="utf-8")
+        for kind in SCHEMAS["figure"]["properties"]["kind"]["enum"]:
+            self.assertIn(kind, text, kind)
+
+    def test_every_kind_a_criterion_applies_to_is_a_schema_kind(self):
+        criteria = json.loads((Path(__file__).resolve().parents[4] / "skills" / "figure-review" / "assets"
+                               / "figure_criteria.json").read_text(encoding="utf-8"))["criteria"]
+        allowed = set(SCHEMAS["figure"]["properties"]["kind"]["enum"]) | {"all", "tikz"}
+        for criterion in criteria:
+            self.assertLessEqual(set(criterion["applies_to"]), allowed, criterion["id"])
+
     def test_the_figure_prompt_names_the_new_kinds(self):
         text = (Path(__file__).resolve().parents[4] / "skills" / "figure-review" / "prompts" / "figure.md"
                 ).read_text(encoding="utf-8")
@@ -300,6 +319,10 @@ FAMILIES = [
     ("budget table", "table", "budget"), ("budget chart", "chart", "budget"), ("S-curve", "chart", "S-curve"),
     ("timesheet", "table", "timesheet"), ("PCB", "technical_drawing", "PCB"), ("CAD", "technical_drawing", "CAD"),
     ("photo", "photo", "photo"),
+    # plan 40 (owner, 2026-12-07): the circuits, the 3D CAD views and the software screenshots
+    ("electrical circuit", "circuit", "circuit"), ("electronic circuit", "circuit", "circuit"),
+    ("schematic", "circuit", "schematic"), ("3D model", "cad_3d", "3D"), ("3D CAD", "cad_3d", "3D"),
+    ("screenshot", "console", "console"), ("console output", "console", "console"),
 ]
 
 
@@ -399,9 +422,10 @@ class TableKindAliasTest(unittest.TestCase):
         for word in ("table", "budget", "budget table", "timesheet", "time sheet", "spreadsheet"):
             self.assertEqual(vision_probe.canonical_kind(word, self.aliases), "table", word)
 
-    def test_kanban_and_screenshot_stay_other(self):
-        for word in ("kanban", "screenshot"):
-            self.assertEqual(vision_probe.canonical_kind(word, self.aliases), "other", word)
+    def test_kanban_stays_other_and_a_console_output_is_its_own_kind_since_plan_40(self):
+        self.assertEqual(vision_probe.canonical_kind("kanban", self.aliases), "other")
+        for word in ("screenshot", "console", "terminal", "log"):
+            self.assertEqual(vision_probe.canonical_kind(word, self.aliases), "console", word)
 
 
 class VisionPromptKindsTest(unittest.TestCase):

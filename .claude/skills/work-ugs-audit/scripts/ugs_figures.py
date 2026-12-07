@@ -34,7 +34,8 @@ VERDICTS = ("pass", "fail", "not_applicable")
 DEFAULT_KIND = "other"
 NOT_APPLICABLE = "not_applicable"  # cited_in_text when the figure's printed number is unknown: no guess
 SET_CRITERION_ID = "style_consistency"
-EXTRACTION_KEYS = ("min_area_pt2", "background_threshold", "max_long_edge", "photo_colors", "jpeg_quality")
+EXTRACTION_KEYS = ("min_area_pt2", "background_threshold", "max_long_edge", "photo_colors", "jpeg_quality",
+                   "vision_veto_kinds")
 POINTS_PER_INCH = 72.0  # points per inch, the unit of a PDF rectangle
 
 
@@ -327,6 +328,14 @@ def _judge_figure(record: Dict[str, Any], fig: Dict[str, Any], criteria: List[Di
             record["criteria"][cid] = {"verdict": "not_run", "reason": "invalid_answer"}
         return
     record["kind"] = answer["kind"]
+    if (record.get("title_kind_source") == "script" and record.get("title_kind_mismatch") == "table_titled_figure"
+            and answer["kind"] in settings["vision_veto_kinds"]):
+        # Plan 40 (owner, 2026-12-07): the grid rule read an architecture diagram, a console output or a chart in a scope
+        # window as a table. A model that names a graphical kind clears the flag; table, gantt and other never do.
+        record["title_kind_script_flag"] = record["title_kind_mismatch"]
+        record["title_kind_mismatch"] = None
+        record["title_kind_source"] = None
+        record["title_kind_cleared_by"] = "vision"
     if record.get("title_kind_mismatch") == "table_titled_figure":  # H: a script-flagged table is judged as a table
         record["kind"] = "table"
     if record.get("title_kind_source") != "script":  # N7: a script verdict on the title is never overwritten

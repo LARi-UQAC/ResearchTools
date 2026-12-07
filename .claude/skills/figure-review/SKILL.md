@@ -80,7 +80,7 @@ second pass pairs the remaining table titles of a page with its untitled tables 
 (a raster, or a vector region tall enough for `tables.image_min_rows` lines); an untitled ruled table next to an
 unclaimed figure title is a figure. Such a grid under a figure title keeps
 its figure number and file, and its record carries `title_kind_mismatch: "table_titled_figure"` with
-`title_kind_source: "script"` (every element record carries both keys, null when nothing is flagged). A region that overlaps a table box by `extraction.table_overlap_ratio` is dropped.
+`title_kind_source: "script"` (every element record carries both keys, null when nothing is flagged). In a graded run the vision model can clear that flag (plan 40, 2026-12-07): when it names a graphical kind of `extraction.vision_veto_kinds` (a chart, a diagram, a circuit, a 3D CAD view, a console output, a photo) the record keeps `title_kind_script_flag`, gets `title_kind_cleared_by: "vision"` and no longer counts as a table; `table`, `gantt` and `other` never clear it. The kinds the model names are `chart`, `gantt`, `diagram`, `flowchart`, `technical_drawing`, `circuit`, `cad_3d`, `console`, `table`, `photo` and `other`. A region that overlaps a table box by `extraction.table_overlap_ratio` is dropped.
 The id and file name of a titled element is its printed number (`F2.3`, `T4`), an untitled one `F-u<NN>` or
 `T-u<NN>`. Each title (found by `element_labels.py` from the marker words of `assets/element_markers.json`) is attached
 to at most one element. Every threshold is in `assets/figure_criteria.json` with its provenance, and the thresholds are

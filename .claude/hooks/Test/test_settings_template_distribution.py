@@ -197,6 +197,41 @@ class TestTemplateCarriesTheMemoryLayer(unittest.TestCase):
                         "the local-writer guard must come before the first git call")
 
 
+class TestTheInstructionBudgetHookIsDeclared(unittest.TestCase):
+    """Issue #129: the PostToolUse hook that checks the instruction budget ships once, on edits."""
+
+    def declarations(self):
+        found = []
+        for event, entries in template()["hooks"].items():
+            for group in entries:
+                for hook in group["hooks"]:
+                    if "instruction-budget-guard.py" in hook["command"]:
+                        found.append((event, group["matcher"], hook))
+        return found
+
+    def test_it_is_declared_exactly_once_on_post_tool_use_for_edits(self):
+        found = self.declarations()
+        self.assertEqual(1, len(found), "the hook must be declared once, not zero and not twice")
+        event, matcher, _ = found[0]
+        self.assertEqual("PostToolUse", event)
+        for tool in ("Edit", "Write", "MultiEdit"):
+            self.assertIn(tool, matcher.split("|"))
+
+    def test_its_declared_timeout_exceeds_the_checker_timeout_in_its_settings(self):
+        settings = json.loads((REPO / ".claude" / "hooks" / "instruction-budget-guard.json").read_text(encoding="utf-8"))
+        hook = self.declarations()[0][2]
+        self.assertGreater(hook["timeout"], settings["timeout_s"]["value"])
+
+    def test_it_carries_a_status_message_and_names_no_machine_path(self):
+        hook = self.declarations()[0][2]
+        self.assertTrue(hook.get("statusMessage"))
+        self.assertIn("{{USERPROFILE}}", hook["command"])
+        self.assertNotIn(os.environ.get("USERNAME", "no-such-user"), hook["command"])
+
+    def test_the_finder_can_fail(self):
+        self.assertEqual([], [d for d in self.declarations() if "no-such-hook" in d[2]["command"]])
+
+
 class TestTheShippedGuardActuallyGuards(unittest.TestCase):
     """Runs the hook's own command. Arranged to return at the first guard, so
     no git call is made by this suite."""

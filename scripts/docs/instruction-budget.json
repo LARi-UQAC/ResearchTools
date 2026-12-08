@@ -1,0 +1,50 @@
+{
+  "_comment": [
+    "Settings of scripts/docs/instruction_budget.py (Issue #129). R0: every value lives here, not in the",
+    "script. R4: every entry carries its provenance. Ceilings are PROPOSALS of 2026-12-07, fixed from",
+    "measurement in plan 7 of docs/superpowers/plans/rules-token-diet."
+  ],
+  "repo_files": {
+    "value": [".claude/CLAUDE.md", ".claude/rules/*.md", "CLAUDE.md"],
+    "provenance": "specified: the files Claude Code loads at start inside a clone (project memory and unscoped rules), read from the Claude Code memory documentation by the 2026-12-07 design, Issue #129"
+  },
+  "ancestor_walk": {
+    "value": true,
+    "provenance": "measured 2026-12-07: the CLI counted CLAUDE.md, .claude/CLAUDE.md and .claude/rules files of the folders above the clone among its 13 loaded files"
+  },
+  "global_file": {
+    "value": "~/.claude/CLAUDE.md",
+    "provenance": "specified: the user-level memory file of Claude Code, loaded in every session (Claude Code documentation, read 2026-12-07)"
+  },
+  "total_ceiling_chars": {
+    "value": 150000,
+    "provenance": "specified: the combined limit the Claude Code CLI reports for instruction files, 150.0k chars (message of 2026-12-07)"
+  },
+  "file_ceilings_chars": {
+    "value": {
+      ".claude/CLAUDE.md": 20000,
+      ".claude/rules/workflows.md": 25000,
+      ".claude/rules/security.md": 12000,
+      ".claude/rules/code-style.md": 10000,
+      ".claude/rules/preferences.md": 6000,
+      ".claude/rules/testing.md": 8000
+    },
+    "provenance": "proposal 2026-12-07 by the design of Issue #129, accepted by the owner; fixed from measurement in plan 7"
+  },
+  "duplicate_min_chars": {
+    "value": 400,
+    "provenance": "proposal 2026-12-07, author's choice: shorter than a long sentence block is a quotation, not a copied paragraph; fixed from measurement in plan 7"
+  },
+  "rule_ids": {
+    "value": {"first": 0, "last": 39},
+    "provenance": "measured 2026-12-07: the numbered rules R0 to R39 of .claude/rules, stable and cited by number (code-style.md, Rule identifiers)"
+  },
+  "definition_pattern": {
+    "value": "^(?:[-*] )?\\*\\*R(\\d+) -",
+    "provenance": "measured 2026-12-07: a rule is defined by a line that starts, after an optional list marker, with its bold id then a hyphen, as R14, R15 and R35 are written in the rule files"
+  },
+  "definition_scan_files": {
+    "value": [".claude/rules/*.md", ".claude/CLAUDE.md", ".claude/contract/*.md", "CLAUDE.template.md"],
+    "provenance": "chosen 2026-12-07: every place a rule definition may legitimately live, scoped (paths) rule files included"
+  }
+}

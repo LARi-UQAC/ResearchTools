@@ -9,9 +9,13 @@ script), asks scripts/docs/instruction_budget.py whether the edited file is one 
 runs `--check --scope repo`. A failing check exits 2 with the first findings on stderr so the
 session sees the figures at the moment it makes them worse.
 
-WHAT IT GUARDS: any Edit, Write or MultiEdit of a file in the loaded set of a repository that ships
-scripts/docs/instruction_budget.py. A file outside that set, a rule scoped by `paths:` and any other
-repository are not its business.
+WHAT IT GUARDS: any Edit, Write or MultiEdit of a file in the loaded set of the TRUSTED repository
+(the clone that ~/.claude/rules is a junction into, and checkouts nested below it such as its
+worktrees). A file outside that set, a rule scoped by `paths:` and every other repository are not its
+business. The hook imports and runs the repository's own scripts/docs/instruction_budget.py, so it
+refuses to do so for any repository it did not resolve from the trust anchor: a downloaded project
+that happens to ship a script of that name must not get code executed by an edit (security review of
+2026-12-07).
 
 EXIT CODES (R12): 0 the edit is fine OR the hook cannot do its job; 2 the check failed. Every
 failure path returns 0 and prints nothing (R11, the 2026-08-27 incident): a missing or disabled
@@ -55,6 +59,8 @@ def read_config(hook_dir):
         if raw["enabled"]["value"] is not True:
             return None
         config = {
+            "trusted_anchor": str(raw["trusted_anchor"]["value"]),
+            "trusted_anchor_levels_up": int(raw["trusted_anchor_levels_up"]["value"]),
             "budget_script": str(raw["budget_script"]["value"]),
             "timeout_s": raw["timeout_s"]["value"],
             "max_lines": int(raw["max_lines"]["value"]),
@@ -63,7 +69,37 @@ def read_config(hook_dir):
         return None
     if isinstance(config["timeout_s"], bool) or not isinstance(config["timeout_s"], (int, float)):
         return None
+    if config["trusted_anchor_levels_up"] < 1:
+        return None
     return config
+
+
+def trusted_root(config):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Resolve the one repository whose budget script the hook may import and run.
+
+    Details:
+        The anchor is a path whose resolved target sits a fixed number of folders below the trusted
+        clone (on the owner's machine ~/.claude/rules, a junction into the main clone). A script
+        found in any other repository is untrusted code and must never be executed on an edit
+        (security review of 2026-12-07).
+
+    Inputs:
+        config (dict): settings from read_config.
+
+    Outputs:
+        root (Path | None): the trusted clone folder, or None when the anchor does not exist.
+    --------------------------------------------------------------------------
+    """
+    anchor = Path(os.path.expanduser(config["trusted_anchor"]))
+    if not anchor.exists():
+        return None
+    try:
+        return anchor.resolve().parents[config["trusted_anchor_levels_up"] - 1]
+    except IndexError:
+        return None
 
 
 def find_root(file_path, budget_script):
@@ -152,8 +188,11 @@ def judge(payload, config, runner=run_command):
     if not isinstance(raw, str) or not raw:
         return None
     edited = Path(raw).resolve()
+    trusted = trusted_root(config)
+    if trusted is None or trusted not in edited.parents:
+        return None
     root = find_root(edited, config["budget_script"])
-    if root is None:
+    if root is None or (root != trusted and trusted not in root.parents):
         return None
     script = root / config["budget_script"]
     module = load_module(script)

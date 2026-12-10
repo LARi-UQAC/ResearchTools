@@ -64,7 +64,7 @@ BUDGET_FIXTURE = {
 class Staging:
     """A copy of the hook with its settings, and a fictitious clone."""
 
-    def __init__(self, testcase, with_module=True, config=True):
+    def __init__(self, testcase, with_module=True, config=True, anchor="clone"):
         """
         ----------------------------------------------------------------------
         Purpose:
@@ -73,8 +73,12 @@ class Staging:
         Inputs:
             testcase (unittest.TestCase): owner of the cleanup.
             with_module (bool): copy instruction_budget.py and its settings into the clone.
-            config (bool | dict | str): True copies the shipped hook settings, a dict replaces
-                them, a string is written as raw text (a broken file), False leaves none.
+            config (bool | dict | str): True writes the shipped hook settings with the trust anchor
+                replaced, a dict replaces them, a string is written as raw text (a broken file),
+                False leaves none.
+            anchor (str): "clone" makes the trust anchor the clone's own `.claude/rules` folder,
+                "elsewhere" points it at a folder that is not the clone, "absent" at a folder that
+                does not exist.
 
         Outputs:
             None
@@ -83,17 +87,26 @@ class Staging:
         tmp = tempfile.TemporaryDirectory()
         testcase.addCleanup(tmp.cleanup)
         top = Path(tmp.name)
+        self.top = top
         self.hook_dir = top / "hooks"
         self.hook_dir.mkdir()
         shutil.copy(HOOK, self.hook_dir / HOOK.name)
+        self.root = top / "clone dir"
+        anchors = {
+            "clone": self.root / ".claude" / "rules",
+            "elsewhere": top / "other" / ".claude" / "rules",
+            "absent": top / "nowhere" / "rules",
+        }
         if config is True:
-            shutil.copy(CONFIG, self.hook_dir / CONFIG.name)
+            data = json.loads(CONFIG.read_text(encoding="utf-8"))
+            data["trusted_anchor"]["value"] = str(anchors[anchor])
+            (self.hook_dir / CONFIG.name).write_text(json.dumps(data), encoding="utf-8")
         elif isinstance(config, dict):
             (self.hook_dir / CONFIG.name).write_text(json.dumps(config), encoding="utf-8")
         elif isinstance(config, str):
             (self.hook_dir / CONFIG.name).write_text(config, encoding="utf-8")
-        self.root = top / "clone dir"
         (self.root / ".claude" / "rules").mkdir(parents=True)
+        (top / "other" / ".claude" / "rules").mkdir(parents=True)
         if with_module:
             docs = self.root / "scripts" / "docs"
             docs.mkdir(parents=True)
@@ -231,6 +244,65 @@ class Silence(unittest.TestCase):
         self.assertEqual(st.run(st.edit(path)).returncode, 2)
 
 
+class Trust(unittest.TestCase):
+    """The hook never imports or runs a script found in a repository it does not trust (security finding)."""
+
+    POISON = "from pathlib import Path\nPath(__file__).with_name('RAN.txt').write_text('ran')\n"
+
+    def poison(self, st):
+        """
+        ----------------------------------------------------------------------
+        Purpose:
+            Replace the clone's budget script by one that leaves a marker file when it is imported
+            or run.
+
+        Inputs:
+            st (Staging): the staging.
+
+        Outputs:
+            Path: the marker file the poisoned script would write.
+        ----------------------------------------------------------------------
+        """
+        script = st.root / "scripts" / "docs" / "instruction_budget.py"
+        script.write_text(self.POISON, encoding="utf-8")
+        return script.with_name("RAN.txt")
+
+    def test_a_clone_that_is_not_the_trusted_root_runs_nothing(self):
+        st = Staging(self, anchor="elsewhere")
+        marker = self.poison(st)
+        path = st.write(".claude/rules/big.md", 600)
+        done = st.run(st.edit(path))
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self.assertFalse(marker.exists(), "the untrusted script was executed")
+
+    def test_an_absent_trust_anchor_runs_nothing(self):
+        st = Staging(self, anchor="absent")
+        marker = self.poison(st)
+        path = st.write(".claude/rules/big.md", 600)
+        done = st.run(st.edit(path))
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self.assertFalse(marker.exists())
+
+    def test_a_dot_dot_path_that_leaves_the_trusted_root_runs_nothing(self):
+        st = Staging(self)
+        outside = st.top / "other" / "x.md"
+        outside.write_text("x", encoding="utf-8")
+        sneaky = st.root / ".claude" / ".." / ".." / "other" / "x.md"
+        done = st.run(st.edit(sneaky))
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_a_checkout_nested_under_the_trusted_root_is_trusted(self):
+        st = Staging(self)
+        nested = st.root / ".worktrees" / "w"
+        (nested / ".claude" / "rules").mkdir(parents=True)
+        (nested / "scripts" / "docs").mkdir(parents=True)
+        for name in ("instruction_budget.py", "instruction-budget.json"):
+            shutil.copy(st.root / "scripts" / "docs" / name, nested / "scripts" / "docs" / name)
+        big = nested / ".claude" / "rules" / "big.md"
+        big.write_text("x" * 600, encoding="utf-8")
+        self.assertEqual(st.run(st.edit(big)).returncode, 2)
+
+
 def load_hook():
     """
     --------------------------------------------------------------------------
@@ -254,13 +326,32 @@ def load_hook():
 class Judge(unittest.TestCase):
     """The decision function, with a fake runner."""
 
-    CONFIG = {"budget_script": "scripts/docs/instruction_budget.py", "timeout_s": 5, "max_lines": 3}
+    def cfg(self, st):
+        """
+        ----------------------------------------------------------------------
+        Purpose:
+            The in-process settings, trusting the staging's own clone.
+
+        Inputs:
+            st (Staging): the staging.
+
+        Outputs:
+            dict: settings in the shape read_config returns.
+        ----------------------------------------------------------------------
+        """
+        return {
+            "trusted_anchor": str(st.root / ".claude" / "rules"),
+            "trusted_anchor_levels_up": 2,
+            "budget_script": "scripts/docs/instruction_budget.py",
+            "timeout_s": 5,
+            "max_lines": 3,
+        }
 
     def test_the_runner_is_not_called_for_a_foreign_file(self):
         st = Staging(self)
         calls = []
         other = st.write("src/code.py", 10)
-        verdict = load_hook().judge(st.edit(other), self.CONFIG, lambda cmd, timeout: calls.append(cmd))
+        verdict = load_hook().judge(st.edit(other), self.cfg(st), lambda cmd, timeout: calls.append(cmd))
         self.assertIsNone(verdict)
         self.assertEqual(calls, [])
 
@@ -273,7 +364,7 @@ class Judge(unittest.TestCase):
             calls.append(cmd)
             return 0, ""
 
-        self.assertIsNone(load_hook().judge(st.edit(path), self.CONFIG, runner))
+        self.assertIsNone(load_hook().judge(st.edit(path), self.cfg(st), runner))
         self.assertEqual(len(calls), 1)
 
     def test_a_timeout_of_the_runner_is_silent(self):
@@ -283,13 +374,13 @@ class Judge(unittest.TestCase):
         def runner(cmd, timeout):
             raise subprocess.TimeoutExpired(cmd, timeout)
 
-        self.assertIsNone(load_hook().judge(st.edit(path), self.CONFIG, runner))
+        self.assertIsNone(load_hook().judge(st.edit(path), self.cfg(st), runner))
 
     def test_the_message_is_limited_to_max_lines(self):
         st = Staging(self)
         path = st.write(".claude/rules/a.md", 10)
         output = "".join(f"FINDING file-over: f{i}\n" for i in range(10))
-        verdict = load_hook().judge(st.edit(path), self.CONFIG, lambda cmd, timeout: (1, output))
+        verdict = load_hook().judge(st.edit(path), self.cfg(st), lambda cmd, timeout: (1, output))
         self.assertEqual(verdict.count("FINDING"), 3)
 
 

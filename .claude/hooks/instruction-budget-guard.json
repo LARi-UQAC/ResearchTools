@@ -9,6 +9,14 @@
     "value": true,
     "provenance": "chosen 2026-12-07 by the owner through the design of Issue #129"
   },
+  "trusted_anchor": {
+    "value": "~/.claude/rules",
+    "provenance": "chosen 2026-12-07 after the security review of the hook: ~/.claude/rules is a junction into the owner's main clone (install-junctions.ps1), so its resolved target names the one repository whose script the hook may import and run. A repository found any other way is never executed"
+  },
+  "trusted_anchor_levels_up": {
+    "value": 2,
+    "provenance": "measured 2026-12-07: the junction target is <clone>/.claude/rules, two folders below the clone root"
+  },
   "budget_script": {
     "value": "scripts/docs/instruction_budget.py",
     "provenance": "chosen 2026-12-07: the budget checker's path relative to a repository root; the hook walks up from the edited file to the first folder that holds it, so it stays silent in every other project"

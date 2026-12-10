@@ -19,7 +19,7 @@ You are an academic submission preparer specialized in Springer Nature, IEEE Tra
 the owning skill's `.claude/skills/<skill>/scripts/` directory, with an offline test beside it
 in `Test/` — never in the session scratchpad and never in the manuscript, thesis, or grant
 directory being worked on. Before writing one, search the "ResearchTools script surface"
-inventory in [`.claude/rules/testing.md`](../rules/testing.md) for a script or a subcommand that
+inventory in [`docs/reference/script-inventory.md`](../../docs/reference/script-inventory.md) for a script or a subcommand that
 already does the job, and extend it with a flag or a subcommand rather than forking it. Register
 any new script and its offline test in that same file.
 

@@ -160,5 +160,23 @@ class RealRepository(unittest.TestCase):
                 self.assertFalse(spec["owner"] in self.loaded, topic)
 
 
+class ScopedRuleMirror(unittest.TestCase):
+    """A rule scoped by `paths:` keeps its scope in the Copilot mirror (applyTo), not `**` (Issue #129)."""
+
+    def test_the_privacy_guard_mirror_is_scoped_and_carries_no_claude_frontmatter(self):
+        source = (REPO / ".claude" / "rules" / "privacy-guard.md").read_text(encoding="utf-8")
+        globs = [line.split('"')[1] for line in source.split("---")[1].splitlines() if line.strip().startswith("- ")]
+        self.assertGreaterEqual(len(globs), 1)
+        mirror = (REPO / ".github" / "instructions" / "privacy-guard.instructions.md").read_text(encoding="utf-8")
+        head, _, body = mirror.partition("\n---\n")
+        self.assertIn(",".join(globs), head)
+        self.assertNotIn('applyTo: "**"', head)
+        self.assertNotIn("\npaths:", body)
+
+    def test_an_unscoped_rule_keeps_applyTo_everything(self):
+        mirror = (REPO / ".github" / "instructions" / "testing.instructions.md").read_text(encoding="utf-8")
+        self.assertTrue(mirror.startswith('---\napplyTo: "**"\n---'))
+
+
 if __name__ == "__main__":
     unittest.main()

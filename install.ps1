@@ -336,7 +336,19 @@ New-Item -ItemType Directory -Path $insDir -Force | Out-Null
 foreach ($rule in (Get-ChildItem $rulesDir -File -Filter *.md)) {
     $ruleName = [System.IO.Path]::GetFileNameWithoutExtension($rule.Name)
     $ruleBody = [System.IO.File]::ReadAllText($rule.FullName, [System.Text.Encoding]::UTF8)
-    $out = "---`napplyTo: `"**`"`n---`n`n$ruleBody"
+    # A rule scoped by a `paths:` frontmatter (Claude Code loads it only when matching files are read)
+    # keeps its scope for Copilot as `applyTo` (comma-joined globs), and the Claude frontmatter does not
+    # travel into the body. An unscoped rule applies everywhere, as before.
+    $applyTo = "**"
+    $scoped = [regex]::Match($ruleBody, '(?s)\A---\r?\n(.*?)\r?\n---\r?\n')
+    if ($scoped.Success -and $scoped.Groups[1].Value -match '(?m)^paths:') {
+        $globs = @([regex]::Matches($scoped.Groups[1].Value, '(?m)^\s*-\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+        if ($globs.Count -gt 0) {
+            $applyTo = $globs -join ","
+            $ruleBody = $ruleBody.Substring($scoped.Length).TrimStart("`r", "`n")
+        }
+    }
+    $out = "---`napplyTo: `"$applyTo`"`n---`n`n$ruleBody"
     [System.IO.File]::WriteAllText((Join-Path $insDir "$ruleName.instructions.md"), $out, $utf8NoBom)
     Write-Ok ".github/instructions/$ruleName.instructions.md"
     Add-MirrorVerdict 'copilot-instructions' $ruleName 'ok' $null

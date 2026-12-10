@@ -35,7 +35,7 @@ item cap, clientele tags, bold/asterisk conventions).
 ships is created inside ResearchTools, under that skill's own `scripts/` directory, with an
 offline test beside it in `Test/` - never in the session scratchpad and never inside the
 candidate's own CV project folder. Search the "ResearchTools script surface" inventory in
-[`.claude/rules/testing.md`](../rules/testing.md) before writing anything new.
+[`docs/reference/script-inventory.md`](../../docs/reference/script-inventory.md) before writing anything new.
 
 **Where content lives.** The master inventory and every drafted CV are written to the external
 project folder named by the active profile's `cv.project_dir` (`profiles/<active>.yaml`,

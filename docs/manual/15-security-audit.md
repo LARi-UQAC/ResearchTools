@@ -150,7 +150,7 @@ that list is deliberately never committed - see below.
 Full detail, including the three settings (`privacyguard.enabled`,
 `privacyguard.absolutePaths`, `privacyguard.minTermLength`) and every installed file:
 [01-installation.md, Step 6](01-installation.md) and
-[`.claude/rules/security.md`](../../.claude/rules/security.md)'s "Personal-data guard" section.
+[`.claude/rules/privacy-guard.md`](../../.claude/rules/privacy-guard.md) (summary in `security.md`).
 File locations: [18-file-locations.md](18-file-locations.md).
 
 ## Automated pull-request review (billed, optional)

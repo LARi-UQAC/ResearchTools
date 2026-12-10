@@ -22,14 +22,15 @@
   },
   "file_ceilings_chars": {
     "value": {
-      ".claude/CLAUDE.md": 20000,
-      ".claude/rules/workflows.md": 25000,
-      ".claude/rules/security.md": 12000,
+      ".claude/CLAUDE.md": 9000,
+      ".claude/rules/workflows.md": 27500,
+      ".claude/rules/security.md": 12500,
       ".claude/rules/code-style.md": 10000,
       ".claude/rules/preferences.md": 6000,
-      ".claude/rules/testing.md": 8000
+      ".claude/rules/testing.md": 5500,
+      "~/.claude/CLAUDE.md": 42500
     },
-    "provenance": "proposal 2026-12-07 by the design of Issue #129, accepted by the owner; fixed from measurement in plan 7"
+    "provenance": "measured 2026-12-07 after the diet of Issue #129 with instruction_budget.py --report, each size rounded up to the next 500 characters: .claude/CLAUDE.md 8769, workflows.md 27418, security.md 12198, code-style.md 9678, preferences.md 5707, testing.md 5393, the global file 41651 as the template with its two placeholders substituted. The design proposed 25000 for workflows.md and 12000 for security.md; both hold more rule definitions (14 and 6) than could shrink further without moving rule text out. A ceiling changes only with a new measurement and a new provenance line"
   },
   "duplicate_min_chars": {
     "value": 400,

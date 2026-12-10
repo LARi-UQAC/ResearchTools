@@ -9,6 +9,17 @@ This file is for someone following releases. For the dated, engineering-level de
 
 ## [Unreleased]
 
+### Changed
+- The instruction files Claude Code loads at every session start fell from 725.9k to about 141k
+  characters (Issue #129; the CLI limit is 150k). `.claude/rules/testing.md` (449k) moved to
+  `docs/reference/script-inventory.md`, which sessions do not load, and a short `testing.md` replaced
+  it. The cross-project contract has one source, `.claude/contract/rt-contract.md`; the long evidence of
+  the rules is in `docs/reference/rule-rationale.md`; the personal-data guard is a path-scoped rule.
+  New checks: `scripts/docs/instruction_budget.py` (total, per-file ceilings, repeated paragraphs, each
+  of R0 to R39 defined once), `scripts/docs/script_inventory_check.py` (rule R23), and a PostToolUse
+  hook `instruction-budget-guard.py`. The global `~/.claude/CLAUDE.md` is replaced by the owner after
+  the merge (see `docs/contributor-notes.md`, section 8).
+
 ### Added
 - `/work-ugs-audit` command, `work-ugs-audit` agent and skill (Issue #104): grade a folder of
   undergraduate PDF reports against a rubric with local models only, annotate each PDF and append a

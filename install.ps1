@@ -195,7 +195,7 @@ $claudeMd     = $claudeMd -replace '(?m)^Profil actif : \S+', "Profil actif : $a
 [System.IO.File]::WriteAllText($claudeMdPath, $claudeMd, $utf8NoBom)
 Write-Ok "active profile: $activeProfile (recorded in .claude/CLAUDE.md)"
 
-# --- U6: regenerate the RT-CONTRACT block from .claude/CLAUDE.md -------------
+# --- U6: regenerate the RT-CONTRACT block from .claude/contract/rt-contract.md -------------
 # It must run BEFORE the mirrors below, because the mirrors are generated from
 # the same source and a stale contract block would be published alongside a
 # fresh mirror. The engine lives in scripts/lib/rt-contract.ps1 so its test can
@@ -203,8 +203,8 @@ Write-Ok "active profile: $activeProfile (recorded in .claude/CLAUDE.md)"
 . (Join-Path $repoRoot "scripts\lib\rt-contract.ps1")
 try {
     $rtContract = Update-RtContractBlock -RepoRoot $repoRoot
-    if ($rtContract.Changed) { Write-Ok "RT-CONTRACT block regenerated ($($rtContract.Lines) lines) from .claude/CLAUDE.md" }
-    else                     { Write-Ok "RT-CONTRACT block already in step with .claude/CLAUDE.md" }
+    if ($rtContract.Changed) { Write-Ok "RT-CONTRACT block regenerated ($($rtContract.Lines) lines) from .claude/contract/rt-contract.md" }
+    else                     { Write-Ok "RT-CONTRACT block already in step with .claude/contract/rt-contract.md" }
 } catch {
     # A refusal here is deliberate and must stop the run: publishing mirrors
     # from a source whose export region is broken would spread the damage.
@@ -236,7 +236,7 @@ Hard constraints carried over from the full definition:
 - Approved publishers only (IEEE, Springer, Elsevier, Taylor & Francis, Cambridge,
   Wiley, IET, IOP, ACM, MDPI, ASME, ACME, BMC); ask before citing outside the list.
 - LaTeX output goes to the ``out/`` sub-directory; follow the writing rules in
-  ``.claude/CLAUDE.md`` (labels, figures, tables, equations, style hygiene).
+  ``.claude/contract/rt-contract.md`` (labels, figures, tables, equations, style hygiene).
 "@
         $mode = "stub"
     }
@@ -351,7 +351,7 @@ $masterOut = @"
 Academic toolkit: LaTeX writing, Scopus reference validation, paper/thesis
 auditing, grant-template conversion. Authoritative academic standards (writing
 rules, reference policy, approved publishers, figure/table/equation rules) live
-in ``.claude/CLAUDE.md`` - read it before producing academic content.
+in ``.claude/contract/rt-contract.md`` - read it before producing academic content.
 
 Specialized custom agents (invoke from the agents panel, ``/agent`` in Copilot
 CLI, or ``copilot --agent <name>``):
@@ -383,7 +383,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own ``IMPROVEMENTS.md`` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own ``.claude/CLAUDE.md``. When none
+ResearchTools from another folder" in ResearchTools' own ``.claude/contract/rt-contract.md``. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),
@@ -476,7 +476,7 @@ read the corresponding file in full and follow it exactly:
 
 $agentList
 
-The task-to-agent routing table lives in ``.claude/CLAUDE.md`` (section "Tooling").
+The task-to-agent routing table lives in ``.claude/contract/rt-contract.md`` (section "Tooling").
 
 Obsidian vault writes go through the outbox only: deposit the note in
 ``~/.claude/obsidian-outbox/`` with a first-line directive and let the
@@ -533,7 +533,7 @@ one of them, read the matching ``.claude/agents/<name>.md`` in full and follow i
 
 $agentList
 
-The task-to-agent routing table lives in ``.claude/CLAUDE.md`` (section "Tooling").
+The task-to-agent routing table lives in ``.claude/contract/rt-contract.md`` (section "Tooling").
 Skills are repository folders the agents read directly
 (``.claude/skills/<name>/SKILL.md``), so they need no mirror.
 
@@ -549,7 +549,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own ``IMPROVEMENTS.md`` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own ``.claude/CLAUDE.md``. When none
+ResearchTools from another folder" in ResearchTools' own ``.claude/contract/rt-contract.md``. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),
@@ -626,7 +626,7 @@ Specialized agents (flat markdown files under ``.claude/agents/``):
 
 $agentList
 
-The task-to-agent routing table lives in ``.claude/CLAUDE.md`` (section "Tooling").
+The task-to-agent routing table lives in ``.claude/contract/rt-contract.md`` (section "Tooling").
 
 Skills have no mirror of their own and are read directly at
 ``.claude/skills/<name>/SKILL.md`` - for example ``geolocalisation`` to map
@@ -648,7 +648,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own ``IMPROVEMENTS.md`` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own ``.claude/CLAUDE.md``. When none
+ResearchTools from another folder" in ResearchTools' own ``.claude/contract/rt-contract.md``. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),

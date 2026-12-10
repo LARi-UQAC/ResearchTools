@@ -6,7 +6,8 @@ listed in the script inventory, and every repository path the inventory names st
 Read-only. A test or verifier is "listed" when its file name appears in the inventory text as a
 whole word (so `test_cv_build.py` does not stand for `test_cv_build_api.py`). A path is "stale" when
 it starts with one of the configured roots, ends in a file extension, holds no placeholder
-character and does not exist; it is reported once, with the first line that names it. Counts of
+character, is not listed in `ignore_paths` (machine-local or deliberately absent files) and does not
+exist; it is reported once, with the first line that names it. Counts of
 tests are not checked, they are no longer written by hand.
 
 Settings (inventory path, test globs, skipped folders, path roots; each with provenance) live in
@@ -28,7 +29,7 @@ from pathlib import Path, PurePosixPath
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent / "script-inventory-check.json"
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
-REQUIRED_KEYS = ("inventory", "test_globs", "skip_dirs", "listed_path_roots")
+REQUIRED_KEYS = ("inventory", "test_globs", "skip_dirs", "listed_path_roots", "ignore_paths")
 DELIMITERS = re.compile(r"[\s`'\"(),;]+")
 PLACEHOLDER = re.compile(r"[*<>{}$|]|\.\.\.")
 FILE_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
@@ -166,7 +167,7 @@ def check(root: Path, config: dict) -> dict:
     for number, line in enumerate(text.splitlines(), 1):
         for token in DELIMITERS.split(line):
             path = _candidate(token, config["listed_path_roots"])
-            if path and path not in seen and not (root / path).exists():
+            if path and path not in seen and path not in config["ignore_paths"] and not (root / path).exists():
                 seen.add(path)
                 stale.append({"path": path, "line": number})
     return {"ok": not missing and not stale, "missing": missing, "stale": stale}

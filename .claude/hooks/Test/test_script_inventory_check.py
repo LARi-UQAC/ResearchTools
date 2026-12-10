@@ -68,6 +68,7 @@ def config_data(**overrides):
         "test_globs": ["Test/test_*.py", "verify-*.ps1"],
         "skip_dirs": [".git", ".worktrees", "node_modules"],
         "listed_path_roots": [".claude", "scripts"],
+        "ignore_paths": [],
     }
     values.update(overrides)
     return {key: {"value": value, "provenance": "fixture, 2026-12-07"} for key, value in values.items()}
@@ -193,6 +194,13 @@ class Stale(unittest.TestCase):
         fx = Fixture(self)
         fx.write("docs/inventory.md", "`scripts/<name>.py` `scripts/*.py` `scripts/dir/` `.claude/skills/{x}/a.py`\n")
         self.assertEqual(MODULE.check(fx.root, fx.config())["stale"], [])
+
+    def test_a_path_named_in_ignore_paths_is_not_stale_and_another_still_is(self):
+        fx = Fixture(self)
+        fx.write("docs/inventory.md", "`.claude/local.json` is machine-local, `.claude/other.json` is a real gap\n")
+        config = fx.config(ignore_paths=[".claude/local.json"])
+        result = MODULE.check(fx.root, config)
+        self.assertEqual([item["path"] for item in result["stale"]], [".claude/other.json"])
 
     def test_a_path_that_only_ends_with_a_root_name_is_not_a_candidate(self):
         fx = Fixture(self)

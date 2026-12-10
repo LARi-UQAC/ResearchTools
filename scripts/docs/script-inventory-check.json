@@ -18,5 +18,13 @@
   "listed_path_roots": {
     "value": [".claude", "scripts", "deploy"],
     "provenance": "measured 2026-12-07: the first segment of every repository path the inventory names"
+  },
+  "ignore_paths": {
+    "value": [
+      ".claude/local-capability-probe.json",
+      ".claude/local-ask-graph-roots.json",
+      ".claude/skills/graphify/SKILL.md"
+    ],
+    "provenance": "measured 2026-12-07 in the inventory text: two gitignored machine-local files that a clone does not hold, and a skill whose ABSENCE the inventory asserts on purpose (it ships with the graphify tool, not here)"
   }
 }

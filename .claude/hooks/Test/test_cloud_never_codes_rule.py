@@ -20,7 +20,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 WORKFLOWS = REPO / ".claude" / "rules" / "workflows.md"
 CODE_STYLE = REPO / ".claude" / "rules" / "code-style.md"
-TESTING = REPO / ".claude" / "rules" / "testing.md"
+TESTING = REPO / "docs" / "reference" / "script-inventory.md"
 CLAUDE_MD = REPO / ".claude" / "CLAUDE.md"
 AGENT = REPO / ".claude" / "agents" / "local-coder.md"
 LOOP_SKILL = REPO / ".claude" / "skills" / "loop-engineer" / "SKILL.md"

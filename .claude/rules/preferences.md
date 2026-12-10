@@ -10,11 +10,9 @@ conventions take precedence where they exist.
 - Code rules and style live in `.claude/rules/` (this folder), not in end-user docs.
 - When documenting a feature, update the relevant doc and link it from the index rather than
   scattering notes.
-**R23 - a change to a script's CLI surface updates that script's line in the
-`testing.md` inventory, in the same commit.**
-A new flag, a renamed subcommand, a changed default. That inventory is the only
-discovery path a skill or a later session has, so an inventory that lags is worse
-than none: it is a map that is confidently wrong.
+The script inventory (`docs/reference/script-inventory.md`) is the only discovery path a skill or a
+later session has, so one that lags is worse than none. Rule R23, in `testing.md`, keeps it current and
+`scripts/docs/script_inventory_check.py` enforces it.
 
 ## Language
 
@@ -55,7 +53,7 @@ already exists comes to be re-invented.
   with a command that does not exist, which is why the bridge now refuses to run without a
   vault consultation. A structural gate does not catch an untrue answer.
 - **R15 - a documented claim about behaviour names the test that proves it, or is marked
-  unverified.** The offline-test block of `testing.md` reads that way on purpose, one line
+  unverified.** The script inventory reads that way on purpose, one line
   saying what each suite proves. A claim with no test and no marker is read as verified by
   the next session.
 
@@ -132,6 +130,6 @@ reply.
 - Prefer existing agents, skills, and commands (see the routing table in `.claude/CLAUDE.md`)
   over ad hoc scripts.
 - Reuse existing utilities and patterns in a project before adding new code.
-- Search the "ResearchTools script surface" inventory in `.claude/rules/testing.md` before
+- Search the "ResearchTools script surface" inventory in `docs/reference/script-inventory.md` before
   writing any new script, and extend an existing script with a flag or a subcommand rather
   than forking it.

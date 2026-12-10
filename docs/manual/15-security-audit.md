@@ -197,7 +197,7 @@ workflow is written for Anthropic only. Switching to AugureAI would need these c
   instead of `ANTHROPIC_API_KEY`.
 - The variable `ANTHROPIC_BASE_URL` set to `https://api.augureai.ca/v1` in the agent step. That is
   the endpoint the local `claude-augure` function already uses for a Claude Code session.
-- The header comment, the CI section of `testing.md`, the playbook and `test_review_workflow.py`
+- The header comment, the CI notes of the script inventory, the playbook and `test_review_workflow.py`
   updated to the new secret name, since the test pins where the secret may be named.
 
 Three points are unverified: whether the action passes `ANTHROPIC_BASE_URL` through to Claude
@@ -205,7 +205,7 @@ Code, whether AugureAI honours the tool restriction and the spend cap, and wheth
 file keeps the same shape for the tool-list guard. The first throwaway-key run would answer them.
 
 Full detail, with every finding and decision of the review that shaped it:
-[`.claude/rules/testing.md`](../../.claude/rules/testing.md)'s "CI" section and
+[`docs/reference/script-inventory.md`](../reference/script-inventory.md)'s "CI (full notes)" section and
 [`docs/github-repo-setup-playbook.md`](../github-repo-setup-playbook.md) Phase 6d, which tells you
 how to set the same workflow up in another repository.
 

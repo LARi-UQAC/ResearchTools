@@ -143,7 +143,7 @@ Get-Content docs\superpowers\plans\audit.md
 | `scripts/aider-defect-check.py` + `aider-defects.json` | tells whether a run hit a defect signature already measured and fixed |
 | `scripts/aider-gpu-probe.py`, `aider-thread-probe.py`, `aider-ollama-config.py`, `ollama-tune.ps1`, `aider-ab.ps1` | GPU and thread measurements, tuned tags, the A/B harness |
 | `new-project.ps1`, `setup.ps1`, `install-hooks.ps1`, `git-hooks/`, `project-template/`, `watchdog/` | what the kit installs on a machine: scaffolder, installer, branch hooks, the three templates, the Go watchdog sources |
-| `scripts/Test/` | offline suites, listed in [../../rules/testing.md](../../rules/testing.md) |
+| `scripts/Test/` | offline suites, listed in [../../../docs/reference/script-inventory.md](../../../docs/reference/script-inventory.md) |
 | `scripts/build/` | assembles the student `aider-kit.zip` from this directory (see section 5) |
 
 Rules of plan shape (R26, R29) bind every harness and are in [../../rules/workflows.md](../../rules/workflows.md).
@@ -171,7 +171,7 @@ is a machine-local, git-ignored fixture. The kit carries `watchdog/` as source o
 
 ## Registration
 
-Routed from [../../CLAUDE.md](../../CLAUDE.md)'s tooling table, [../../rules/testing.md](../../rules/testing.md),
+Routed from [../../CLAUDE.md](../../CLAUDE.md)'s tooling table, [../../../docs/reference/script-inventory.md](../../../docs/reference/script-inventory.md),
 [../../rules/workflows.md](../../rules/workflows.md) (R26), [../../rules/code-style.md](../../rules/code-style.md),
 `mirror-policy.json` (this harness receives no agents, commands or skills) and `.claude/skills/rt-observe/harnesses.json`
 (the `aider` adapter).

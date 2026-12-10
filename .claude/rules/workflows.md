@@ -298,7 +298,7 @@ is a finding to bring back here and weigh against the five defects R29 exists to
 reason to have left the rule half-applied from the start.
 
 **R33 - a plan's own doc task updates the public-facing docs too, not only the internal
-`SKILL.md`/`testing.md`/`CLAUDE.md` set.** Effective 2026-09-26. Every plan's doc-update task
+`SKILL.md`/script inventory/`CLAUDE.md` set.** Effective 2026-09-26. Every plan's doc-update task
 (the one R26 already requires at the end of each `planN.md`) names, alongside the internal
 files: `README.md`'s feature list or table when the plan adds or changes a user-facing
 capability, and the public MkDocs landing page (`docs/index.md` and the relevant page under
@@ -719,7 +719,7 @@ whichever of these the change actually touched:
   `docs/manual/06-skills.md`, `05-agents.md`, or `04-commands.md`, and `Architecture.md` if
   the relationship diagram changed.
 - A script's CLI surface changed (new flag, renamed subcommand, changed default) → its line
-  in `.claude/rules/testing.md` (already required by R23 — this rule is the merge-time check
+  in `docs/reference/script-inventory.md` (already required by R23 — this rule is the merge-time check
   that R23 was actually followed, not a second requirement).
 - A workflow or convention changed → the matching `.claude/rules/*.md` file, and this file's
   own "Rule identifiers" cross-index in `code-style.md` if a rule number was added or moved.
@@ -759,7 +759,7 @@ local daemon sat in `scripts/dev/` although exactly one module called it, and th
 wording of this rule said "Python script", so nothing flagged it; it now lives beside its
 only caller. A skill that cannot find the code it drives is a broken skill, not a broken
 repository layout. Before writing any of it, search the "ResearchTools script
-surface" inventory in `.claude/rules/testing.md` for code or a subcommand that already does
+surface" inventory in `docs/reference/script-inventory.md` for code or a subcommand that already does
 the job, and extend it with a flag or a subcommand rather than forking it.
 
 Stated as a citable rule: **R18** - a script lives beside its only caller. One caller means
@@ -767,7 +767,7 @@ the owning skill's `scripts/` directory; several callers mean one of the reposit
 named above.
 
 1. **Look before writing.** Search `.claude/skills/*/scripts/` for an existing script or
-   subcommand. `.claude/rules/testing.md` carries the full inventory of the script surface,
+   subcommand. `docs/reference/script-inventory.md` carries the full inventory of the script surface,
    one line per script, and is the fastest way to check.
 
 2. **Extend before creating.** Add a subcommand to a neighbouring skill's script rather than
@@ -779,7 +779,7 @@ named above.
    model load. A script whose effect is a machine state change (a daemon restart, an
    environment variable) is tested through the module that drives it, with the process call
    patched, rather than left untested because it is not Python. Add the test to the
-   offline-test block of `.claude/rules/testing.md` in the same commit.
+   inventory (`docs/reference/script-inventory.md`) in the same commit, which R23 enforces.
 
 4. **Register it.** Codex is the ONE harness with a native skill convention, so a skill
    does get a mirror there: `install.ps1` writes a frontmatter-only pointer to

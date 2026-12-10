@@ -429,7 +429,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one; the manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path, never logic of its own. Several of the largest
@@ -501,7 +501,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.
@@ -594,7 +594,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.
@@ -690,7 +690,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.
@@ -865,7 +865,7 @@ beside its only caller (rule R18): one caller means the owning skill's
 (``.claude/hooks/``, ``profiles/``, ``install.ps1``).
 
 Before writing anything new, search the "ResearchTools script surface" inventory
-in ``.claude/rules/testing.md``. It is one line per script and is the fastest way
+in ``docs/reference/script-inventory.md``. It is one line per script and is the fastest way
 to find what already exists. Extend a script with a flag or a subcommand rather
 than forking it, and add the new test to that file's offline-test block in the
 same commit.

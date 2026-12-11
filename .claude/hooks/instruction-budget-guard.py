@@ -61,6 +61,7 @@ def read_config(hook_dir):
         config = {
             "trusted_anchor": str(raw["trusted_anchor"]["value"]),
             "trusted_anchor_levels_up": int(raw["trusted_anchor_levels_up"]["value"]),
+            "trusted_anchor_tail": [str(name) for name in raw["trusted_anchor_tail"]["value"]],
             "budget_script": str(raw["budget_script"]["value"]),
             "timeout_s": raw["timeout_s"]["value"],
             "max_lines": int(raw["max_lines"]["value"]),
@@ -69,7 +70,7 @@ def read_config(hook_dir):
         return None
     if isinstance(config["timeout_s"], bool) or not isinstance(config["timeout_s"], (int, float)):
         return None
-    if config["trusted_anchor_levels_up"] < 1:
+    if config["trusted_anchor_levels_up"] < 1 or not config["trusted_anchor_tail"]:
         return None
     return config
 
@@ -84,22 +85,38 @@ def trusted_root(config):
         The anchor is a path whose resolved target sits a fixed number of folders below the trusted
         clone (on the owner's machine ~/.claude/rules, a junction into the main clone). A script
         found in any other repository is untrusted code and must never be executed on an edit
-        (security review of 2026-12-07).
+        (security review of 2026-12-07). The anchor is trusted only when it has the expected shape:
+        when ~/.claude/rules is a real folder (install-junctions.ps1 then makes per-file links) the
+        resolved anchor is the folder itself, two levels up is the home directory, and every project
+        below it would count as trusted (security review of 2026-12-10). So the resolved anchor must
+        end in the configured folder names, the root it gives must be neither the home directory
+        nor one of its ancestors, and it must hold the budget script.
 
     Inputs:
         config (dict): settings from read_config.
 
     Outputs:
-        root (Path | None): the trusted clone folder, or None when the anchor does not exist.
+        root (Path | None): the trusted clone folder, or None when the anchor does not exist or has
+        not the expected shape.
     --------------------------------------------------------------------------
     """
     anchor = Path(os.path.expanduser(config["trusted_anchor"]))
     if not anchor.exists():
         return None
+    resolved = anchor.resolve()
+    tail = [name.lower() for name in config["trusted_anchor_tail"]]
+    if [part.lower() for part in resolved.parts[-len(tail):]] != tail:
+        return None
     try:
-        return anchor.resolve().parents[config["trusted_anchor_levels_up"] - 1]
+        root = resolved.parents[config["trusted_anchor_levels_up"] - 1]
     except IndexError:
         return None
+    home = Path.home().resolve()
+    if root == home or root in home.parents:
+        return None
+    if not (root / config["budget_script"]).is_file():
+        return None
+    return root
 
 
 def find_root(file_path, budget_script):

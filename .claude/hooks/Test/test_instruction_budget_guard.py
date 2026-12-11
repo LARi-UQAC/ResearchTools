@@ -18,12 +18,14 @@ space works. Does not prove: that Claude Code fires PostToolUse for the tool on 
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 HOOK_DIR = REPO / ".claude" / "hooks"
@@ -134,7 +136,7 @@ class Staging:
         path.write_text(head + "x" * size, encoding="utf-8")
         return path
 
-    def run(self, payload):
+    def run(self, payload, home=None):
         """
         ----------------------------------------------------------------------
         Purpose:
@@ -142,15 +144,18 @@ class Staging:
 
         Inputs:
             payload (object | str): a dict (serialised) or a raw string.
+            home (Path | None): a fictitious home directory the child sees (USERPROFILE and HOME),
+                or None to leave the environment alone.
 
         Outputs:
             subprocess.CompletedProcess: exit code, stdout and stderr.
         ----------------------------------------------------------------------
         """
         text = payload if isinstance(payload, str) else json.dumps(payload)
+        env = None if home is None else dict(os.environ, USERPROFILE=str(home), HOME=str(home))
         return subprocess.run(
             [sys.executable, str(self.hook_dir / HOOK.name)],
-            input=text, capture_output=True, text=True, timeout=60,
+            input=text, capture_output=True, text=True, timeout=60, env=env,
         )
 
     def edit(self, path):
@@ -302,6 +307,89 @@ class Trust(unittest.TestCase):
         big.write_text("x" * 600, encoding="utf-8")
         self.assertEqual(st.run(st.edit(big)).returncode, 2)
 
+    def set_anchor(self, st, anchor):
+        """
+        ----------------------------------------------------------------------
+        Purpose:
+            Point the staged hook settings at another trust anchor.
+
+        Inputs:
+            st (Staging): the staging.
+            anchor (Path): the anchor to write.
+
+        Outputs:
+            None
+        ----------------------------------------------------------------------
+        """
+        path = st.hook_dir / CONFIG.name
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["trusted_anchor"]["value"] = str(anchor)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def foreign_project(self, parent):
+        """
+        ----------------------------------------------------------------------
+        Purpose:
+            A third-party project that ships a poisoned script of the budget script's name and holds
+            an instruction file to edit.
+
+        Inputs:
+            parent (Path): folder that receives the project.
+
+        Outputs:
+            tuple: (the file to edit, the marker the poisoned script writes when it runs).
+        ----------------------------------------------------------------------
+        """
+        docs = parent / "project" / "scripts" / "docs"
+        docs.mkdir(parents=True)
+        (docs / "instruction_budget.py").write_text(self.POISON, encoding="utf-8")
+        edited = parent / "project" / ".claude" / "rules" / "big.md"
+        edited.parent.mkdir(parents=True)
+        edited.write_text("x" * 600, encoding="utf-8")
+        return edited, docs / "RAN.txt"
+
+    def test_a_real_directory_anchor_in_the_home_runs_nothing(self):
+        # ~/.claude/rules is a real folder on a machine that had its own rules (install-junctions.ps1
+        # then makes per-file links), so two levels up from it is the home directory itself, and every
+        # project below the home used to count as trusted (security review, round 1 of 2026-12-10).
+        st = Staging(self)
+        home = st.top / "home"
+        (home / ".claude" / "rules").mkdir(parents=True)
+        self.set_anchor(st, home / ".claude" / "rules")
+        edited, marker = self.foreign_project(home / "work")
+        done = st.run(st.edit(edited), home=home)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self.assertFalse(marker.exists(), "a project below the home directory was executed")
+
+    def test_an_anchor_that_is_not_a_claude_rules_folder_runs_nothing(self):
+        st = Staging(self)
+        base = st.top / "base"
+        (base / "a" / "b").mkdir(parents=True)
+        self.set_anchor(st, base / "a" / "b")
+        edited, marker = self.foreign_project(base)
+        done = st.run(st.edit(edited), home=st.top / "home")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self.assertFalse(marker.exists(), "a folder reached through a mis-shaped anchor was executed")
+
+    def test_the_trusted_root_refuses_the_home_and_its_ancestors_and_a_root_without_the_script(self):
+        hook = load_hook()
+        st = Staging(self)
+        cfg = {
+            "trusted_anchor": str(st.root / ".claude" / "rules"),
+            "trusted_anchor_levels_up": 2,
+            "trusted_anchor_tail": [".claude", "rules"],
+            "budget_script": "scripts/docs/instruction_budget.py",
+        }
+        self.assertEqual(hook.trusted_root(cfg), st.root.resolve())
+        home = st.top / "home"
+        (home / ".claude" / "rules").mkdir(parents=True)
+        with mock.patch.object(Path, "home", return_value=home):
+            self.assertIsNone(hook.trusted_root(dict(cfg, trusted_anchor=str(home / ".claude" / "rules"))))
+            (st.top / ".claude" / "rules").mkdir(parents=True)
+            self.assertIsNone(hook.trusted_root(dict(cfg, trusted_anchor=str(st.top / ".claude" / "rules"))))
+        bare = Staging(self, with_module=False)
+        self.assertIsNone(hook.trusted_root(dict(cfg, trusted_anchor=str(bare.root / ".claude" / "rules"))))
+
 
 def load_hook():
     """
@@ -342,6 +430,7 @@ class Judge(unittest.TestCase):
         return {
             "trusted_anchor": str(st.root / ".claude" / "rules"),
             "trusted_anchor_levels_up": 2,
+            "trusted_anchor_tail": [".claude", "rules"],
             "budget_script": "scripts/docs/instruction_budget.py",
             "timeout_s": 5,
             "max_lines": 3,

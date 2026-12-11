@@ -17,6 +17,7 @@ shows.
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -269,6 +270,17 @@ class Configuration(unittest.TestCase):
         data = json.loads(text)
         for key in ("ok", "missing", "stale"):
             self.assertIn(key, data)
+
+
+class RealRepository(unittest.TestCase):
+    """R23 is enforced here: the real repository's inventory is complete and true (review finding, 2026-12-10)."""
+
+    def test_the_inventory_of_this_repository_is_complete_and_true(self):
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "--check", "--root", str(REPO)],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout[-1500:] + done.stderr[-500:])
 
 
 if __name__ == "__main__":

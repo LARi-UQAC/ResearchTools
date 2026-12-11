@@ -17,6 +17,7 @@ obeys the rules; only that they are written once and pointed at.
 
 import importlib.util
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -128,6 +129,60 @@ class HelperBehaviour(unittest.TestCase):
         self.assertIn("provenance", str(ctx.exception))
 
 
+CUT_SENTENCE = re.compile(r",\.(\s|$)")
+
+
+def cut_sentence_lines(text):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        List the lines where a comma is followed by the end of the sentence, the trace a trimmed rule
+        leaves when the end of its sentence was cut (a review finding of 2026-12-10 on R36).
+
+    Inputs:
+        text (str): the file text.
+
+    Outputs:
+        list[int]: 1-based line numbers.
+    --------------------------------------------------------------------------
+    """
+    return [n for n, line in enumerate(text.splitlines(), 1) if CUT_SENTENCE.search(line)]
+
+
+def scoped_globs(source):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Read the globs of a rule's `paths:` frontmatter, whatever the quoting.
+
+    Inputs:
+        source (str): the rule file text.
+
+    Outputs:
+        list[str]: the globs, empty for an unscoped rule.
+    --------------------------------------------------------------------------
+    """
+    match = re.match(r"---\r?\n(.*?)\r?\n---\r?\n", source, re.S)
+    if not match or not re.search(r"(?m)^paths:", match.group(1)):
+        return []
+    lines = match.group(1).split("paths:", 1)[1].splitlines()
+    return [ln.strip()[1:].strip().strip("\"'") for ln in lines if ln.strip().startswith("-")]
+
+
+class Finders(unittest.TestCase):
+    """The two finders below can report a defect (R20)."""
+
+    def test_a_dangling_comma_at_the_end_of_a_sentence_is_found(self):
+        self.assertEqual(cut_sentence_lines("fine.\nthat choice binds the whole piece of work,.\nnext"), [2])
+        self.assertEqual(cut_sentence_lines("a, b. c,\n"), [])
+
+    def test_scoped_globs_reads_quoted_single_quoted_and_bare_globs(self):
+        head = "---\npaths:\n  - \"a/**\"\n  - 'b/*.md'\n  - c/x.py\n---\nbody"
+        self.assertEqual(scoped_globs(head), ["a/**", "b/*.md", "c/x.py"])
+        self.assertEqual(scoped_globs("no frontmatter"), [])
+        self.assertEqual(scoped_globs("---\ntitle: x\n---\nbody"), [])
+
+
 class RealRepository(unittest.TestCase):
     """The topics of the data file, against the files of this repository."""
 
@@ -154,6 +209,12 @@ class RealRepository(unittest.TestCase):
             with self.subTest(topic=topic):
                 self.sources.assert_single_source(self, topic, self.loaded)
 
+    def test_no_rule_sentence_ends_cut_off(self):
+        for rel in [*self.loaded, ".claude/contract/rt-contract.md"]:
+            with self.subTest(file=rel):
+                text = (REPO / rel).read_text(encoding="utf-8")
+                self.assertEqual(cut_sentence_lines(text), [], f"{rel} has a sentence cut before its end")
+
     def test_the_contract_owner_is_not_an_auto_loaded_file(self):
         for topic, spec in self.sources.topics.items():
             if spec["owner"] == ".claude/contract/rt-contract.md":
@@ -163,15 +224,21 @@ class RealRepository(unittest.TestCase):
 class ScopedRuleMirror(unittest.TestCase):
     """A rule scoped by `paths:` keeps its scope in the Copilot mirror (applyTo), not `**` (Issue #129)."""
 
-    def test_the_privacy_guard_mirror_is_scoped_and_carries_no_claude_frontmatter(self):
-        source = (REPO / ".claude" / "rules" / "privacy-guard.md").read_text(encoding="utf-8")
-        globs = [line.split('"')[1] for line in source.split("---")[1].splitlines() if line.strip().startswith("- ")]
-        self.assertGreaterEqual(len(globs), 1)
-        mirror = (REPO / ".github" / "instructions" / "privacy-guard.instructions.md").read_text(encoding="utf-8")
-        head, _, body = mirror.partition("\n---\n")
-        self.assertIn(",".join(globs), head)
-        self.assertNotIn('applyTo: "**"', head)
-        self.assertNotIn("\npaths:", body)
+    def test_every_scoped_rule_mirror_is_scoped_and_carries_no_claude_frontmatter(self):
+        # A scoped rule whose globs the installer cannot read would silently become applyTo "**" and
+        # load its tokens into every Copilot prompt (a review finding of 2026-12-10).
+        scoped = 0
+        for rule in sorted((REPO / ".claude" / "rules").glob("*.md")):
+            globs = scoped_globs(rule.read_text(encoding="utf-8"))
+            if not globs:
+                continue
+            scoped += 1
+            with self.subTest(rule=rule.name):
+                mirror = (REPO / ".github" / "instructions" / f"{rule.stem}.instructions.md").read_text(encoding="utf-8")
+                head, _, body = mirror.partition("\n---\n")
+                self.assertIn(f'applyTo: "{",".join(globs)}"', head)
+                self.assertNotIn("\npaths:", body)
+        self.assertGreaterEqual(scoped, 1, "no scoped rule found: the finder reads nothing")
 
     def test_an_unscoped_rule_keeps_applyTo_everything(self):
         mirror = (REPO / ".github" / "instructions" / "testing.instructions.md").read_text(encoding="utf-8")

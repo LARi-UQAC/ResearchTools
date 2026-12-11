@@ -14,7 +14,8 @@ scripts/docs/instruction-budget.json (R0, R4). Standard library only. Modes: --c
 finding) and --report (always exit 0). Exit codes (R12): 0 clean, 1 findings, 2 refusal (a missing or
 broken configuration). --json prints a machine-readable report (R17).
 
-Called by .claude/hooks/instruction-budget-guard.py and by scripts/test/run-all-checks.ps1.
+Called by .claude/hooks/instruction-budget-guard.py and, through its offline suite
+(`RealRepository` in test_instruction_budget.py), by scripts/test/run-offline-tests.ps1.
 """
 
 from __future__ import annotations

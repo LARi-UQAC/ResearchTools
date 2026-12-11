@@ -69,7 +69,7 @@ One pass covers what used to be nine manual steps:
 | DOI validation against Scopus (title similarity and first-author surname) | `[DOI INVALID - not found in Scopus]`, `[DOI MISMATCH - ...]`, `[DOI NOT IN SCOPUS - dataset or artifact, expected]`, `[DOI UNVERIFIED - <transport error>]` |
 | Author-name normalization (comma convention, all-caps surnames) | `[AUTHOR FORMAT INCONSISTENT - ...]` plus a `% SUGGESTED: author = {...}` line |
 | Venue metrics by ISSN (SJR, CiteScore, percentile, quartile) | `[LOW IMPACT - Q3]` / `[LOW IMPACT - Q4]`, `[JOURNAL NOT RANKED]`, `[JOURNAL UNVERIFIED]`, plus a `% Journal:` line |
-| Publisher approval against the list in `.claude/CLAUDE.md` | `[PUBLISHER NOT APPROVED - <name>]` plus `% Requires professor approval before inclusion` |
+| Publisher approval against the list in `.claude/contract/rt-contract.md` | `[PUBLISHER NOT APPROVED - <name>]` plus `% Requires professor approval before inclusion` |
 | Venue-name abbreviation and drift from the Scopus name | `[ABBREVIATION INCONSISTENT - ...]` plus a `% SUGGESTED journal = {...}` line |
 
 Three distinctions the script makes and you must preserve in your judgment:
@@ -194,7 +194,7 @@ justification. An unsanctioned ✗ (a skip not written in this file) requires th
 [ ] BC5 — Every DOI validated against Scopus; dataset DOIs separated from invalid ones; missing DOIs enriched or proposed (Steps 1 and 3)
 [ ] BC6 — PDF retrieval run, presence-gated (refs/, _manifest.json, _failed.md); failures logged, never a flag on the entry (Step 4)
 [ ] BC7 — Venue metrics resolved by ISSN (SJR, CiteScore, percentile, quartile) or [JOURNAL UNVERIFIED] on error; SJR-not-applicable venues not reported as low impact (Step 1)
-[ ] BC8 — Publisher approval checked against the .claude/CLAUDE.md list; [PUBLISHER NOT APPROVED] flagged and routed to the professor (Steps 1 and 5)
+[ ] BC8 — Publisher approval checked against the .claude/contract/rt-contract.md list; [PUBLISHER NOT APPROVED] flagged and routed to the professor (Steps 1 and 5)
 [ ] BC9 — Venue abbreviation and drift from the Scopus name checked (Step 1)
 [ ] BC10 — <basename>_clean.bib and <basename>_bib_report.md written alongside the source, report completed with the judgment sections (Steps 1 and 5)
 ```

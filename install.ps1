@@ -342,11 +342,12 @@ foreach ($rule in (Get-ChildItem $rulesDir -File -Filter *.md)) {
     $applyTo = "**"
     $scoped = [regex]::Match($ruleBody, '(?s)\A---\r?\n(.*?)\r?\n---\r?\n')
     if ($scoped.Success -and $scoped.Groups[1].Value -match '(?m)^paths:') {
-        $globs = @([regex]::Matches($scoped.Groups[1].Value, '(?m)^\s*-\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-        if ($globs.Count -gt 0) {
-            $applyTo = $globs -join ","
-            $ruleBody = $ruleBody.Substring($scoped.Length).TrimStart("`r", "`n")
-        }
+        # Quoted, single-quoted and bare globs are read. A `paths:` block that yields no glob is a refusal:
+        # silently publishing a scoped rule as applyTo "**" would load it into every Copilot prompt.
+        $globs = @([regex]::Matches($scoped.Groups[1].Value, '(?m)^\s*-\s*["'']?([^"''\r\n]+?)["'']?\s*$') | ForEach-Object { $_.Groups[1].Value })
+        if ($globs.Count -eq 0) { throw "rule $($rule.Name): a paths: frontmatter with no readable glob (expected '  - `"glob`"' lines)" }
+        $applyTo = $globs -join ","
+        $ruleBody = $ruleBody.Substring($scoped.Length).TrimStart("`r", "`n")
     }
     $out = "---`napplyTo: `"$applyTo`"`n---`n`n$ruleBody"
     [System.IO.File]::WriteAllText((Join-Path $insDir "$ruleName.instructions.md"), $out, $utf8NoBom)

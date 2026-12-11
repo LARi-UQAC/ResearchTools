@@ -115,7 +115,7 @@ the document folder. The full rule, its exemption test and the registration chec
 
 If, upon reading part of a text, you realize these rules are not being followed, inform the
 user that their work is incorrect and requires a full audit and revision. Suggest the
-matching agent or command from the routing table above (for example `bib-cleaner` /
+matching agent or command from the routing table of [contract/rt-contract.md](contract/rt-contract.md) (for example `bib-cleaner` /
 `/bibclean` for references, `paper-auditor` / `/auditpaper` for a full paper,
 `thesis-auditor` / `/auditthesis` for a thesis).
 

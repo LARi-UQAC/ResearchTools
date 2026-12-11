@@ -23,7 +23,7 @@ Procedure:
 3. For `wc --accepted`, add `--before <dir>` only when the user names a pre-trim snapshot to
    compare against; otherwise report the accepted count alone.
 4. Read the JSON output and report it in aligned, human-readable form: pass/fail per subcommand,
-   the AI-usage risk score against the 10% target from `.claude/CLAUDE.md`, the word count against
+   the AI-usage risk score against the 10% target from `.claude/contract/rt-contract.md`, the word count against
    the venue's page estimate, and every dangling or uncited key from `citecov`.
 5. This command measures; it does not fix. Hand a found defect to the matching agent
    (`latex-writer` for a hygiene fix, `paper-auditor` / `/auditpaper` for a full content audit)

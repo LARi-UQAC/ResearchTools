@@ -219,7 +219,7 @@ scheduled run that has the capability but cannot use it right now follows part 2
    write or command inside it. Floor: a single-step request with no deliverable of its own (reading one file, running `git status`)
    is answered directly and never reaches the ask-first questions (R28 asks the same of a direct chat question). Find the skill, or
    the agent that uses one, in the routing table, `README.md` or the skill list and state which is used; that choice binds the whole
-   piece of work,.
+   piece of work, not each step performed while carrying it out.
 2. **No match, or more than one candidate: `AskUserQuestion`.** Best option first, ending `(Recommended)`, each option stating origin,
    behaviour and cost (R25). Where it cannot be asked (a subagent, a scheduled run) follow step 1 of "Improving ResearchTools from
    another folder": log `OWNER UNKNOWN` in ResearchTools' own `IMPROVEMENTS.md`, do the minimum to unblock, say so. Never guess a

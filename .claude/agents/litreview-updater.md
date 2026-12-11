@@ -127,7 +127,7 @@ python SK/bib_batch.py all delta_candidates.json --corpus delta_corpus.json --bi
 ```
 `resolve` (strict TITLE match, no weak fallback) → `enrich` (Scopus cite, A–D grade,
 `publisher_approved`) → `bib`. Any record with `publisher_approved=false` or grade `?` is a
-REVIEW REQUIRED item (professor approval per `.claude/CLAUDE.md`); never silently include it.
+REVIEW REQUIRED item (professor approval per `.claude/contract/rt-contract.md`); never silently include it.
 
 ### Step 4 — Full-text retrieval (delta only, presence-gated)
 ```

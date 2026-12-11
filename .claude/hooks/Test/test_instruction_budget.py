@@ -16,6 +16,7 @@ the real repository.
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -399,6 +400,17 @@ class Configuration(unittest.TestCase):
         with self.assertRaises(SystemExit) as ctx:
             self.run_cli(fx)
         self.assertEqual(ctx.exception.code, 2)
+
+
+class RealRepository(unittest.TestCase):
+    """The ceilings are enforced here: this repository's own loaded set is within them (review finding, 2026-12-10)."""
+
+    def test_the_loaded_set_of_this_repository_is_within_its_ceilings(self):
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "--check", "--scope", "repo", "--root", str(REPO)],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout[-1500:] + done.stderr[-500:])
 
 
 if __name__ == "__main__":

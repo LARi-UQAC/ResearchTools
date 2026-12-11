@@ -3,7 +3,7 @@
 Academic toolkit: LaTeX writing, Scopus reference validation, paper/thesis
 auditing, grant-template conversion. Authoritative academic standards (writing
 rules, reference policy, approved publishers, figure/table/equation rules) live
-in `.claude/CLAUDE.md` - read it before producing academic content.
+in `.claude/contract/rt-contract.md` - read it before producing academic content.
 
 Specialized custom agents (invoke from the agents panel, `/agent` in Copilot
 CLI, or `copilot --agent <name>`):
@@ -56,7 +56,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own `IMPROVEMENTS.md` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own `.claude/CLAUDE.md`. When none
+ResearchTools from another folder" in ResearchTools' own `.claude/contract/rt-contract.md`. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),
@@ -102,7 +102,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under `.claude/skills/<skill>/scripts/`, with an offline test
 beside it in `Test/` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in `.claude/rules/testing.md` first,
+"ResearchTools script surface" inventory in `docs/reference/script-inventory.md` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one; the manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path, never logic of its own. Several of the largest

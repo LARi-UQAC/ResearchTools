@@ -213,6 +213,17 @@
         ]
       },
       {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"{{USERPROFILE}}\\.claude\\hooks\\instruction-budget-guard.py\"",
+            "timeout": 60,
+            "statusMessage": "Checking the instruction budget..."
+          }
+        ]
+      },
+      {
         "matcher": "Read|Bash|WebFetch|Grep|Task",
         "hooks": [
           {

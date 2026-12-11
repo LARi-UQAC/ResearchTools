@@ -1,0 +1,55 @@
+{
+  "_comment": [
+    "Settings of scripts/docs/instruction_budget.py (Issue #129). R0: every value lives here, not in the",
+    "script. R4: every entry carries its provenance. Ceilings are PROPOSALS of 2026-12-07, fixed from",
+    "measurement in plan 7 of docs/superpowers/plans/rules-token-diet."
+  ],
+  "repo_files": {
+    "value": [".claude/CLAUDE.md", ".claude/rules/*.md", "CLAUDE.md"],
+    "provenance": "specified: the files Claude Code loads at start inside a clone (project memory and unscoped rules), read from the Claude Code memory documentation by the 2026-12-07 design, Issue #129"
+  },
+  "ancestor_walk": {
+    "value": true,
+    "provenance": "measured 2026-12-07: the CLI counted CLAUDE.md, .claude/CLAUDE.md and .claude/rules files of the folders above the clone among its 13 loaded files"
+  },
+  "global_file": {
+    "value": "~/.claude/CLAUDE.md",
+    "provenance": "specified: the user-level memory file of Claude Code, loaded in every session (Claude Code documentation, read 2026-12-07)"
+  },
+  "global_rules": {
+    "value": [".claude/rules/*.md"],
+    "provenance": "specified: the user-level rules of Claude Code, loaded in every project of the machine (Claude Code memory documentation, read 2026-12-07); chosen 2026-12-11 after the code review of round 3, which found the live scope never counted them. Relative to the home folder. On the owner's machine the folder is a junction into this clone's rules, so a file reached both ways is counted once"
+  },
+  "total_ceiling_chars": {
+    "value": 150000,
+    "provenance": "specified: the combined limit the Claude Code CLI reports for instruction files, 150.0k chars (message of 2026-12-07)"
+  },
+  "file_ceilings_chars": {
+    "value": {
+      ".claude/CLAUDE.md": 9000,
+      ".claude/rules/workflows.md": 27500,
+      ".claude/rules/security.md": 12500,
+      ".claude/rules/code-style.md": 10000,
+      ".claude/rules/preferences.md": 6000,
+      ".claude/rules/testing.md": 5500,
+      "~/.claude/CLAUDE.md": 42500
+    },
+    "provenance": "measured 2026-12-07 after the diet of Issue #129 with instruction_budget.py --report, each size rounded up to the next 500 characters: .claude/CLAUDE.md 8769, workflows.md 27418, security.md 12198, code-style.md 9678, preferences.md 5707, testing.md 5393, the global file 41651 as the template with its two placeholders substituted. The design proposed 25000 for workflows.md and 12000 for security.md; both hold more rule definitions (14 and 6) than could shrink further without moving rule text out. A ceiling changes only with a new measurement and a new provenance line"
+  },
+  "duplicate_min_chars": {
+    "value": 400,
+    "provenance": "proposal 2026-12-07, author's choice: shorter than a long sentence block is a quotation, not a copied paragraph; fixed from measurement in plan 7"
+  },
+  "rule_ids": {
+    "value": {"first": 0, "last": 39},
+    "provenance": "measured 2026-12-07: the numbered rules R0 to R39 of .claude/rules, stable and cited by number (code-style.md, Rule identifiers)"
+  },
+  "definition_pattern": {
+    "value": "^(?:[-*] )?\\*\\*R(\\d+) -",
+    "provenance": "measured 2026-12-07: a rule is defined by a line that starts, after an optional list marker, with its bold id then a hyphen, as R14, R15 and R35 are written in the rule files"
+  },
+  "definition_scan_files": {
+    "value": [".claude/rules/*.md", ".claude/CLAUDE.md", ".claude/contract/*.md", "CLAUDE.template.md"],
+    "provenance": "chosen 2026-12-07: every place a rule definition may legitimately live, scoped (paths) rule files included"
+  }
+}

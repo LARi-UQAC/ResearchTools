@@ -20,7 +20,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 WORKFLOWS = REPO / ".claude" / "rules" / "workflows.md"
 CODE_STYLE = REPO / ".claude" / "rules" / "code-style.md"
-CLAUDE_MD = REPO / ".claude" / "CLAUDE.md"
+CLAUDE_MD = REPO / ".claude" / "contract" / "rt-contract.md"  # the single source of the contract since 2026-12-07 (Issue 129)
 AGENT = REPO / ".claude" / "agents" / "local-coder.md"
 LOOPDEV = REPO / ".claude" / "commands" / "loopdev.md"
 SKILLS = ("superpowers:brainstorming", "superpowers:writing-plans",
@@ -52,7 +52,7 @@ def r26(text: str) -> str:
 
 
 def export_region(text: str) -> str:
-    """The text between the RT-EXPORT markers of .claude/CLAUDE.md."""
+    """The text between the RT-EXPORT markers of .claude/contract/rt-contract.md."""
     return block(text, "<!-- RT-EXPORT:BEGIN -->", "<!-- RT-EXPORT:END -->")
 
 
@@ -109,7 +109,7 @@ class TestRuleIsWritten(unittest.TestCase):
 
     def test_the_routing_row_no_longer_says_do_not_dispatch_at_all(self):
         row = next(line for line in self.claude.splitlines()
-                   if line.startswith("| ") and "`local-coder` agent (Haiku)" in line)
+                   if line.startswith("| ") and "`local-coder` agent" in line)
         self.assertNotIn("do not dispatch this agent at all", row)
         self.assertNotIn("Local code generation against a spec", row)
         self.assertIn("PLAN:", row)

@@ -1,0 +1,30 @@
+{
+  "_comment": [
+    "Settings of scripts/docs/script_inventory_check.py (rule R23, Issue #129). R0: every value lives here.",
+    "R4: every entry carries its provenance."
+  ],
+  "inventory": {
+    "value": "docs/reference/script-inventory.md",
+    "provenance": "chosen 2026-12-07 by the owner, Issue #129: the page that replaces .claude/rules/testing.md as the one-line-per-script inventory, not loaded in sessions"
+  },
+  "test_globs": {
+    "value": ["Test/test_*.py", "tests/test_*.py", "verify-*.ps1"],
+    "provenance": "measured 2026-12-07: the three shapes of test and verifier files of this repository (skill Test folders, the form-service tests folder, the PowerShell verifiers)"
+  },
+  "skip_dirs": {
+    "value": [".git", ".worktrees", ".venv-skills", ".venv-docs", ".venv-pdf2md", "node_modules", "__pycache__", "graphify-out", ".rt-undo"],
+    "provenance": "chosen 2026-12-07: folders that hold copies, environments or derived data, never the repository's own tests"
+  },
+  "listed_path_roots": {
+    "value": [".claude", "scripts", "deploy"],
+    "provenance": "measured 2026-12-07: the first segment of every repository path the inventory names"
+  },
+  "ignore_paths": {
+    "value": [
+      ".claude/local-capability-probe.json",
+      ".claude/local-ask-graph-roots.json",
+      ".claude/skills/graphify/SKILL.md"
+    ],
+    "provenance": "measured 2026-12-07 in the inventory text: two gitignored machine-local files that a clone does not hold, and a skill whose ABSENCE the inventory asserts on purpose (it ships with the graphify tool, not here)"
+  }
+}

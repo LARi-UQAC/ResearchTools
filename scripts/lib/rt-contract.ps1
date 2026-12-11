@@ -2,11 +2,14 @@
 <#
 .SYNOPSIS
     Generates CLAUDE.template.md's RT-CONTRACT block from the marked export
-    region of .claude/CLAUDE.md. Unit U6.
+    region of .claude/contract/rt-contract.md. Unit U6.
 
 .DESCRIPTION
-    There is one contract and there were two copies of it. The project file
-    `.claude/CLAUDE.md` holds the academic rules; `CLAUDE.template.md` held a
+    There is one contract and there were two copies of it. The contract file
+    `.claude/contract/rt-contract.md` holds the academic rules (moved there from
+    `.claude/CLAUDE.md` on 2026-12-07, Issue 129, so that sessions working in this
+    repository no longer load the contract twice: the file is not auto-loaded);
+    `CLAUDE.template.md` held a
     hand-maintained block that `install-junctions.ps1 -Sync` copies into the
     live `~/.claude/CLAUDE.md`, so that a session working in a THESIS folder
     still knows them. Two hand-maintained copies of one text drift, and
@@ -15,7 +18,7 @@
 
     Direction of travel, and it only goes one way:
 
-        .claude/CLAUDE.md   (RT-EXPORT region, the SOURCE, edit here)
+        .claude/contract/rt-contract.md   (RT-EXPORT region, the SOURCE, edit here)
               |  Update-RtContractBlock, run by install.ps1
               v
         CLAUDE.template.md  (RT-CONTRACT block, generated)
@@ -52,14 +55,17 @@ $script:RtExportBegin   = "<!-- RT-EXPORT:BEGIN -->"
 $script:RtExportEnd     = "<!-- RT-EXPORT:END -->"
 $script:RtContractBegin = "<!-- RT-CONTRACT:BEGIN -->"
 $script:RtContractEnd   = "<!-- RT-CONTRACT:END -->"
+# Where the SOURCE lives, relative to the repository root (forward slashes: it is also the label
+# printed in messages and written into the generated note).
+$script:RtSourceRelative = ".claude/contract/rt-contract.md"
 
 # Written into the generated block so nobody edits the copy. The source file is
 # named in it, because a reader who lands on the generated text needs to know
 # where to go, and "see the repository" is not an address.
 $script:RtGeneratedNote = @(
-    "<!-- GENERATED from .claude/CLAUDE.md between its RT-EXPORT markers, by",
+    "<!-- GENERATED from .claude/contract/rt-contract.md between its RT-EXPORT markers, by",
     "     scripts/lib/rt-contract.ps1 (run by install.ps1). Do not edit this copy:",
-    "     the next install overwrites it. Edit .claude/CLAUDE.md instead. -->"
+    "     the next install overwrites it. Edit .claude/contract/rt-contract.md instead. -->"
 ) -join "`n"
 
 function Get-RtSectionBetween {
@@ -87,7 +93,7 @@ function Get-RtSectionBetween {
 function Update-RtContractBlock {
     <#
     .SYNOPSIS
-        Splices the export region of .claude/CLAUDE.md into the RT-CONTRACT
+        Splices the export region of .claude/contract/rt-contract.md into the RT-CONTRACT
         block of CLAUDE.template.md. Idempotent.
     .OUTPUTS
         A PSCustomObject: Changed (bool), Lines (int), Message (string).
@@ -98,7 +104,7 @@ function Update-RtContractBlock {
         [switch]$Preview
     )
 
-    $sourcePath   = Join-Path $RepoRoot ".claude\CLAUDE.md"
+    $sourcePath   = Join-Path $RepoRoot ($script:RtSourceRelative -replace "/", "\")
     $templatePath = Join-Path $RepoRoot "CLAUDE.template.md"
     if (-not (Test-Path -LiteralPath $sourcePath))   { throw "source not found: $sourcePath" }
     if (-not (Test-Path -LiteralPath $templatePath)) { throw "template not found: $templatePath" }
@@ -106,13 +112,13 @@ function Update-RtContractBlock {
     $source   = Get-Content -LiteralPath $sourcePath   -Raw -Encoding UTF8
     $template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
 
-    $region = Get-RtSectionBetween -Text $source -Begin $script:RtExportBegin -End $script:RtExportEnd -Label ".claude/CLAUDE.md"
+    $region = Get-RtSectionBetween -Text $source -Begin $script:RtExportBegin -End $script:RtExportEnd -Label $script:RtSourceRelative
     # The region carries its own explanatory comment for a reader of the SOURCE.
     # That comment describes the source, not the copy, so it is dropped and the
     # generated note put in its place.
     $region = ($region -replace '(?s)<!--\s*Everything between these markers.*?-->', '').Trim("`r", "`n")
 
-    # Relative links are written for a reader of .claude/CLAUDE.md, which sits
+    # Relative links are written for a reader of the source file, which sits
     # inside the repository. The generated copy ends up in ~/.claude/CLAUDE.md,
     # where `../README.md` and `rules/code-style.md` resolve to nothing at all.
     # A dead link is worse than no link, because it reads as a promise, so the

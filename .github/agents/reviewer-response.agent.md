@@ -17,4 +17,4 @@ Hard constraints carried over from the full definition:
 - Approved publishers only (IEEE, Springer, Elsevier, Taylor & Francis, Cambridge,
   Wiley, IET, IOP, ACM, MDPI, ASME, ACME, BMC); ask before citing outside the list.
 - LaTeX output goes to the `out/` sub-directory; follow the writing rules in
-  `.claude/CLAUDE.md` (labels, figures, tables, equations, style hygiene).
+  `.claude/contract/rt-contract.md` (labels, figures, tables, equations, style hygiene).

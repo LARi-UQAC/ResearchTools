@@ -108,7 +108,7 @@ class TestWorkUgsAuditContract(unittest.TestCase):
             self.assertTrue(any(word in sentence for word in alternatives), alternatives)
 
     def test_routing_table_readme_architecture_and_manual_name_the_three_skills(self):
-        for relative in (".claude/CLAUDE.md", "README.md", "Architecture.md", "docs/manual/06-skills.md"):
+        for relative in (".claude/contract/rt-contract.md", "README.md", "Architecture.md", "docs/manual/06-skills.md"):
             self.assertEqual(missing_names(read(relative), SKILLS), [], relative)
 
     def test_commands_and_agents_pages_name_the_new_command_and_agent(self):
@@ -120,7 +120,7 @@ class TestWorkUgsAuditContract(unittest.TestCase):
         self.assertIn("figure-review", tikz_row[0])
 
     def test_the_agent_is_listed_in_the_routing_table_with_its_command(self):
-        rows = [l for l in read(".claude/CLAUDE.md").splitlines() if l.startswith("|") and "work-ugs-audit" in l]
+        rows = [l for l in read(".claude/contract/rt-contract.md").splitlines() if l.startswith("|") and "work-ugs-audit" in l]
         self.assertTrue(any("`/work-ugs-audit`" in row for row in rows))
 
     # --- negative controls: the finders can fail ---

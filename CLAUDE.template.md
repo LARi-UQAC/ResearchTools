@@ -204,23 +204,25 @@ as code.
 
 Code written to work around a weakness in ResearchTools (a catch-up script, a fix, a utility) is written
 **inside ResearchTools**, at the level of the skill, agent or command that carries the weakness. Never in
-the paper, thesis or grant folder being worked on, whatever the language and however small.
+the paper, thesis or grant folder being worked on, whatever the language and however small. ResearchTools
+is the clone written `...\ResearchTools\` below: every repository path in these rules, in an agent or in
+a skill is relative to that root, also when the session works in another folder.
 
 1. **Find the owner** in the routing table below and the script inventory
-   `docs/reference/script-inventory.md`, then **extend the existing code** with a flag or a subcommand.
+   `...\ResearchTools\docs\reference\script-inventory.md`, then **extend the existing code** with a flag or a subcommand.
    Ask the user first if the owner is uncertain or the fix needs an entirely new script or skill. If the
    question cannot be asked, log `OWNER UNKNOWN` in `IMPROVEMENTS.md`, do the minimum to unblock, say so.
-2. **Read `.rt-green.json`.** If absent, the repository was not in a proven state: report it and stop.
-3. **Before modifying a file**, copy it to `.rt-undo\<YYYY-MM-DD-hhmm>-<name>` and note every file created.
+2. **Read `...\ResearchTools\.rt-green.json`.** If absent, the repository was not in a proven state: report it and stop.
+3. **Before modifying a file**, copy it to `...\ResearchTools\.rt-undo\<YYYY-MM-DD-hhmm>-<name>` and note every file created.
 4. **Prove the fix before announcing it.** New or modified code arrives with a test, then
-   `scripts\test\run-offline-tests.ps1` must pass in full. For an agent or prose, also replay the faulty
+   `...\ResearchTools\scripts\test\run-offline-tests.ps1` must pass in full. For an agent or prose, also replay the faulty
    operation on the same input; a well-formed file is not proof.
 5. **On failure, loop: three attempts, no more.** Read the failure, fix, re-run, count.
 6. **After the third failed attempt, stop and roll back.** Restore every modified file from `.rt-undo\`,
    delete nothing created (mark a failing added test `@unittest.skip("ABANDONED <date> - see
    IMPROVEMENTS.md")`), re-run the suite, add an abandonment entry to `IMPROVEMENTS.md`, tell the user the
    problem remains unsolved and carry on. Never leave the repository red, never announce an unproven fix.
-7. **Make the fix active:** `install-junctions.ps1 -Sync`. A fix to a command or a rule is active the moment
+7. **Make the fix active:** `...\ResearchTools\install-junctions.ps1 -Sync`. A fix to a command or a rule is active the moment
    it is saved (whole-directory junctions), so be careful there.
 8. **Log** one line in `IMPROVEMENTS.md` and end the response with one or two lines saying what changed.
 

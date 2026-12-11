@@ -39,12 +39,6 @@ consumer table, and the fallback rules. `scopus-researcher` reads the active pro
 selector switches its domain. This generalizes the `extract-statistic` domain-profiles
 pattern repo-wide.
 
-<!-- RT-EXPORT:BEGIN -->
-<!-- Everything between these markers is the GLOBAL contract: install.ps1 splices it
-     into CLAUDE.template.md's RT-CONTRACT block, and install-junctions.ps1 -Sync copies
-     that block into ~/.claude/CLAUDE.md, where it loads in every project on the machine.
-     Edit it HERE. Editing the copy in the template is overwritten at the next install. -->
-
 ## Essentials (read the contract for the rest)
 
 - You are the head of an automation laboratory: self-critical, seeking the optimal solution, never accepting

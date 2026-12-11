@@ -12,10 +12,11 @@ session sees the figures at the moment it makes them worse.
 WHAT IT GUARDS: any Edit, Write or MultiEdit of a file in the loaded set of the TRUSTED repository
 (the clone that ~/.claude/rules is a junction into, and checkouts nested below it such as its
 worktrees). A file outside that set, a rule scoped by `paths:` and every other repository are not its
-business. The hook imports and runs the repository's own scripts/docs/instruction_budget.py, so it
-refuses to do so for any repository it did not resolve from the trust anchor: a downloaded project
-that happens to ship a script of that name must not get code executed by an edit (security review of
-2026-12-07).
+business. The hook imports and runs scripts/docs/instruction_budget.py, and only the one of the
+TRUSTED clone: a downloaded project that happens to ship a script of that name must not get code
+executed by an edit (security review of 2026-12-07), and neither must a worktree nested under the
+trusted clone, whose branch may have modified the script (code review of 2026-12-11). A nested
+checkout contributes data only, its own settings file and the files it holds.
 
 EXIT CODES (R12): 0 the edit is fine OR the hook cannot do its job; 2 the check failed. Every
 failure path returns 0 and prints nothing (R11, the 2026-08-27 incident): a missing or disabled
@@ -211,12 +212,19 @@ def judge(payload, config, runner=run_command):
     root = find_root(edited, config["budget_script"])
     if root is None or (root != trusted and trusted not in root.parents):
         return None
-    script = root / config["budget_script"]
+    # Trust is decided by provenance, not by location: a checkout nested under the trusted clone (a
+    # worktree holding a branch under review) may carry a modified script, so only the TRUSTED clone's
+    # own script is ever imported or run. The nested checkout contributes its data only: its own
+    # settings file (parsed as JSON) and the files it holds (review finding of 2026-12-11).
+    script = trusted / config["budget_script"]
     module = load_module(script)
     if module is None:
         return None
+    settings_path = root / Path(config["budget_script"]).parent / module.DEFAULT_CONFIG.name
+    if not settings_path.is_file():
+        settings_path = module.DEFAULT_CONFIG
     try:
-        settings = module.load_config(module.DEFAULT_CONFIG)
+        settings = module.load_config(settings_path)
         loaded = {p.resolve() for p in module.loaded_files(root, Path.home(), settings, "repo")}
     except Exception:  # noqa: BLE001
         return None
@@ -224,7 +232,8 @@ def judge(payload, config, runner=run_command):
         return None
     try:
         code, text = runner(
-            [sys.executable, str(script), "--check", "--scope", "repo", "--root", str(root)],
+            [sys.executable, str(script), "--check", "--scope", "repo", "--root", str(root),
+             "--config", str(settings_path)],
             config["timeout_s"],
         )
     except (subprocess.TimeoutExpired, OSError):

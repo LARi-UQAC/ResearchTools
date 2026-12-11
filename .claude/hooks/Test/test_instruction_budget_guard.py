@@ -54,6 +54,7 @@ BUDGET_FIXTURE = {
     "repo_files": [".claude/CLAUDE.md", ".claude/rules/*.md"],
     "ancestor_walk": False,
     "global_file": "~/.claude/CLAUDE.md",
+    "global_rules": [".claude/rules/*.md"],
     "total_ceiling_chars": 500,
     "file_ceilings_chars": {},
     "duplicate_min_chars": 400,
@@ -306,6 +307,24 @@ class Trust(unittest.TestCase):
         big = nested / ".claude" / "rules" / "big.md"
         big.write_text("x" * 600, encoding="utf-8")
         self.assertEqual(st.run(st.edit(big)).returncode, 2)
+
+    def test_a_nested_checkout_never_runs_its_own_budget_script(self):
+        # Trust is decided by provenance, not by location: a worktree under the trusted clone may hold
+        # a branch under review whose instruction_budget.py was modified, so the check always runs the
+        # TRUSTED clone's script against the nested root (review finding of round 3, 2026-12-11).
+        st = Staging(self)
+        nested = st.root / ".worktrees" / "w"
+        (nested / ".claude" / "rules").mkdir(parents=True)
+        docs = nested / "scripts" / "docs"
+        docs.mkdir(parents=True)
+        shutil.copy(st.root / "scripts" / "docs" / "instruction-budget.json", docs / "instruction-budget.json")
+        (docs / "instruction_budget.py").write_text(self.POISON, encoding="utf-8")
+        big = nested / ".claude" / "rules" / "big.md"
+        big.write_text("x" * 600, encoding="utf-8")
+        done = st.run(st.edit(big))
+        self.assertFalse((docs / "RAN.txt").exists(), "the nested checkout's own script was executed")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("big.md", done.stderr)
 
     def set_anchor(self, st, anchor):
         """

@@ -20,7 +20,8 @@
                                        Invoke in Copilot Chat as /<name>.
       .github/instructions/<name>.instructions.md
                                        GitHub Copilot instructions, one per rule in
-                                       .claude/rules/ (applyTo: "**").
+                                       .claude/rules/ (applyTo: "**", or the
+                                       globs of a rule scoped by `paths:`).
       .github/copilot-instructions.md  Master Copilot instructions: mission, agent
                                        routing, skills pointer.
       .opencode/agent/<name>.md        OpenCode agents (full body, description key).
@@ -341,6 +342,11 @@ foreach ($rule in (Get-ChildItem $rulesDir -File -Filter *.md)) {
     # travel into the body. An unscoped rule applies everywhere, as before.
     $applyTo = "**"
     $scoped = [regex]::Match($ruleBody, '(?s)\A---\r?\n(.*?)\r?\n---\r?\n')
+    # A rule that opens a frontmatter it never closes is refused: it would fall through to applyTo "**"
+    # with the raw frontmatter left in the body, and load into every Copilot prompt.
+    if (-not $scoped.Success -and $ruleBody -match '\A---') {
+        throw "rule $($rule.Name): the frontmatter opened by --- is not closed by a --- line followed by a newline"
+    }
     if ($scoped.Success -and $scoped.Groups[1].Value -match '(?m)^paths:') {
         # Quoted, single-quoted and bare globs are read. A `paths:` block that yields no glob is a refusal:
         # silently publishing a scoped rule as applyTo "**" would load it into every Copilot prompt.

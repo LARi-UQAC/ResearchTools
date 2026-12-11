@@ -81,6 +81,7 @@ def base_config(**overrides):
         "repo_files": [".claude/CLAUDE.md", ".claude/rules/*.md", "CLAUDE.md"],
         "ancestor_walk": True,
         "global_file": "~/.claude/CLAUDE.md",
+        "global_rules": [".claude/rules/*.md"],
         "total_ceiling_chars": 1000,
         "file_ceilings_chars": {".claude/rules/a.md": 300},
         "duplicate_min_chars": 40,
@@ -181,6 +182,24 @@ class LoadedSet(unittest.TestCase):
         self.assertEqual(len(repo), 1)
         self.assertEqual(len(live), 4)
         self.assertTrue((fx.home / ".claude" / "CLAUDE.md").resolve() in live)
+
+    def test_live_scope_counts_the_user_level_rules_and_counts_a_shared_file_once(self):
+        # ~/.claude/rules is loaded in every project of the machine (a junction into the clone's own rules
+        # on the owner's machine), so a thesis-folder session carries it (review finding, 2026-12-11).
+        fx = Fixture(self)
+        fx.write(fx.root, ".claude/CLAUDE.md", "a")
+        fx.write(fx.home, ".claude/CLAUDE.md", "global")
+        fx.write(fx.home, ".claude/rules/user.md", "user-level rule")
+        fx.write(fx.home, ".claude/rules/scoped.md", "---\npaths:\n  - src/**\n---\nscoped")
+        config = fx.config()
+        live = MODULE.loaded_files(fx.root, fx.home, config, "live", stop_at=fx.top)
+        self.assertIn((fx.home / ".claude" / "rules" / "user.md").resolve(), {p.resolve() for p in live})
+        self.assertNotIn("scoped.md", {p.name for p in live})
+        repo = MODULE.loaded_files(fx.root, fx.home, config, "repo")
+        self.assertEqual({p.name for p in repo}, {"CLAUDE.md"})
+        # the same file reached as a clone rule and as a user-level rule is counted once
+        shared = MODULE.loaded_files(fx.home, fx.home, fx.config(ancestor_walk=False), "live")
+        self.assertEqual(sorted(p.name for p in shared), ["CLAUDE.md", "user.md"])
 
     def test_an_ancestor_that_is_a_git_checkout_is_not_counted_twice(self):
         fx = Fixture(self)

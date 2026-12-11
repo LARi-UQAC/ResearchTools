@@ -33,6 +33,7 @@ REQUIRED_KEYS = (
     "repo_files",
     "ancestor_walk",
     "global_file",
+    "global_rules",
     "total_ceiling_chars",
     "file_ceilings_chars",
     "duplicate_min_chars",
@@ -216,6 +217,7 @@ def loaded_files(root: Path, home: Path, config: dict, scope: str, stop_at: Path
         global_path = _expand(config["global_file"], home)
         if global_path.is_file():
             found.append(global_path)
+        found += _globs(home, config["global_rules"])
     unique, seen = [], set()
     for path in found:
         key = path.resolve()

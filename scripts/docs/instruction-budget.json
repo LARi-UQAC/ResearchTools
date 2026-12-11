@@ -16,6 +16,10 @@
     "value": "~/.claude/CLAUDE.md",
     "provenance": "specified: the user-level memory file of Claude Code, loaded in every session (Claude Code documentation, read 2026-12-07)"
   },
+  "global_rules": {
+    "value": [".claude/rules/*.md"],
+    "provenance": "specified: the user-level rules of Claude Code, loaded in every project of the machine (Claude Code memory documentation, read 2026-12-07); chosen 2026-12-11 after the code review of round 3, which found the live scope never counted them. Relative to the home folder. On the owner's machine the folder is a junction into this clone's rules, so a file reached both ways is counted once"
+  },
   "total_ceiling_chars": {
     "value": 150000,
     "provenance": "specified: the combined limit the Claude Code CLI reports for instruction files, 150.0k chars (message of 2026-12-07)"

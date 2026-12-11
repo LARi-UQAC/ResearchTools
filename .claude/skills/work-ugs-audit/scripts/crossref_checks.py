@@ -14,7 +14,7 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 FIGURE_REVIEW_SCRIPTS = SCRIPTS_DIR.parent.parent / "figure-review" / "scripts"
@@ -341,13 +341,16 @@ def _is_title_line(line: str, prefixes: List[str]) -> bool:
     return BODY_SENTENCE_RE.search(cleaned[match.end():]) is None
 
 
-def cited_numbers(pages: List[str], prefixes: List[str], max_number: Optional[int] = None) -> Set[Number]:
+def cited_numbers(pages: List[str], prefixes: List[str], max_number: Optional[int] = None,
+                  is_caption: Optional[Callable[[str], bool]] = None) -> Set[Number]:
     """
     Purpose: Collect the element numbers the text cites, ignoring the title line of each element.
     Inputs:
         pages: List[str] - the text of each page that is searched (excluded pages already removed).
         prefixes: List[str] - the marker words of the element type (for example Figure, Fig.).
         max_number: Optional[int] - the ceiling of parse_number; a citation above it is not counted.
+        is_caption: Optional[Callable[[str], bool]] - a line this test accepts is a caption and is never read as a
+            citation (caption_line_test); None keeps the title-line rule alone.
     Outputs:
         Set[Tuple[int, ...]] - the cited numbers. A number that appears only in a title line is absent.
     Raises:
@@ -357,7 +360,7 @@ def cited_numbers(pages: List[str], prefixes: List[str], max_number: Optional[in
     found: Set[Number] = set()
     for page in pages:
         for line in page.splitlines():
-            if _is_title_line(line, prefixes):
+            if _is_title_line(line, prefixes) or (is_caption is not None and is_caption(line)):
                 continue
             for match in pattern.finditer(line):
                 number = parse_number(match.group(1), max_number)
@@ -515,6 +518,55 @@ def _strip_titles(pages: List[str], elements: List[Dict[str, Any]]) -> List[str]
     return ["\n".join(line for line in page.splitlines() if _clean(line) not in titles) for page in pages]
 
 
+CAPTION_EMPHASIS_RE = re.compile(r"[*_]{1,3}")
+CAPTION_SEPARATOR_RE = re.compile(r"^\s*[.:|–—-]")
+
+
+def caption_line_test(markers: Dict[str, Any]) -> "Callable[[str], bool]":
+    """
+    Purpose: Give the test that tells a caption line from running text: a line that opens with a figure or table
+        marker word, its number and a title separator ("Figure 10. Title", "Tableau 2 - Title").
+    Details: A body sentence that starts with the marker and goes on without a separator ("Figure 1 montre le
+        montage") is not a caption. Emphasis marks are ignored. The caption of an element is its title, never a
+        citation of it (measured 2026-12-08 on R01, where every caption counted as a citation).
+    Inputs:
+        markers: Dict[str, Any] - the data returned by element_labels.load_markers.
+    Outputs:
+        Callable[[str], bool] - True for a caption line.
+    Raises:
+        CrossrefConfigError: a marker list is missing.
+    """
+    patterns = [_title_pattern(_marker_list(markers, kind)) for kind in (ELEMENT_FIGURE, ELEMENT_TABLE)]
+
+    def is_caption(line: str) -> bool:
+        cleaned = CAPTION_EMPHASIS_RE.sub("", line).strip()
+        for pattern in patterns:
+            match = pattern.match(cleaned)
+            if match and CAPTION_SEPARATOR_RE.match(cleaned[match.end():]):
+                return True
+        return False
+
+    return is_caption
+
+
+def prepared_pages(pages: List[str], elements: List[Dict[str, Any]], skip_pages: Iterable[int]) -> List[str]:
+    """
+    Purpose: Give the page texts the citation checks search: the excluded pages removed and the title line of each
+        element stripped, so a title is never read as a citation of itself.
+    Inputs:
+        pages: List[str] - the text of each page, index 0 for page 1.
+        elements: List[Dict[str, Any]] - the element records, whose titles are stripped.
+        skip_pages: Iterable[int] - 1-based pages excluded from evaluation.
+    Outputs:
+        List[str] - the prepared page texts, in page order.
+    Raises:
+        None.
+    """
+    skipped = set(skip_pages)
+    kept = [text for index, text in enumerate(pages) if index + 1 not in skipped]
+    return _strip_titles(kept, elements)
+
+
 def equation_numbers(pdf: Path, skip_pages: Iterable[int], settings: Dict[str, Any]) -> List[Number]:
     """
     Purpose: Find the equation numbers, words shaped (n) or (n.m) whose left edge lies beyond the
@@ -582,10 +634,13 @@ def run_checks(pdf: Path, pages: List[str], elements: List[Dict[str, Any]], mark
     table_prefixes = _marker_list(markers, ELEMENT_TABLE)
     figure_nums = _title_numbers(elements, ELEMENT_FIGURE, figure_prefixes, ceiling)
     table_nums = _title_numbers(elements, ELEMENT_TABLE, table_prefixes, ceiling)
+    # 2026-12-08: a caption is the title of an element, never a citation of it (measured on R01, where the caption
+    # of every figure made the figure read as cited).
+    is_caption = caption_line_test(markers)
     figures_status, figures_detail = _cited_check(
-        figure_nums, cited_numbers(prepared, figure_prefixes, ceiling))
+        figure_nums, cited_numbers(prepared, figure_prefixes, ceiling, is_caption))
     tables_status, tables_detail = _cited_check(
-        table_nums, cited_numbers(prepared, table_prefixes, ceiling))
+        table_nums, cited_numbers(prepared, table_prefixes, ceiling, is_caption))
     fig_order_status, fig_order_detail = _sequence_detail(figure_nums, max_gap)
     tab_order_status, tab_order_detail = _sequence_detail(table_nums, max_gap)
     eq_status, eq_detail = _sequence_detail(equation_numbers(pdf, skipped, settings), max_gap)

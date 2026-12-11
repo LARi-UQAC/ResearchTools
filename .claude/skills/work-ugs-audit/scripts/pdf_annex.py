@@ -224,6 +224,13 @@ def _text_map(block: dict, key: str, path: Path, where: str, allowed: Optional[t
     return {name: _require_text(values, name, path, f"{where}.{key}") for name in values}
 
 
+# The texts of the citation validation tables (annex_labels.json); the kinds are those of citation_table.
+CITATION_KINDS = ("reference", "figure", "table")
+CITATION_TEXT_KEYS = ("citations_title", "citations_number_column", "citations_count_column",
+                      "citations_adequate_column", "citations_yes", "citations_unclear", "citations_no", "citations_all_adequate",
+                      "citations_unlisted", "citations_none")
+
+
 def _load_check_labels(block: dict, path: Path, where: str) -> dict:
     """
     Purpose: Read the labels of the cross-reference checks and of the excluded pages from one language block (R3).
@@ -255,6 +262,10 @@ def _load_check_labels(block: dict, path: Path, where: str) -> dict:
         raise AnnexError(f"key {where}.excluded_separator must be a non-empty text in {path}")
     labels["excluded_separator"] = separator
     labels["citation_comment"] = _require_text(block, "citation_comment", path, where)  # N5 annotation comment
+    # 2026-12-08: the citation validation tables (reference, figure, table).
+    for key in CITATION_TEXT_KEYS:
+        labels[key] = _require_text(block, key, path, where)
+    labels["citations_kind_values"] = _text_map(block, "citations_kind_values", path, where, CITATION_KINDS)
     return labels
 
 
@@ -970,6 +981,71 @@ def render_checks(checks: List[dict], labels: dict) -> str:
         "<table style=\"width:100%; border-collapse:collapse;\" border=\"1\" cellpadding=\"4\">\n"
         f"{header}\n" + "\n".join(rows) + "\n</table>"
     )
+
+
+def _citation_answer_text(value: str, labels: dict) -> str:
+    """
+    Purpose: Give the printed text of a citation answer: yes, unclear (a dash) or no.
+    Details: "no" is reserved for the local model, which judged a complete absence of presentation (owner, 2026-12-08).
+    Inputs:
+        value: str - "yes", "unclear" or "no".
+        labels: dict - the labels of one language, from load_labels.
+    Outputs:
+        str - the label of the answer.
+    Raises:
+        AnnexError: if the value is none of the three.
+    """
+    keys = {"yes": "citations_yes", "unclear": "citations_unclear", "no": "citations_no"}
+    if value not in keys:
+        raise AnnexError(f"no label for the citation answer {value!r}")
+    return labels[keys[value]]
+
+
+def render_citation_tables(doc: Optional[dict], labels: dict) -> str:
+    """
+    Purpose: Render the citation validation tables of the annex: one table per kind (references, figures, tables)
+        with, for each number, how many sentences cite it and whether its text is adequate, then the answer to the
+        question "does every citation have an adequate text".
+    Details: Only numbers and flags are printed, so no text of the report reaches the annex through these tables. A
+        kind with no row prints the label "nothing to validate" instead of an empty table. With nothing to validate
+        at all the summary line is left out.
+    Inputs:
+        doc: Optional[dict] - the document of citation_table.build, None when there is none.
+        labels: dict - the labels of one language, from load_labels.
+    Outputs:
+        str - an HTML heading, the tables and the summary line, empty when doc is None.
+    Raises:
+        AnnexError: if a kind has no label.
+    """
+    if doc is None:
+        return ""
+    kinds = labels["citations_kind_values"]
+    parts = [f"<h3>{html.escape(labels['citations_title'])}</h3>"]
+    for kind in CITATION_KINDS:
+        if kind not in kinds:
+            raise AnnexError(f"no label for the citation kind {kind!r}")
+        block = doc["kinds"][kind]
+        parts.append(f"<h4>{html.escape(kinds[kind])}</h4>")
+        if not block["rows"]:
+            parts.append(f"<p>{html.escape(labels['citations_none'])}</p>")
+        else:
+            rows = "\n".join(
+                f"<tr><td>{html.escape(str(row['number']))}</td><td>{row['count']}</td>"
+                f"<td>{html.escape(_citation_answer_text(row.get('text') or ('yes' if row.get('adequate') else 'unclear'), labels))}</td></tr>"
+                for row in block["rows"])
+            parts.append(
+                "<table style=\"width:100%; border-collapse:collapse;\" border=\"1\" cellpadding=\"4\">\n"
+                f"<tr><th>{html.escape(labels['citations_number_column'])}</th>"
+                f"<th>{html.escape(labels['citations_count_column'])}</th>"
+                f"<th>{html.escape(labels['citations_adequate_column'])}</th></tr>\n{rows}\n</table>")
+        if block.get("unlisted"):
+            numbers = ", ".join(str(number) for number in block["unlisted"])
+            parts.append("<p>" + html.escape(labels["citations_unlisted"].replace("{numbers}", numbers)) + "</p>")
+    summary = doc.get("answer") or (None if doc.get("all_adequate") is None else ("yes" if doc["all_adequate"] else "unclear"))
+    if summary is not None:
+        answer = _citation_answer_text(summary, labels)
+        parts.append("<p><b>" + html.escape(labels["citations_all_adequate"].replace("{answer}", answer)) + "</b></p>")
+    return "\n".join(parts)
 
 
 def _label_placeholders(labels: dict) -> Dict[str, str]:

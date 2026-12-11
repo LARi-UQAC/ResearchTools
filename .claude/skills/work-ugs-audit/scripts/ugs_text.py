@@ -14,7 +14,14 @@ from ugs_bridge import NotRun
 WORD_SPLIT_RE = re.compile(r'[^a-zA-Z0-9\u00C0-\u024F]+')
 REF_ENTRY_START_RE = re.compile(r'^(\[\d+\]|\d+\.|\d+\)|[-*•])\s*')
 SECTION_TERMS_FILE = Path(__file__).resolve().parent.parent / "assets" / "section_terms.json"
-REF_HEADING_RE = re.compile(r'^(?:#{1,6}\s*)?(?:\d+\.?\s*)?(?:References|Références|Bibliographie)\s*$', re.IGNORECASE)
+# Measured 2026-12-08 on R01: the heading was written `## **10 Références** `, and the bold marks made the whole list
+# invisible (0 references, no check, a model shown the bare heading). Bold and underline marks are accepted around the
+# number and the word, and the accent may be composed or decomposed (the text layer of a PDF gives either).
+REF_HEADING_RE = re.compile(
+    r'^(?:#{1,6}\s*)?[*_]*\s*(?:\d+\.?\s*)?[*_]*\s*'
+    r'(?:R(?:é|é|e)f(?:é|é|e)rences?|Bibliographie|M(?:é|é|e)diagraphie)'
+    r'[*_]*\s*$',
+    re.IGNORECASE)
 
 NUMBERED_LINE_RE = re.compile(r'^\d+(?:\.\d+)*\.?\s+\S')
 YEAR_RE = re.compile(r'\b(?:19|20)\d{2}\b')

@@ -52,13 +52,15 @@ def check_scores(rubric: dict, grade: dict) -> None:
         raise ScoreNotReproduced("stored score not reproduced for items: " + ", ".join(differing)
                                  + "; remedy: " + ScoreNotReproduced.REMEDY)
 from pdf_annotate import annotate
-from pdf_annex import AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, item_comment
+from pdf_annex import AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, render_citation_tables, item_comment
 from ref_check import check_all, _default_resolver
 from ugs_text import REF_HEADING_RE, split_body_and_references
 from ugs_tables import load_elements
 import ugs_config
 import element_labels
 import crossref_checks
+import reference_table
+import citation_table
 import front_matter
 from crossref_checks import (TITLE_KIND_CHECK_ID, run_checks, load_settings as load_checks_settings, DEFAULT_MARKERS_PATH,
                              misplaced_citations, load_citation_rules)
@@ -733,8 +735,73 @@ def run_report_checks(src_pdf: Path, source_dir: Path, pages: List[str]) -> Tupl
     markers = element_labels.load_markers(DEFAULT_MARKERS_PATH)
     settings = load_checks_settings()
     skipped = [record["page"] for record in excluded]
-    checks = run_checks(src_pdf, pages, elements, markers, settings, skipped)
+    # 2026-12-08: the pages before the body (contents, lists of figures and tables) are never searched for a citation.
+    meta = _read_report_meta(source_dir / config[META_NAME_KEY])
+    body_start = ((meta.get("front_roles") or {}).get("body_start") or 1) if isinstance(meta, dict) else 1
+    checks = run_checks(src_pdf, pages, elements, markers, settings, skipped + list(range(1, max(body_start, 1))))
     return checks, excluded
+
+
+CITATIONS_FILE_NAME = "citations.json"
+
+
+CITING_VERDICT_CRITERION = "cited_with_content"
+MODEL_VERDICTS = ("pass", "fail")
+
+
+def citation_model_verdicts(figures_data: Optional[dict]) -> Dict[str, Dict[str, str]]:
+    """
+    Purpose: Collect the model's verdict on whether the text presents each figure (criterion cited_with_content),
+        by printed number, for the "Non" of the citation table.
+    Details: Only a record written by the fixed figures step counts: it carries a citing_source "number" or "nearby",
+        so the model really saw the citing text or the text near the figure. A record of the earlier step, or one
+        whose source is "none", is ignored, because its model saw the list of figures or nothing. Only pass and fail
+        are kept; not_run and not_applicable say nothing.
+    Inputs:
+        figures_data: Optional[dict] - the figures.json of the report, None when absent.
+    Outputs:
+        Dict[str, Dict[str, str]] - {"figure": {number: "pass" | "fail"}}, empty when nothing is usable.
+    Raises:
+        None.
+    """
+    found: Dict[str, str] = {}
+    for record in (figures_data or {}).get("figures", []):
+        if record.get("citing_source") not in ("number", "nearby") or record.get("element_type") != "figure":
+            continue
+        verdict = ((record.get("criteria") or {}).get(CITING_VERDICT_CRITERION) or {}).get("verdict")
+        number = record.get("printed_number")
+        if verdict in MODEL_VERDICTS and number:
+            found[str(number)] = verdict
+    return {"figure": found} if found else {}
+
+
+def citation_tables_document(pages: List[str], elements: Optional[List[dict]], excluded: List[dict], language: str,
+                             body_start: int = 1, figures_data: Optional[dict] = None) -> dict:
+    """
+    Purpose: Build the validation of every citation of a report (references, figures, tables), at least one
+        sentence each (2026-12-08, owner order).
+    Inputs:
+        pages: List[str] - The text of each page, index 0 for page 1.
+        elements: Optional[List[dict]] - The element records, None when the report has no element file.
+        excluded: List[dict] - The excluded-page records of run_report_checks.
+        language: str - "fr" or "en", selecting the abbreviations of citation_rules.json.
+        body_start: int - The first body page (1-based, from the front roles of the report): the pages before it, the
+            contents and the lists of figures and tables, are never searched for a citation.
+        figures_data: Optional[dict] - The figures.json of the report, for the model's verdict on the figures.
+    Outputs:
+        dict - The document of citation_table.build: numbers and flags only.
+    Raises:
+        crossref_checks.CrossrefConfigError: A marker list or a check setting is missing (R3).
+        citation_table.CitationTableError: The minimum of words is missing (R3).
+        reference_table.ReferenceTableError: A reference setting is missing (R3).
+    """
+    records = elements or []
+    markers = element_labels.load_markers(DEFAULT_MARKERS_PATH)
+    settings = dict(reference_table.load_settings(), max_number=crossref_checks._max_number(load_checks_settings()))
+    skipped = [record["page"] for record in excluded] + list(range(1, max(body_start, 1)))
+    prepared = crossref_checks.prepared_pages(pages, records, skipped)
+    return citation_table.build(prepared, records, markers, load_citation_rules(language),
+                                citation_table.load_min_words(), settings, citation_model_verdicts(figures_data))
 
 
 MODELS_FILE_NAME = "models.json"
@@ -911,6 +978,12 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
 
     _atomic_write_text(report_dir / "annotations.json", json.dumps(annotations, indent=2))  # plan 30: atomic
 
+    # 2026-12-08 (owner): the table of the reference list against the text, one row per reference with a cited flag.
+    # Numbers, pages and flags only, so it holds no text of the report.
+    references_doc = reference_table.table_document(pages, reference_table.load_settings())
+    if references_doc is not None:
+        _atomic_write_text(report_dir / "references.json", json.dumps(references_doc, indent=2))
+
     # Annotate PDF
     dst_pdf = report_dir / "annotated.pdf"
     annotate_result = annotate(
@@ -931,6 +1004,9 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     checks.append(title_placement_row(elements))  # plan 24 task 3
     checks.append(appendix_row(pages, report_meta))
     _atomic_write_text(report_dir / CHECKS_FILE_NAME, json.dumps(checks, indent=2))
+    body_start = ((report_meta.get("front_roles") or {}).get("body_start") or 1) if isinstance(report_meta, dict) else 1
+    citations_doc = citation_tables_document(pages, elements, excluded, language, body_start, figures_data)
+    _atomic_write_text(report_dir / CITATIONS_FILE_NAME, json.dumps(citations_doc, indent=2))
 
     # Append annex
     template = settings["annex_template"]
@@ -941,7 +1017,8 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     rows = render_rows(rubric, grade, totals, labels, history=history)
     html_text = build_html(template, rows, report_id, loop, totals.get("total"), labels,
                            excluded_note=build_excluded_note(excluded, labels),
-                           checks_html=render_checks(checks, labels), history=history)
+                           checks_html=render_checks(checks, labels) + "\n" + render_citation_tables(citations_doc, labels),
+                           history=history)
     annex_pages = append_annex(dst_pdf, html_text)
 
     return {

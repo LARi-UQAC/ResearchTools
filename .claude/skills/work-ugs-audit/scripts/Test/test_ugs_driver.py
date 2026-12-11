@@ -1664,5 +1664,28 @@ class LoopModelsTests(unittest.TestCase):
         self.assertIsNone(written["corrector"]["model"])
 
 
+class TestUtf8Streams(unittest.TestCase):
+    """Measured 2026-12-07 on R01: a heading character outside cp1252 stopped a run that wrote to a file."""
+
+    def _cp1252_stream(self):
+        return io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+
+    def test_a_cp1252_stream_would_refuse_the_character_before_the_fix(self):
+        stream = self._cp1252_stream()
+        with self.assertRaises(UnicodeEncodeError):
+            stream.write("a ≤ b")
+            stream.flush()
+
+    def test_the_streams_take_any_character_after_the_fix(self):
+        stream = self._cp1252_stream()
+        ugs_driver._utf8_streams([stream])
+        stream.write("l’analyse ≤")
+        stream.flush()
+        self.assertEqual(stream.buffer.getvalue().decode("utf-8"), "l’analyse ≤")
+
+    def test_a_stream_without_reconfigure_is_left_alone(self):
+        ugs_driver._utf8_streams([object()])
+
+
 if __name__ == "__main__":
     unittest.main()

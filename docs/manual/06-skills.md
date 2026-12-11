@@ -720,6 +720,14 @@ question over the free headings. Before any grading the professor reads the item
 and `auto` stop with `sections-review` until that is done. An item that stays without a section, a section that does not fit the
 window or two items on one title are named blocks, never a grade on fewer pages.
 
+Since 2026-12-09 (Issue 126) the annex ends with three citation validation tables, one for the references, one for the
+figures and one for the tables (`citation_table.py`, `reference_table.py`, `sentence_split.py`; `citations.json` and
+`references.json` hold numbers and flags only). A reference, a figure or a table is validated when the body cites it and
+at least one citation stands in a sentence. The column "text adequate" reads Oui, "-" (the script cannot tell, for
+example "the table below") or Non; the script says only Oui or "-", and Non comes from the figures step's model verdict.
+The two rubric elements "in-text citation" and "presentation of the references" are judged by these scripts, with no
+model call.
+
 Since 2026-11-17 (Issue 122) the preparation also detects the language, repairs the damaged pages by OCR in that
 language, excludes the cover and signature pages, extracts typed elements (figure, table, logo) and writes the five
 cross-reference checks into the annex. The OCR needs Tesseract with the `eng` and `fra` data, see chapter 01. The

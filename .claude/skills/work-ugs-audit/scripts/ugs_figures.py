@@ -19,6 +19,7 @@ if str(_FR_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_FR_SCRIPTS))
 
 import crossref_checks
+import ugs_config
 import element_labels
 from figure_extract import extract
 from figure_checks import check, body_font_size, failure_comment, criteria_for_scope
@@ -37,6 +38,10 @@ SET_CRITERION_ID = "style_consistency"
 EXTRACTION_KEYS = ("min_area_pt2", "background_threshold", "max_long_edge", "photo_colors", "jpeg_quality",
                    "vision_veto_kinds")
 POINTS_PER_INCH = 72.0  # points per inch, the unit of a PDF rectangle
+
+
+NEARBY_CHARS_KEY = "figures.nearby_text_chars"
+NEARBY_NOTE_KEY = "figures.nearby_note"
 
 
 def _figure_words() -> List[str]:
@@ -59,14 +64,14 @@ def _figure_words() -> List[str]:
     return sorted((str(word) for word in markers["figure_prefixes"]), key=len, reverse=True)
 
 
-def citing_text(pages: List[str], number: Union[int, str]) -> str:
+def citing_text(pages: List[str], number: Union[int, str], first_page: int = 1) -> str:
     """
     --------------------------------------------------------------------------
     Purpose:
         Find the first paragraph that cites a figure without being its caption.
 
     Details:
-        A caption is a line that opens with a marker word and the number, then a colon, a hyphen or an en dash.
+        A caption is a line that opens with a marker word and the number, then a colon, a hyphen, an en dash or a period.
         Such a line is left out of the paragraph before the search, so a body sentence that opens with the figure
         reference is a citation, and a caption is not. The number must not be the first part of a longer one
         (2 does not match 2.1), and the marker words come from element_markers.json, never from this module.
@@ -74,6 +79,9 @@ def citing_text(pages: List[str], number: Union[int, str]) -> str:
     Inputs:
         pages (list[str]): the page texts
         number (int | str): the number printed in the figure title, such as 2 or "2.1"
+        first_page (int): the first page searched (1-based); the pages before it, the contents and the lists of figures
+            and tables, are never a citation (measured 2026-12-08 on R01: the list of figures was read as the
+            paragraph that cites every figure)
 
     Outputs:
         text (str): the first blank-line paragraph that cites the figure outside its caption, or an empty string.
@@ -85,13 +93,49 @@ def citing_text(pages: List[str], number: Union[int, str]) -> str:
     words = "|".join(re.escape(word) for word in _figure_words())
     printed = re.escape(str(number))
     cited = re.compile(rf"\b(?:{words})\s*{printed}(?!\.\d)(?!\d)\b")
-    caption = re.compile(rf"(?:{words})\s*{printed}(?!\.\d)(?!\d)\s*[:\-–]")
-    for page in pages:
+    caption = re.compile(rf"(?:{words})\s*{printed}(?!\.\d)(?!\d)\s*[:\-–.]")
+    for page in pages[max(first_page, 1) - 1:]:
         for paragraph in page.split("\n\n"):
-            body = "\n".join(line for line in paragraph.splitlines() if not caption.match(line.strip()))
+            body = "\n".join(line for line in paragraph.splitlines()
+                             if not caption.match(line.strip().lstrip("*_ ")))
             if cited.search(body):
                 return paragraph.strip()
     return ""
+
+
+def nearby_text(pages: List[str], page: int, max_chars: int) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the running text of the page of an element, for the figure whose number the text never prints ("the
+        figure below", "the graph that follows").
+
+    Details:
+        Captions, picture marks, headings and table rows are left out. Paragraphs are kept in order and the result is
+        cut to max_chars. Nothing is judged here: the model reads the text and says whether it presents the element.
+
+    Inputs:
+        pages (list[str]): the page texts
+        page (int): the 1-based page of the element
+        max_chars (int): the longest text returned
+
+    Outputs:
+        text (str): the nearby text, an empty string when the page does not exist or holds no running text.
+
+    Raises:
+        element_labels.MarkerError: the markers file is missing or malformed.
+    --------------------------------------------------------------------------
+    """
+    if not 1 <= page <= len(pages):
+        return ""
+    is_caption = crossref_checks.caption_line_test(element_labels.load_markers(crossref_checks.DEFAULT_MARKERS_PATH))
+    kept = []
+    for paragraph in pages[page - 1].split("\n\n"):
+        lines = [line.strip() for line in paragraph.splitlines()
+                 if line.strip() and not line.strip().startswith(("|", "#", "**==>", "==>")) and not is_caption(line)]
+        if lines:
+            kept.append(" ".join(lines))
+    return "\n\n".join(kept)[:max_chars]
 
 
 def printed_number(record: Dict[str, Any], max_number: int) -> Optional[str]:
@@ -312,6 +356,15 @@ def _judge_figure(record: Dict[str, Any], fig: Dict[str, Any], criteria: List[Di
             sent.append(crit)
     sent_ids = [c["id"] for c in sent]
     citing = citing_text(pages, printed) if printed else ""
+    record["citing_source"] = "number" if citing else "none"
+    if not citing and printed:
+        # Owner, 2026-12-08: no paragraph names the figure, so the model reads the text near it, which may say "the
+        # figure below". A model that finds nothing there is the only one that may say the text is absent.
+        near_settings = ugs_config.load(ugs_config.default_path())
+        citing = nearby_text(pages, record["page"], near_settings[NEARBY_CHARS_KEY])
+        if citing:
+            record["citing_source"] = "nearby"
+            citing = near_settings[NEARBY_NOTE_KEY][language] + "\n\n" + citing
     prompt = fill(prompt_section(ctx.prompts["figure"], "single"), {
         "LANGUAGE_OF_REPORT": language,
         "CAPTION": record["caption"] or "",
@@ -439,7 +492,8 @@ def figures_report(
     vision_ok: bool,
     existing: Optional[Dict[str, Any]] = None,
     on_figure: Optional[Callable[[str, Dict[str, Any]], None]] = None,
-    elements: Optional[List[Dict[str, Any]]] = None
+    elements: Optional[List[Dict[str, Any]]] = None,
+    body_start: int = 1
 ) -> Dict[str, Any]:
     """
     --------------------------------------------------------------------------
@@ -456,6 +510,7 @@ def figures_report(
         reason. Only criteria of the undergraduate scope are applied.
         The citing paragraph is searched with the number printed in the figure title, never the element
         counter; a figure with no printed number has `cited_in_text` "not_applicable" and no search.
+        `body_start` is the first body page: the pages before it are never searched for a citing text.
         When `elements` is given (the records of elements.json), those figure records are the raw list and
         the PDF is not extracted again: the figure files must already be in `report_dir / "figures"`.
 
@@ -496,6 +551,9 @@ def figures_report(
         raw = figure_records(elements)
     checked = check(raw, pages, body_font_size(pdf), criteria_doc)
     max_number = load_settings()[MAX_NUMBER_SETTING_KEY]
+    # The pages before the body (contents, lists of figures and tables) are never a citation or a nearby text.
+    body_start = max(body_start, 1)
+    pages = ["" if index + 1 < body_start else text for index, text in enumerate(pages)]
     elements_by_id = {element["figure_id"]: element for element in raw}
 
     figures = []
@@ -512,7 +570,8 @@ def figures_report(
             "kind": DEFAULT_KIND, "drawing_area_ratio": fig.get("drawing_area_ratio"),
             "effective_dpi": _effective_dpi(fig), "caption": fig.get("caption"),
             "printed_number": printed,
-            "cited_in_text": bool(citing_text(pages, printed)) if printed else NOT_APPLICABLE,
+            "cited_in_text": bool(citing_text(pages, printed, body_start)) if printed else NOT_APPLICABLE,
+            "citing_source": None,
             "criteria": dict(fig["criteria"]), "model_image": None,
             "element_type": elements_by_id.get(figure_id, {}).get("element_type"),
             "title_kind_mismatch": elements_by_id.get(figure_id, {}).get("title_kind_mismatch"),

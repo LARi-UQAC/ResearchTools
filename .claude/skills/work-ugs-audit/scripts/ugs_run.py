@@ -515,6 +515,22 @@ def _page_modes(work_dir: Path, report_id: str) -> Dict[int, str]:
     return front_pages.page_modes(roles, front_pages.load_front_matter())
 
 
+def _body_start(work_dir: Path, report_id: str) -> int:
+    """
+    Purpose: Give the first body page of a report, from the front roles recorded at preparation.
+    Inputs:
+        work_dir (Path): the work folder of the run.
+        report_id (str): the report id.
+    Outputs:
+        int: the 1-based first body page, 1 when the report has no recorded front roles.
+    Raises:
+        None.
+    """
+    meta = _load_json(work_dir / report_id / "report_meta.json") or {}
+    start = (meta.get("front_roles") or {}).get("body_start")
+    return start if isinstance(start, int) and not isinstance(start, bool) and start >= 1 else 1
+
+
 def _step_language(job: _Job) -> str:
     """
     --------------------------------------------------------------------------
@@ -600,7 +616,8 @@ def _step_figures(job: _Job) -> str:
     elements, report_dir = _figure_inputs(job)
     result = figures_report(job.src_pdf, report_dir, job.report_id, job.pages, job.call_for("figures"), job.ctx,
                             job.services["criteria_doc"], job.language, job.services["vision_ok"],
-                            existing, on_figure, elements=elements)
+                            existing, on_figure, elements=elements,
+                            body_start=_body_start(job.work_dir, job.report_id))
     job.save(figures_path, result)
     job.ensure_figure_lines([f["figure_id"] for f in result["figures"]])
     for record in result["figures"]:

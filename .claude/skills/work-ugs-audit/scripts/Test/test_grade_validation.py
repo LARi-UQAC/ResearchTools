@@ -322,10 +322,10 @@ class TestSecurityAndRoundTwoFlow(unittest.TestCase):
         self.assertEqual((record["validation"], record["level"], record["score"]), ("ok", "absent", 0.0))
         self.assertEqual(record["evidence"], [])
 
-    def test_an_all_absent_item_without_its_missing_text_is_asked_again_then_not_run(self):
+    def test_an_all_absent_item_without_its_missing_text_is_asked_again_then_kept_flagged(self):
         absent = _rated([_el("absent")])
         record = self.grade([absent, absent])
-        self.assertEqual((record["status"], record["validation"]), ("not_run", "evidence_missing"))
+        self.assertEqual((record["status"], record["validation"]), ("rated", "evidence_weak"))
         self.assertEqual(record["attempts"], 2)
 
     def test_the_record_keeps_the_answer_with_the_most_verified_elements_across_attempts(self):
@@ -369,7 +369,7 @@ class TestRoundTwoCapsAndDowngrade(unittest.TestCase):
         self.assertEqual((record["level"], record["score"]), ("absent", 0.0))
         bare = _rated([_el("partial", 1, "A sentence that no page holds at all")])
         record = grade_item(self.item, PAGES, FakeCall([bare, bare]), self.ctx, "en", "", settings=SETTINGS)
-        self.assertEqual(record["validation"], "evidence_missing")
+        self.assertEqual(record["validation"], "evidence_weak")
 
     def test_elements_beyond_the_cap_are_ignored_and_counted(self):
         elements = [_present(name="element %d" % n) for n in range(13)]
@@ -882,19 +882,19 @@ class TestQuoteFloor(unittest.TestCase):
         self.assertEqual(record["validation"], "ok")
         self.assertEqual(record["status"], "rated")
 
-    def test_a_second_empty_quote_refuses_the_item_with_evidence_missing(self):
+    def test_a_second_empty_quote_keeps_the_item_flagged_evidence_weak(self):
         empty = _four_answer()
         empty["elements"][0]["quote"] = ""
         record, call = self.grade([empty, empty])
-        self.assertEqual(record["status"], "not_run")
-        self.assertEqual(record["validation"], "evidence_missing")
+        self.assertEqual(record["status"], "rated")
+        self.assertEqual(record["validation"], "evidence_weak")
 
-    def test_a_short_quote_under_the_word_floor_is_refused_too(self):
+    def test_a_short_quote_under_the_word_floor_keeps_the_item_flagged_too(self):
         short = _four_answer()
         short["elements"][0]["quote"] = "two words"
         record, call = self.grade([short, short])
-        self.assertEqual(record["status"], "not_run")
-        self.assertEqual(record["validation"], "evidence_missing")
+        self.assertEqual(record["status"], "rated")
+        self.assertEqual(record["validation"], "evidence_weak")
 
     def test_absent_elements_without_a_quote_are_accepted(self):
         answer = {"status": "rated", "comment": "Cette section est absente.", "missing": "Section absente.",
@@ -930,29 +930,29 @@ class TestQuoteFloor(unittest.TestCase):
         return grade_item(ITEM_FOUR, PAGES, FakeCall([copy.deepcopy(answer)]), ctx, "fr", "",
                           settings=dict(SETTINGS_FINE, **override))
 
-    def test_a_partial_element_with_an_empty_quote_is_refused_whatever_unverified_as_says(self):
+    def test_a_partial_element_with_an_empty_quote_is_flagged_whatever_unverified_as_says(self):
         # Review round 1, finding 1: a partial with no verified quote is effectively absent, so it left `engaged`
         # and the floor was never read. The floor reads the model's verdict, not the effective one.
         answer = _four_answer()
         answer["elements"][3]["quote"] = ""
         for unverified in ("partial", "absent"):
             record = self.grade_once(answer, unverified_as=unverified)
-            self.assertEqual(record["status"], "not_run", unverified)
-            self.assertEqual(record["validation"], "evidence_missing", unverified)
+            self.assertEqual(record["status"], "rated", unverified)
+            self.assertEqual(record["validation"], "evidence_weak", unverified)
 
-    def test_a_present_element_with_an_empty_quote_is_refused_when_unverified_as_is_absent(self):
+    def test_a_present_element_with_an_empty_quote_is_flagged_when_unverified_as_is_absent(self):
         answer = _four_answer()
         answer["elements"][0]["quote"] = ""
         record = self.grade_once(answer, unverified_as="absent")
-        self.assertEqual(record["status"], "not_run")
-        self.assertEqual(record["validation"], "evidence_missing")
+        self.assertEqual(record["status"], "rated")
+        self.assertEqual(record["validation"], "evidence_weak")
 
-    def test_all_partial_without_quotes_is_refused_even_with_a_missing_text(self):
+    def test_all_partial_without_quotes_is_flagged_even_with_a_missing_text(self):
         answer = {"status": "rated", "comment": "Section a moitie ecrite.", "missing": "Il manque la suite.",
                   "elements": [_rubric_element(f"E{n}", "partial", page=None, quote=None) for n in range(1, 5)]}
         record = self.grade_once(answer)
-        self.assertEqual(record["status"], "not_run")
-        self.assertEqual(record["validation"], "evidence_missing")
+        self.assertEqual(record["status"], "rated")
+        self.assertEqual(record["validation"], "evidence_weak")
 
     def test_the_retry_note_names_the_configured_floor(self):
         empty = _four_answer()

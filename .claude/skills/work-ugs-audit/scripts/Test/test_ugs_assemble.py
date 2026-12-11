@@ -1024,5 +1024,32 @@ class TestGroupAPdfAnnotation(unittest.TestCase):
         self.assertEqual(_contents_on_page(dst), ["Drawn."])
 
 
+class TestCitationModelVerdicts(unittest.TestCase):
+    """2026-12-08: the figure step's model verdict on whether the text presents the figure feeds the Non of the
+    citation table, only for a record written by the fixed step (it carries a citing_source)."""
+
+    def _record(self, number, verdict, source="nearby", element_type="figure"):
+        return {"figure_id": "F" + number, "printed_number": number, "element_type": element_type,
+                "citing_source": source, "criteria": {"cited_with_content": {"verdict": verdict, "reason": "x"}}}
+
+    def test_pass_and_fail_are_kept_by_printed_number(self):
+        data = {"figures": [self._record("1", "pass"), self._record("2", "fail", "number")]}
+        self.assertEqual(ugs_assemble.citation_model_verdicts(data), {"figure": {"1": "pass", "2": "fail"}})
+
+    def test_a_record_of_the_old_step_without_a_citing_source_is_ignored(self):
+        old = self._record("1", "pass", None)
+        self.assertEqual(ugs_assemble.citation_model_verdicts({"figures": [old]}), {})
+
+    def test_not_run_and_not_applicable_are_ignored(self):
+        data = {"figures": [self._record("1", "not_run"), self._record("2", "not_applicable")]}
+        self.assertEqual(ugs_assemble.citation_model_verdicts(data), {})
+
+    def test_a_citing_source_none_means_the_model_saw_no_text_and_is_ignored(self):
+        self.assertEqual(ugs_assemble.citation_model_verdicts({"figures": [self._record("1", "fail", "none")]}), {})
+
+    def test_no_figures_file_gives_nothing(self):
+        self.assertEqual(ugs_assemble.citation_model_verdicts(None), {})
+
+
 if __name__ == "__main__":
     unittest.main()

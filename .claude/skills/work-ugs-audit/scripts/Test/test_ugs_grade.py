@@ -142,13 +142,25 @@ class TestGradeItem(unittest.TestCase):
         self.assertEqual(result["status"], "rated")
         self.assertEqual(result["validation"], "ok")
 
-    def test_an_item_with_no_verified_evidence_is_refused_at_any_level(self):
-        # The I08 case: a full level on an item whose elements carry no verified quote is refused.
+    def test_an_item_with_no_verified_evidence_is_asked_again_then_kept_flagged(self):
+        # The I08 and R01 I11 case: no verified quote after every attempt. The item is never blocked (owner, 2026-12-07):
+        # the unverified elements are already counted down, the record is rated and flagged for the professor.
         unproven = _rated([{"element": "x", "verdict": "present"}])
         call = FakeCall([unproven, unproven])
         result = grade_item(self.item, self.pages, call, self.ctx, self.language, self.calibration_note)
-        self.assertEqual(result["validation"], "evidence_missing")
+        self.assertEqual(len(call.calls), 2)
+        self.assertEqual(result["validation"], "evidence_weak")
+        self.assertEqual(result["status"], "rated")
+        self.assertIsNotNone(result["score"])
         self.assertIs(result["flag"], True)
+
+    def test_an_unverified_item_scores_below_the_same_item_with_a_verified_quote(self):
+        unproven = _rated([{"element": "x", "verdict": "present"}])
+        weak = grade_item(self.item, self.pages, FakeCall([unproven, unproven]), self.ctx, self.language,
+                          self.calibration_note)
+        proven = grade_item(self.item, self.pages, FakeCall([_rated([_present()])]), self.ctx, self.language,
+                            self.calibration_note)
+        self.assertLess(float(weak["score"]), float(proven["score"]))
 
     def test_invalid_after_retries_is_not_run_and_flagged(self):
         bad = _rated([])
@@ -531,6 +543,51 @@ def setUpModule():
 
 def tearDownModule():
     _MIN_ELEMENTS.stop()
+
+
+class TestReferenceElementsAreJudgedByScript(unittest.TestCase):
+    """2026-12-08, owner order after R01 item I11: the two reference elements need no model quote."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.item = {"id": "I11", "title": "Références", "max_points": 0.5}
+        self.language = "fr"
+
+    def _pages(self, body, refs):
+        return [body, "## **10 Références** \n" + "\n".join(refs)]
+
+    def _answer(self):
+        return _rated([
+            {"element": "Citation dans le texte adéquate", "verdict": "absent"},
+            {"element": "Présentation adéquate des références", "verdict": "present", "page": 2,
+             "quote": "10 Références"}])
+
+    def test_the_two_elements_take_the_verdict_of_the_script_and_are_never_blocked(self):
+        pages = self._pages("Le premier fait est bien établi [1]. Le second fait est aussi connu [2].", ["[1] A, B.", "[2] C, D."])
+        result = grade_item(self.item, pages, FakeCall([self._answer()]), self.ctx, self.language, "")
+        self.assertEqual(result["validation"], "ok")
+        self.assertIs(result["flag"], False)
+        self.assertEqual({e["element"]: (e["verdict"], e["verified"], e["tier"]) for e in result["elements"]},
+                         {"Citation dans le texte adéquate": ("present", True, "script"),
+                          "Présentation adéquate des références": ("present", True, "script")})
+        self.assertEqual(result["evidence"], [])
+
+    def test_an_uncited_reference_lowers_the_in_text_element(self):
+        pages = self._pages("Le premier fait est bien établi [1].", ["[1] A, B.", "[2] C, D."])
+        result = grade_item(self.item, pages, FakeCall([self._answer()]), self.ctx, self.language, "")
+        verdicts = {e["element"]: e["verdict"] for e in result["elements"]}
+        self.assertEqual(verdicts["Citation dans le texte adéquate"], "partial")
+
+    def test_with_no_reference_list_found_the_model_judgment_stands(self):
+        pages = ["Un fait [1].", "Aucune liste ici."]
+        result = grade_item(self.item, pages, FakeCall([self._answer(), self._answer()]), self.ctx, self.language, "")
+        self.assertNotIn("script", [e["tier"] for e in result["elements"]])
+
+    def test_another_element_keeps_the_model_verdict_and_its_quote_check(self):
+        pages = self._pages("Le premier fait est bien établi [1].", ["[1] A, B."])
+        answer = _rated([{"element": "Schéma clair", "verdict": "absent"}])
+        result = grade_item(self.item, pages, FakeCall([answer, answer]), self.ctx, self.language, "")
+        self.assertEqual(result["elements"][0]["tier"], None)
 
 
 if __name__ == "__main__":

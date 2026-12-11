@@ -179,6 +179,20 @@ appendix found there is listed; markers in `front_matter.json`). `citation_place
 the sentence's period, ". [5]", on body pages; an abbreviation of `assets/citation_rules.json` such as "et al." before
 the bracket is not a finding; each finding is also annotated in the PDF.
 
+Citation tables (owner, 2026-12-08 and 2026-12-09). After the checks table the annex holds three validation tables,
+one for the references, one for the figures and one for the tables, written by `citation_table.py` into
+`citations.json` (numbers and flags only, never text of the report). Each listed reference and each titled figure or
+table must be cited in the body, and at least one citation must stand in a sentence, whichever it is
+(`sentence_split.py`, a sentence holds at least `checks.min_sentence_words` words, 4). A figure or table is also
+cited when a caption, a table cell or the text of its own page names it, and a citation such as "the table below" counts
+as text without a number. The column "text adequate" has three values: Oui, "-" (unclear: the script cannot decide) and
+Non. The script alone says Oui or "-". Non comes only from the local model's verdict of the figures step
+(`cited_with_content`, read only from a record that carries `citing_source`), since a text that does not present the
+figure or table needs a reading. `reference_table.py` lists every reference of the list with a cited flag
+(`references.json`) and judges by script the two rubric elements `citation_in_text` (the list against the numbers cited,
+a sentence required) and `reference_presentation` (the placement rule and the bracket numbering); their fragments are
+in `assets/script_elements.json`, so those two elements take no model call.
+
 Local actions. While it runs, each local role emits action records built by `ugs_events.py` from identifiers only:
 the report id, the item id, a page range, the base name of an output file, a mark. No prompt, reply, quote or report
 text is recorded. `rt-observe` shows them as the steps of the role's lane.
@@ -256,7 +270,7 @@ or an error text.
 `ugs_bridge.py` (the model call, reusing the bridge helpers of `loop-engineer`), `ugs_text.py`, `ugs_config.py`,
 `report_prepare.py`, `rubric_check.py`, `grade_total.py`, `batch_stats.py`, `ref_check.py`, `pdf_annotate.py`,
 `pdf_annex.py`, `vision_probe.py`, `crossref_checks.py`, `front_pages.py`, `front_matter.py`, `count_check.py`,
-`count_loop.py`, `table_image.py`. Each has an offline test in `scripts/Test/`.
+`count_loop.py`, `table_image.py`, `reference_table.py`, `citation_table.py`, `sentence_split.py`. Each has an offline test in `scripts/Test/`.
 
 ## Recomputing a score (plan 29)
 

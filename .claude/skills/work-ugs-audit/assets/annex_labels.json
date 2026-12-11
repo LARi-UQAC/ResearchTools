@@ -59,9 +59,25 @@
       "elements_mismatch": "Éléments qui ne correspondent pas à ceux de la grille : un verdict par identifiant, et seulement ceux-là",
       "comment_scope": "Commentaire sur le rapport entier : phrase retirée, le commentaire parle de la section",
       "elements_few": "Peu d'éléments nommés : à vérifier par le professeur (la note reste celle de la grille)",
+      "evidence_weak": "Aucune citation vérifiée : note comptée à la baisse, à vérifier par le professeur",
       "elements_too_few": "Trop peu d'éléments nommés : la réponse liste moins d'éléments que la grille n'en demande"
     },
     "checks_title": "Contrôles de références croisées",
+    "citations_title": "Validation des citations dans le texte",
+    "citations_kind_values": {
+      "reference": "Références",
+      "figure": "Figures",
+      "table": "Tableaux"
+    },
+    "citations_number_column": "Numéro",
+    "citations_count_column": "Phrases qui citent",
+    "citations_adequate_column": "Texte adéquat (au moins une phrase)",
+    "citations_yes": "Oui",
+    "citations_unclear": "-",
+    "citations_no": "Non",
+    "citations_all_adequate": "Toutes les citations présentent un texte adéquat : {answer}",
+    "citations_unlisted": "Numéros cités dans le texte et absents de la liste : {numbers}",
+    "citations_none": "Rien à valider",
     "check_column": "Contrôle",
     "numbers_column": "Numéros",
     "check_values": {
@@ -157,9 +173,25 @@
       "elements_mismatch": "Elements that do not match the rubric: one verdict per id, and only those",
       "comment_scope": "Comment on the whole report: sentence removed, the comment speaks of the section",
       "elements_few": "Too few elements named: for the professor's check (the score stands as graded)",
+      "evidence_weak": "No verified quote: score counted down, for the professor's check",
       "elements_too_few": "Too few elements named: the answer lists fewer elements than the rubric asks for"
     },
     "checks_title": "Cross-reference checks",
+    "citations_title": "Validation of the citations in the text",
+    "citations_kind_values": {
+      "reference": "References",
+      "figure": "Figures",
+      "table": "Tables"
+    },
+    "citations_number_column": "Number",
+    "citations_count_column": "Sentences that cite it",
+    "citations_adequate_column": "Adequate text (at least one sentence)",
+    "citations_yes": "Yes",
+    "citations_unclear": "-",
+    "citations_no": "No",
+    "citations_all_adequate": "Every citation has an adequate text: {answer}",
+    "citations_unlisted": "Numbers cited in the text and missing from the list: {numbers}",
+    "citations_none": "Nothing to validate",
     "check_column": "Check",
     "numbers_column": "Numbers",
     "check_values": {

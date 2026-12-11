@@ -562,6 +562,36 @@ class TestCitingParagraph(unittest.TestCase):
         self.assertEqual(ugs_figures.citing_text(["Figure 2.1 shows the loop."], 2), "")
 
 
+class TestCitingTextSkipsFrontPagesAndNearbyFallback(unittest.TestCase):
+    """2026-12-08, measured on R01: the list of figures, one long line, was read as the paragraph that cites every
+    figure, so cited_in_text was true for all 41 and the model judged the figure against the list."""
+
+    def test_a_list_of_figures_before_the_body_is_not_a_citation(self):
+        pages = ["Liste des figures\n\nFigure 5. Montage du banc complet 12 Figure 6. Autre 13",
+                 "Le corps ne parle pas du schéma."]
+        self.assertTrue(ugs_figures.citing_text(pages, 6))
+        self.assertEqual(ugs_figures.citing_text(pages, 6, first_page=2), "")
+
+    def test_a_caption_with_a_period_is_not_a_citation(self):
+        self.assertEqual(ugs_figures.citing_text(["**Figure 2. Courbe de réponse.**"], 2), "")
+
+    def test_nearby_text_is_the_running_text_of_the_page_of_the_figure_without_captions_rows_or_marks(self):
+        pages = ["Page un.", "**Figure 2. Courbe.**\n\n**==> picture [1 x 1] intentionally omitted <==**\n\n|a|b|\n\n"
+                 "La figure ci-dessous présente la réponse du système.\n\nUn second paragraphe sur la même page."]
+        text = ugs_figures.nearby_text(pages, 2, 10000)
+        self.assertIn("ci-dessous", text)
+        self.assertNotIn("Courbe", text)
+        self.assertNotIn("picture", text)
+        self.assertNotIn("|a|b|", text)
+
+    def test_nearby_text_is_cut_to_the_limit(self):
+        pages = ["Un paragraphe assez long pour être coupé net.\n\nDeuxième paragraphe."]
+        self.assertLessEqual(len(ugs_figures.nearby_text(pages, 1, 20)), 20)
+
+    def test_a_missing_page_gives_no_nearby_text(self):
+        self.assertEqual(ugs_figures.nearby_text(["Texte."], 9, 100), "")
+
+
 class TestPerFigureSchemaAndApplicability(unittest.TestCase):
     """Plan 31, Task 2: the schema forces every sent criterion and applicability precedes no_answer."""
 

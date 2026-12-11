@@ -355,5 +355,76 @@ class TestAnnexScoreColumns(unittest.TestCase):
         self.assertIn("comment_min_percent", str(raised.exception))
 
 
+class TestCitationTables(unittest.TestCase):
+    """2026-12-08, owner order: the annex prints one validation table per kind of citation. The text column says Oui,
+    - (unclear) or Non; Non is reserved for the local model."""
+
+    DOC = {"min_words": 4, "all_adequate": False, "answer": "no", "kinds": {
+        "reference": {"rows": [{"number": "1", "count": 2, "text": "yes", "adequate": True},
+                               {"number": "2", "count": 0, "text": "unclear", "adequate": False}],
+                      "unlisted": ["7"]},
+        "figure": {"rows": [{"number": "1", "count": 0, "text": "no", "adequate": False}], "unlisted": []},
+        "table": {"rows": [], "unlisted": []}}}
+
+    def _html(self, language="fr", doc=None):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, language)
+        return pdf_annex.render_citation_tables(doc or self.DOC, labels)
+
+    def test_one_table_per_kind_with_oui_dash_or_non_per_row(self):
+        html_text = self._html("fr")
+        for heading in ("Références", "Figures", "Tableaux"):
+            self.assertIn(heading, html_text)
+        self.assertEqual(html_text.count("<table"), 2)  # the empty kind prints a sentence, not a table
+        self.assertIn("Rien à valider", html_text)
+        self.assertIn("<td>Oui</td>", html_text)
+        self.assertIn("<td>-</td>", html_text)
+        self.assertIn("<td>Non</td>", html_text)
+
+    def test_the_summary_answer_is_oui_dash_or_non(self):
+        self.assertIn("Toutes les citations présentent un texte adéquat : Non", self._html("fr"))
+        unclear = dict(self.DOC, answer="unclear")
+        self.assertIn("Toutes les citations présentent un texte adéquat : -", self._html("fr", unclear))
+        good = {"min_words": 4, "all_adequate": True, "answer": "yes", "kinds": {
+            kind: {"rows": [{"number": "1", "count": 1, "text": "yes", "adequate": True}], "unlisted": []}
+            for kind in ("reference", "figure", "table")}}
+        self.assertIn("Every citation has an adequate text: Yes", self._html("en", good))
+
+    def test_the_unlisted_numbers_are_printed(self):
+        self.assertIn("7", self._html("fr").split("absents de la liste")[1][:20])
+
+    def test_nothing_to_validate_prints_no_summary_answer(self):
+        empty = {"min_words": 4, "all_adequate": None, "answer": None, "kinds": {
+            kind: {"rows": [], "unlisted": []} for kind in ("reference", "figure", "table")}}
+        self.assertNotIn("Toutes les citations", self._html("fr", empty))
+
+    def test_no_document_prints_nothing(self):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "fr")
+        self.assertEqual(pdf_annex.render_citation_tables(None, labels), "")
+
+    def test_a_kind_without_a_label_is_refused(self):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "en")
+        labels["citations_kind_values"] = {"reference": "References"}
+        with self.assertRaises(pdf_annex.AnnexError):
+            pdf_annex.render_citation_tables(self.DOC, labels)
+
+
+class TestEveryGradeCodeHasALabel(unittest.TestCase):
+    """Measured 2026-12-07 on R01: the new code evidence_weak had no label and the assemble step stopped on it."""
+
+    def test_every_code_of_the_one_table_has_a_label_in_both_languages(self):
+        import ugs_grade
+        for language in ("fr", "en"):
+            labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, language)
+            for code in ugs_grade.GRADE_CODES:
+                if code == "ok":
+                    continue
+                self.assertIn(code, labels["validation_values"], f"{language}: {code}")
+
+    def test_a_code_with_no_label_is_still_refused(self):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "en")
+        with self.assertRaises(pdf_annex.AnnexError):
+            pdf_annex._validation_text("no_such_code", labels)
+
+
 if __name__ == "__main__":
     unittest.main()

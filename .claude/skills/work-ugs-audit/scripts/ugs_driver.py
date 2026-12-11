@@ -1554,6 +1554,24 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_streams(streams: Optional[List[Any]] = None) -> None:
+    """
+    Purpose: Put stdout and stderr on utf-8 with replacement, so a heading with a character the console code page
+        lacks never stops a run that writes to a redirected file (measured 2026-12-07, R01: UnicodeEncodeError).
+    Inputs:
+        streams: Optional[List[Any]] - The streams to configure; None means stdout and stderr.
+    Outputs:
+        None. A stream with no reconfigure method, or one that refuses, is left as it is.
+    Raises:
+        None.
+    """
+    for stream in (streams if streams is not None else [sys.stdout, sys.stderr]):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            continue
+
+
 def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, fetch: Optional[Callable] = None,
          window: Optional[int] = None, count: Optional[Callable] = None) -> int:
     """
@@ -1575,6 +1593,7 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
         marker in place; that is the one case in which a marker can outlive a refusal.
     --------------------------------------------------------------------------
     """
+    _utf8_streams()
     args = _parser().parse_args(argv)
     if not args.command:
         _parser().print_help()

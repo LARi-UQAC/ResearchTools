@@ -257,6 +257,29 @@
     "value": 60,
     "provenance": "starting value, adjustable by the professor (characters of a reference entry used to anchor its annotation)"
   },
+  "references.partial_max_share": {
+    "value": 0.5,
+    "provenance": "starting value, unmeasured, 2026-12-08 (R01 item I11), adjustable by the professor: a reference element with problems on at most this share of its references or citations is partial, above it absent, none present"
+  },
+  "checks.min_sentence_words": {
+    "value": 4,
+    "provenance": "starting value, unmeasured, 2026-12-08 (owner: every citation stands in at least one sentence), adjustable by the professor: a text with at least this many words of two letters or more is a sentence, so \"See Figure 3\" is not one"
+  },
+  "figures.nearby_text_chars": {
+    "value": 1500,
+    "provenance": "starting value, unmeasured, 2026-12-08 (owner: a figure or table the text names without its number, such as the figure below, still needs its text judged), adjustable by the professor: the most characters of running text of the element's page sent to the model"
+  },
+  "figures.nearby_note": {
+    "value": {
+      "fr": "Aucun paragraphe ne cite cette figure par son numéro. Voici le texte courant de sa page : il peut la présenter sans la numéroter (la figure ci-dessous).",
+      "en": "No paragraph cites this figure by its number. Here is the running text of its page: it may present the figure without numbering it (the figure below)."
+    },
+    "provenance": "2026-12-08, written for the nearby-text fallback of the figures step, adjustable by the professor"
+  },
+  "references.max_range_span": {
+    "value": 50,
+    "provenance": "starting value, unmeasured, 2026-12-08, adjustable by the professor: a citation range such as [3-5] is expanded number by number up to this span, a wider one keeps its two ends only"
+  },
   "rubric.section_heading_regex": {
     "value": "^##\\s+(?P<n>\\d+)\\.\\s+(?P<title>.+?)\\s*\\(/\\s*(?P<points>\\d+(?:[.,]\\d+)?)\\)\\s*$",
     "provenance": "chosen 2026-11-15 from the professor's own rubric, whose sections are headed `## 3. Title (/10)`; adjustable by the professor for another heading style (named groups n, title and points)"

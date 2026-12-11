@@ -30,6 +30,8 @@ from rubric_split import item_prompt_text
 from rubric_check import validate, RubricError
 from pdf_annotate import normalize
 import quote_match
+import reference_table
+import crossref_checks
 
 # The one table of validation codes (R5). A code is snake_case, at most 30 characters, never report text.
 # A quote that no tier verifies is no longer an item refusal (review round 2, item 2): it makes its element partial.
@@ -49,10 +51,19 @@ GRADE_CODES = (
     "elements_mismatch",
     "comment_scope",
     "elements_few",
+    "evidence_weak",
 )
 
-# The codes whose record is rated and keeps its points: ok, and elements_few (rated, flagged for the professor's check).
-SOFT_OK_CODES = ("ok", "elements_few")
+# The codes whose record is rated and keeps its points: ok, elements_few (rated), and evidence_weak (rated after every
+# attempt left no verified quote: the unverified elements are already counted down, and the owner wants no blocked
+# item, 2026-12-07).
+SOFT_OK_CODES = ("ok", "elements_few", "evidence_weak")
+
+# The tier name of an element judged by script instead of by a quote (reference_table).
+SCRIPT_TIER = "script"
+
+# The soft codes whose record is still flagged for the professor's check.
+FLAGGED_SOFT_CODES = ("evidence_weak",)
 
 # The refusals asked again with a template of the prompts folder: each code names its section of
 # retry_grade_item.md, in the report language.
@@ -613,7 +624,12 @@ def prepare_elements(elements: List[dict], pages: List[str], settings: Dict[str,
                  "page": element.get("page"),
                  "quote": element.get("quote"), "verified": False, "tier": None, "page_corrected": False,
                  "tiers_tried": []}
-        if verdict in PRESENT_VERDICTS:
+        if element.get("script"):
+            # 2026-12-08: a verdict given by script (reference_table) is a count over the whole report. It has no
+            # quote to verify and no floor to meet; it is verified by construction.
+            entry.update(verified=True, tier=SCRIPT_TIER, script=True, quote=None, page=None,
+                         quote_words=0, quote_chars=0, quote_short=False)
+        elif verdict in PRESENT_VERDICTS:
             # Plan 31, Task 1: the word count of the quote, accent-folded, so the check can refuse an answer whose
             # present or partial element carries a quote under grade.quote_min_words. Absent elements carry no quote,
             # so their count is 0 and never checked.
@@ -658,8 +674,32 @@ def checklist_count(item: dict) -> int:
     return 0
 
 
+def apply_script_verdicts(source: List[dict], script_verdicts: Optional[dict], markers: Optional[dict]) -> List[dict]:
+    """
+    Purpose: Replace the verdict of each element the script judges (the reference elements) by the script's verdict.
+    Inputs:
+        source: List[dict] - the elements of the answer, as the model gave them.
+        script_verdicts: Optional[dict] - reference_table.element_verdicts; None or empty changes nothing.
+        markers: Optional[dict] - reference_table.load_markers of the report language.
+    Outputs:
+        List[dict] - the elements, with `script` True and the script's verdict on the matching ones; the others as given.
+    Raises:
+        None.
+    """
+    if not script_verdicts or not markers:
+        return source
+    result = []
+    for element in source:
+        key = reference_table.match_script_element(element.get("element"), markers)
+        if key in script_verdicts:
+            element = dict(element, verdict=script_verdicts[key]["verdict"], script=True)
+        result.append(element)
+    return result
+
+
 def with_level_score(answer: dict, item: dict, scale: GradeScale, step: Decimal, pages: List[str],
-                     settings: Dict[str, Any], unverified_as: str, max_elements: int) -> dict:
+                     settings: Dict[str, Any], unverified_as: str, max_elements: int,
+                     script_verdicts: Optional[dict] = None, markers: Optional[dict] = None) -> dict:
     """
     Purpose: Verify the elements of a rated answer and compute its level, points and evidence from the verified verdicts
         (review round 2, items 1, 2 and 4). The model's level, score and evidence are never kept (security review).
@@ -693,6 +733,7 @@ def with_level_score(answer: dict, item: dict, scale: GradeScale, step: Decimal,
         by_id = {entry.get("id"): entry for entry in source}
         source = [dict(by_id[ref["id"]], element=ref["text"], id=ref["id"]) for ref in rubric]
         cap = len(rubric)
+    source = apply_script_verdicts(source, script_verdicts, markers)
     elements, ignored = prepare_elements(source, pages, settings, unverified_as, cap, by_id=bool(rubric))
     claimed = answer.get("exceptional") is True and all(entry["effective"] == "present" for entry in elements)
     level = level_for_elements(elements, claimed, scale)
@@ -704,7 +745,8 @@ def with_level_score(answer: dict, item: dict, scale: GradeScale, step: Decimal,
     computed["score"] = float(points_for_elements(elements, item.get("max_points", 0), scale, step))
     computed["losses"] = element_losses(elements, item.get("max_points", 0), scale)
     computed["evidence"] = [{"element": entry["element"], "page": entry["page"], "quote": entry["quote"]}
-                            for entry in elements if entry["verified"] and entry["effective"] in PRESENT_VERDICTS]
+                            for entry in elements
+                            if entry["verified"] and entry["effective"] in PRESENT_VERDICTS and not entry.get("script")]
     return computed
 
 
@@ -961,7 +1003,7 @@ def _record_from_answer(
         "evidence": [] if evidence is None else evidence,
         "missing": _missing_text(answer, max_points, score, missing_max_chars),
         "audit": "not_run",
-        "flag": code not in SOFT_OK_CODES,
+        "flag": code not in SOFT_OK_CODES or code in FLAGGED_SOFT_CODES,
         "model_score": element_summary(elements) if usable else None,
         "validation": code,
         "attempts": attempts,
@@ -974,7 +1016,8 @@ def _record_from_answer(
              "tiers_tried": entry.get("tiers_tried", []), "page": entry.get("page"),
              "page_corrected": entry.get("page_corrected", False),
              # The size of the quote, never the quote (plan 31): a block must be explainable from the record.
-             "quote_words": entry.get("quote_words"), "quote_chars": entry.get("quote_chars")}
+             "quote_words": entry.get("quote_words"), "quote_chars": entry.get("quote_chars"),
+             "script": bool(entry.get("script"))}
             for entry in elements if isinstance(entry, dict)],
     }
     return record
@@ -1273,6 +1316,11 @@ def grade_item(
     step = settings["step"]
     openings = settings["comment_openings"]
 
+    # 2026-12-08: the reference elements are judged by script over the whole report, once per item.
+    script_markers = reference_table.load_markers(language)
+    script_verdicts = reference_table.element_verdicts(
+        pages, language, reference_table.load_settings(), crossref_checks.load_citation_rules(language))
+
     last_error_reason = None
     last_retry_note = ""
     code = "schema_invalid"
@@ -1309,7 +1357,8 @@ def grade_item(
             code = NO_ANSWER_CODES.get(e.kind, "schema_invalid")
             continue
 
-        answer = with_level_score(answer, item, scale, step, verified_pages, quote_settings, unverified_as, max_elements)
+        answer = with_level_score(answer, item, scale, step, verified_pages, quote_settings, unverified_as, max_elements,
+                                  script_verdicts, script_markers)
         code, message = check_grade_answer(answer, item, verified_pages)
         if (code == "ok" and answer.get("status") == "rated" and not item.get("elements")
                 and len(answer["elements"]) < settings["min_model_elements"]):
@@ -1347,7 +1396,12 @@ def grade_item(
         return _few_record(item_id, answer, attempts, item.get("max_points", 0), missing_max_chars, openings)
     if best is None:
         return _no_answer_record(item_id, code, attempts, "")
-    record = _record_from_answer(item_id, best[0], best[1], attempts, item.get("max_points", 0), missing_max_chars)
+    best_code = best[1]
+    if best_code == "evidence_missing" and best[0].get("status") == "rated" and "level" in best[0]:
+        # The owner wants no blocked item: every attempt left no verified quote, so the answer is kept with its
+        # unverified elements already counted down, and the record is flagged for the professor's check.
+        best_code = "evidence_weak"
+    record = _record_from_answer(item_id, best[0], best_code, attempts, item.get("max_points", 0), missing_max_chars)
     if best[1] == "elements_mismatch":
         # Review round 3, finding 4: the ids the model gave and the ids the item expects, ids only, for the next diagnosis.
         record["id_check"] = _id_check(item, best[0])

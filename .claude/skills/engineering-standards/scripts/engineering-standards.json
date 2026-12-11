@@ -1,0 +1,164 @@
+{
+  "attempts": {
+    "value": [
+      {"name": "background", "headed": false, "fresh_profile": false, "settle_s": 3, "human_window_s": 0},
+      {"name": "visible", "headed": true, "fresh_profile": false, "settle_s": 5, "human_window_s": 0},
+      {"name": "visible-fresh", "headed": true, "fresh_profile": true, "settle_s": 5, "human_window_s": 0},
+      {"name": "visible-fresh-human", "headed": true, "fresh_profile": true, "settle_s": 5, "human_window_s": 120}
+    ],
+    "provenance": "chosen by the owner 2026-12-10: a first attempt in the background with the ResearchTools browser profile (its cookie history), then three fallbacks with different configurations. Measured 2026-12-10 on the CSA catalogue: headless Chrome gets the Cloudflare block page ('Attention Required', its user agent says HeadlessChrome) with the ResearchTools profile and with a fresh one; a visible window on the ResearchTools profile was blocked too; a visible window on a fresh profile read the product page. The user agent is never altered (no anti-detection). settle_s and human_window_s are the author's choice, unmeasured. The browser escalates and never goes back down within a run"
+  },
+  "nav_timeout_s": {
+    "value": 60,
+    "provenance": "author's choice 2026-12-10, unmeasured, same value as browser-fetch.json nav_timeout_s. Seconds for one page navigation"
+  },
+  "page_delay_s": {
+    "value": 2,
+    "provenance": "author's choice 2026-12-10, unmeasured. Pause in seconds between two catalogue pages, to stay a polite reader"
+  },
+  "poll_s": {
+    "value": 2,
+    "provenance": "author's choice 2026-12-10, unmeasured. Seconds between two checks while a human clears a challenge"
+  },
+  "block_title_markers": {
+    "value": ["attention required", "just a moment", "verify you are human", "access denied"],
+    "provenance": "measured 2026-12-10: a plain HTTP request to a CSA product page returned the title 'Attention Required! | Cloudflare'. The other three are the Cloudflare and generic block titles already listed in browser-fetch.json. Lower case, matched as substrings of the page title"
+  },
+  "http_user_agent": {
+    "value": "engineering-standards/1.0",
+    "provenance": "author's choice 2026-12-10. The plain HTTP attempt names this tool honestly and generically: no browser user agent is imitated (no anti-detection), and no person, organisation or repository is named, so a request sent to a catalogue carries nothing about the user. Measured 2026-12-10 with this exact value: webstore.iec.ch, standards.ieee.org, ised-isde.canada.ca (and the www.ic.gc.ca redirect) all answered 200"
+  },
+  "http_max_bytes": {
+    "value": 8000000,
+    "provenance": "author's choice 2026-12-10, unmeasured margin. Bytes read at most from one page by the plain HTTP attempt; a larger answer fails the attempt rather than filling memory. The largest page measured that day was the IEC product page, 479560 bytes"
+  },
+  "search_limit": {
+    "value": 15,
+    "provenance": "author's choice 2026-12-10, unmeasured. Maximum search results reported per query"
+  },
+  "related_depth": {
+    "value": 1,
+    "provenance": "author's choice 2026-12-10, unmeasured. Default depth when following related products; 1 means the related products of the start page only"
+  },
+  "related_max": {
+    "value": 12,
+    "provenance": "author's choice 2026-12-10, unmeasured. Default maximum number of product pages fetched by one related run"
+  },
+  "justification_min_chars": {
+    "value": 40,
+    "provenance": "author's choice 2026-12-10, unmeasured. A verdict justification shorter than this is refused: it cannot name the scope element that decides it"
+  },
+  "bib": {
+    "value": {"type_fr": "Norme", "type_en": "Standard", "note_fr": "Fiche du catalogue consultée le {date}, édition {status}", "note_en": "Catalogue page accessed {date}, {status} edition", "law_consolidated_fr": "À jour au {consolidated}. Consulté le {date}", "law_consolidated_en": "Up to date as of {consolidated}. Accessed {date}", "law_annual_fr": "Sanctionnée le {assented}. Consultée le {date}", "law_annual_en": "Assented to {assented}. Accessed {date}"},
+    "provenance": "author's choice 2026-12-10. Standards carry no DOI, so the BibTeX entry is a techreport with the catalogue URL and this note. A law is a @misc whose howpublished is its legal citation (RLRQ, c. P-39.1 or LQ 2021, c. 25), the format approved by the owner that day, with the consolidation or assent date in the note"
+  },
+  "table": {
+    "value": {
+      "fr": {"required": "Normes requises pour le projet", "not_required": "Normes examinées et non requises", "col_std": "Norme", "col_title": "Titre", "col_why": "Justification", "label_required": "tab:normes-requises-projet", "label_not_required": "tab:normes-exclues-projet", "status_current": "en vigueur", "status_withdrawn": "retirée", "status_unknown": "statut inconnu", "law_required": "Lois et règlements applicables au projet", "law_not_required": "Lois et règlements examinés et non applicables", "col_law": "Loi", "label_law_required": "tab:lois-applicables-projet", "label_law_not_required": "tab:lois-exclues-projet"},
+      "en": {"required": "Standards required for the project", "not_required": "Standards examined and not required", "col_std": "Standard", "col_title": "Title", "col_why": "Justification", "label_required": "tab:standards-required-project", "label_not_required": "tab:standards-excluded-project", "status_current": "current", "status_withdrawn": "withdrawn", "status_unknown": "status unknown", "law_required": "Laws and regulations applicable to the project", "law_not_required": "Laws and regulations examined and not applicable", "col_law": "Law", "label_law_required": "tab:laws-applicable-project", "label_law_not_required": "tab:laws-excluded-project"}
+    },
+    "provenance": "author's choice 2026-12-10. Labels follow the tab: three-word convention of code-style.md; first row bold on a 10 percent grey background as CLAUDE.md asks for tables"
+  },
+  "providers": {
+    "value": {
+      "csa": {
+        "parser": "std_csa",
+        "kind": "standard",
+        "key_prefix": "csa",
+        "cite_key_pattern": "^csa\\d{4}[a-z0-9]+$",
+        "catalogue_base": "https://store.csastandards.org",
+        "search_path": "/fr/store/search-results/?search={query}",
+        "institution": "{Groupe CSA}",
+        "address": "Toronto, ON, Canada",
+        "expected_markers": {"product": "heading-primary", "search": "filter-product"},
+        "standard_card_types": ["Codes et normes", "Codes and Standards"],
+        "status_words": {
+          "current": ["en vigueur", "current", "active", "actif"],
+          "withdrawn": ["retirée", "retiree", "withdrawn", "remplacée", "superseded"]
+        },
+        "designation_pattern": "(?:CAN/)?CSA[\\s-]+([A-Z]{1,3}\\d[\\dA-Z.]*(?:\\s+(?:NO|No|no)\\.?\\s*\\d[\\dA-Z.\\-]*)?)(?:[:-](F?)(\\d{2,4}))?(?:\\s*\\((?:R|C)(\\d{4})\\))?",
+        "bare_designation_pattern": "^(?:CAN/)?(?:CSA[\\s-]+)?([A-Z]{1,3}\\d[\\dA-Z.]*(?:\\s+(?:NO|No|no)\\.?\\s*\\d[\\dA-Z.\\-]*)?)(?:[:-](F?)(\\d{2,4}))?(?:\\s*\\((?:R|C)(\\d{4})\\))?$"
+      },
+      "legisquebec": {
+        "parser": "std_legisquebec",
+        "kind": "law",
+        "key_prefix": "rlrq",
+        "cite_key_pattern": "^(?:rlrq[a-z]+\\d[a-z0-9]*|lq\\d{4}c\\d+|ccq1991)$",
+        "catalogue_base": "https://www.legisquebec.gouv.qc.ca",
+        "document_path": "/fr/document/lc/{chapter}",
+        "pdf_hosts": ["www.publicationsduquebec.gouv.qc.ca"],
+        "institution": "{Éditeur officiel du Québec}",
+        "address": "Québec, QC, Canada",
+        "expected_markers": {"product": "Identification-Id"},
+        "hidden_class": "Hidden",
+        "ccq_chapter": "CCQ-1991",
+        "aliases": {"loi 25": "LQ 2021, c. 25", "projet de loi 64": "LQ 2021, c. 25", "projet de loi no 64": "LQ 2021, c. 25", "code civil du québec": "CCQ-1991", "code civil": "CCQ-1991"},
+        "months_fr": {"janvier": 1, "février": 2, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7, "août": 8, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "décembre": 12, "decembre": 12},
+        "chapter_pattern": "(?:RLRQ|CQLR)?,?\\s*\\b(?:ch?\\.\\s*|ch?\\s+|chapitre\\s+|chapter\\s+)([A-Z]{1,3}-\\d+(?:\\.\\d+)*)",
+        "annual_pattern": "(?:L\\.?Q\\.?|S\\.?Q\\.?)\\s*(\\d{4}),?\\s*(?:ch?\\.\\s*|ch?\\s+|chapitre\\s+|chapter\\s+)(\\d+)\\b",
+        "ccq_pattern": "\\bC\\.\\s?c\\.\\s?Q\\.?|\\bCCQ(?:-1991)?\\b|Code civil du Québec",
+        "annual_markers": {"notes": "NOTES EXPLICATIVES", "amended": "LOIS MODIFIÉES PAR CETTE LOI", "enacting": "LE PARLEMENT DU QUÉBEC DÉCRÈTE"},
+        "annual_pages_read": 6
+      },
+      "iec": {
+        "parser": "std_iec",
+        "kind": "standard",
+        "key_prefix": "iec",
+        "cite_key_pattern": "^iec\\d{4}[a-z0-9]+$",
+        "catalogue_base": "https://webstore.iec.ch",
+        "institution": "{International Electrotechnical Commission}",
+        "address": "Geneva, Switzerland",
+        "expected_markers": {"product": "reference-number"},
+        "http_first": true,
+        "known_pages": {"IEC 60529": "https://webstore.iec.ch/en/publication/2452"},
+        "status_words": {"current": ["published", "valid"], "withdrawn": ["revised", "replaced", "withdrawn"]},
+        "designation_pattern": "\\b(?:IEC|CEI)(?:/[A-Z]{2,4})*\\s+\\d{3,6}(?:-\\d+)*(?::\\d{4}(?:\\+(?:AMD|A)\\d+:\\d{4})*)?",
+        "bare_designation_pattern": "^(?:IEC|CEI)((?:/[A-Z]{2,4})*)\\s+(\\d{3,6}(?:-\\d+)*)(.*)$",
+        "ip_pattern": "\\bIP([0-6X])([0-9X])([A-D])?([HMS])?(K)?\\b",
+        "ip_standard": "IEC 60529",
+        "ip_foreign": {"K": "ISO 20653"},
+        "ip_meanings": {
+          "first": {"X": "not specified", "0": "no protection against contact and ingress of objects", "1": "objects larger than 50 mm (back of a hand)", "2": "objects larger than 12.5 mm (fingers)", "3": "objects larger than 2.5 mm (tools, thick wires)", "4": "objects larger than 1 mm (most wires, slender screws)", "5": "dust-protected: dust may enter but not in a quantity that interferes with safe operation", "6": "dust-tight: no ingress of dust"},
+          "second": {"X": "not specified", "0": "no protection against water", "1": "vertically dripping water", "2": "dripping water with the enclosure tilted up to 15 degrees", "3": "spraying water up to 60 degrees from the vertical", "4": "splashing water from any direction", "5": "water jets (6.3 mm nozzle) from any direction", "6": "powerful water jets (12.5 mm nozzle) from any direction", "7": "temporary immersion up to 1 m", "8": "continuous immersion beyond 1 m, conditions specified by the manufacturer", "9": "close-range high-pressure, high-temperature water jets"},
+          "additional": "additional letter A to D: protection of persons against access to hazardous parts, see IEC 60529",
+          "supplementary": {"H": "high-voltage apparatus", "M": "moving during the water test", "S": "stationary during the water test"}
+        }
+      },
+      "ieee": {
+        "parser": "std_ieee",
+        "kind": "standard",
+        "key_prefix": "ieeestd",
+        "cite_key_pattern": "^ieeestd\\d{4}[a-z0-9]+$",
+        "catalogue_base": "https://standards.ieee.org",
+        "institution": "{IEEE}",
+        "address": "Piscataway, NJ, USA",
+        "expected_markers": {"product": "stnd-designation"},
+        "http_first": true,
+        "known_pages": {},
+        "status_words": {"current": ["active"], "withdrawn": ["superseded", "inactive", "withdrawn"]},
+        "designation_pattern": "\\b(?:ISO/IEC/)?IEEE(?:/ISO(?:/IEC)?|/IEC)?\\s+(?:Std\\.?\\s+)?([A-Z]{0,2}\\d+(?:\\.\\d+)*[a-z]?)(?:-(\\d{4}))?",
+        "store_link_id": "stnd-buy-url",
+        "store_host": "store.accuristech.com"
+      },
+      "ised": {
+        "parser": "std_ised",
+        "kind": "standard",
+        "key_prefix": "ised",
+        "cite_key_pattern": "^ised\\d{4}[a-z0-9]+$",
+        "catalogue_base": "https://ised-isde.canada.ca",
+        "allowed_hosts": ["www.ic.gc.ca"],
+        "search_path": "/site/certification-engineering-bureau/en/wireless-equipment-standards-knowledge-center/interference-causing-equipment-standards",
+        "institution": "{Innovation, Science and Economic Development Canada}",
+        "address": "Ottawa, ON, Canada",
+        "expected_markers": {"product": "field--name-body", "search": "ICES-001"},
+        "http_first": true,
+        "page_delay_s": 10,
+        "designation_pattern": "\\b(ICES|NMB)-(\\d{3}|GEN|Gen)\\b(?:,?\\s*(?:[Ii]ssue|[ÉéEe]dition)\\s*(\\d+))?",
+        "scope_section": "s1",
+        "preface_section": "sP",
+        "months_en": {"january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12}
+      }
+    },
+    "provenance": "legisquebec block, measured 2026-12-10 in a live session (owner-approved procedure that day): LégisQuébec serves a consolidated law at /fr/document/lc/<chapter> (P-39.1, ccq-1991), refuses plain HTTP (CloudFront 403) and reads in a real browser; the page carries div.Identification-Id ('chapitre P-39.1'), div.section#se:N per article (8.1 is se:8_1), div.HistoricalNote with each reference repeated in span.Hidden, and div.text-end 'À jour au 15 octobre 2026'. The annual act LQ 2021, c. 25 (Loi 25, bill 64) is a PDF on www.publicationsduquebec.gouv.qc.ca, downloadable without a browser, whose first pages carry 'NOTES EXPLICATIVES' then 'LOIS MODIFIÉES PAR CETTE LOI' (found within the first 4 pages of the 64-page PDF; annual_pages_read 6 is the author's margin, unmeasured on other acts). Aliases, month names, citation patterns and cite_key_pattern (the \\cite keys a report check treats as this provider's) are the author's choice, following the legal citation format the owner approved (RLRQ, c. P-39.1; LQ 2021, c. 25). CSA block, measured 2026-12-10 in a live session: the public catalogue host (the only host the CSA adapter navigates to), its French search URL, the class names present in a real product page (h1.heading-primary) and search page (div.filter-product-card), the card label of a standard, and the status words 'En vigueur', 'Retirée' (edition history), 'Active' (related products), 'Actif' (CSA OnDemand); the English status words are the author's choice, unverified. The two patterns are the author's choice, written against designations seen that day: CSA Z432:F23, CSA Z432:23, Z432-16 (R2021), CSA Z1010:F18 (C2023), CAN/CSA-Z1002-12, CSA C22.2 NO. 250.4:23; groups 1 base, 2 French mark, 3 edition, 4 reaffirmation year. Groupe CSA is the publisher name the French catalogue uses. iec, ieee and ised blocks, measured 2026-12-10 with plain HTTPS requests (http_first true: the three sites answer without a browser, the browser attempts stay as fallback): IEC webstore product page /en/publication/<id> carries div.reference-number (the designation), div.publication-title, div#product-description (the abstract, used as scope), table.iec-table rows (Publication date, Edition, Stability date, Pages, ISBN number), and in its scripts the JSON objects 'lifecycles', 'underDevelopmentProduct' and the related publications; its statuses are PUBLISHED, REVISED, REPLACED, WITHDRAWN; its search page (/en/iec-search/result) holds no result without a browser, so the IEC adapter has no search and known_pages names the measured page of IEC 60529 (consolidated edition 2.2, publication 2452), the target of every IP code. IEEE SA page standards.ieee.org/ieee/<number>/<id>/ carries h1#stnd-designation, h2#stnd-title, dd#stnd-status ('Active Standard'), div#stnd-description (scope), dd#stnd-published-date, dd#stnd-superseding; its search page holds no result without a browser and the <id> cannot be guessed (a guessed URL redirected to another standard), so the page is found by a web search. The owner asked on 2026-12-10 that an IEEE standard be cited from the standards store store.accuristech.com, not IEEE Xplore (so no DOI, which resolves to Xplore): the IEEE SA page carries the store link (a#stnd-buy-url, for example store.accuristech.com/ieee/products/vendor_id/10824), which the adapter records as the citation URL without visiting the store. The store itself is never read by this skill: its robots.txt, read 2026-12-10, disallows ClaudeBot, anthropic-ai and Claude-Web by name and sets Crawl-delay 5, and a plain request got the Cloudflare page 'Just a moment...' (HTTP 403). The key prefix is 'ieeestd', not 'ieee': ieee followed by a year and a four-digit number has the shape of a Quebec student permanent code (4 letters + 8 digits), which the machine-wide privacy guard refuses in every commit (measured 2026-12-10 on this skill's own first commit), so every report citing an IEEE standard would have been refused. Address 'Piscataway, NJ, USA' is the publisher-location Crossref gave for IEEE standards that day. ISED: the ICES list page (search_path) has one card per ICES (span.small with strong designation, p.small link to www.ic.gc.ca which redirects to ised-isde.canada.ca); an ICES page carries h1#wb-cont, 'Issue 7 / October 15, 2020' in the first paragraph of div.field--name-body, details sections whose h2 ids are sP (preface) and s1 (scope, with s1.1 ... subsections); robots.txt of ised-isde.canada.ca sets Crawl-delay 10, hence page_delay_s 10. IP code meanings: summary of the IEC 60529 digit tables as given by the Wikipedia article 'IP code' read 2026-12-10, which also states that the letter K is specified in ISO 20653 and not in IEC 60529; the standard text prevails over this summary. Institution names, addresses (IEC in Geneva, ISED in Ottawa) and the patterns are the author's choice. A new standards body is a new block here plus its parser module"
+  }
+}

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import formula_ocr
+import formula_ocr_worker
 from formula_ocr import OcrUnavailable
 
 
@@ -191,6 +192,69 @@ class ServiceTests(unittest.TestCase):
         found = service.reader_for(Path("r.pdf"), Path("rep"))(1, [{"index": 1, "rect": None}, {"index": 2, "rect": [1, 2, 3, 4]}])
         self.assertEqual(found, {})
         self.assertEqual([call for call in self.calls if call[0] == "crop"], [("crop", 1, (1, 2, 3, 4), 300, 4)])
+
+
+class WorkerTests(unittest.TestCase):
+    """Measured 2026-12-12 on R01: the MinerU server died on the first crop (Vulkan device lost) and the worker, which skipped
+    every crop it could not read, answered an empty result: every equation of the page then read as unread, with no error."""
+
+    def test_crops_that_read_are_kept_and_one_that_fails_does_not_lose_the_others(self):
+        def extract(path):
+            if path == "b":
+                raise ConnectionError("down")
+            return " x = 1 " if path == "a" else ""
+        found, failed = formula_ocr_worker.read_crops(extract, ["a", "b", "c"])
+        self.assertEqual((found, failed), ({"a": "x = 1"}, ["b"]))
+
+    def test_every_crop_failing_is_an_exit_code_and_not_an_empty_answer(self):
+        def extract(path):
+            raise ConnectionError("down")
+        found, failed = formula_ocr_worker.read_crops(extract, ["a", "b"])
+        self.assertEqual((found, failed), ({}, ["a", "b"]))
+        self.assertEqual(formula_ocr_worker.exit_code(found, failed, 2), formula_ocr_worker.EXIT_ALL_FAILED)
+        self.assertEqual(formula_ocr_worker.exit_code({"a": "x"}, ["b"], 2), 0)
+        self.assertEqual(formula_ocr_worker.exit_code({}, [], 2), 0)  # MinerU read nothing and nothing broke
+
+
+class UnloadTests(unittest.TestCase):
+    """MinerU and an Ollama model cannot share the card (Vulkan ErrorDeviceLost, measured 2026-12-12): the loaded models are
+    unloaded before the MinerU server starts, and the server is stopped after each page so the next model can load."""
+
+    def test_every_loaded_model_is_unloaded_and_the_count_is_returned(self):
+        posted = []
+        get = lambda url, timeout: json.dumps({"models": [{"name": "a:1"}, {"name": "b:2"}]})  # noqa: E731
+        post = lambda url, body, timeout: posted.append((url, body))  # noqa: E731
+        self.assertEqual(formula_ocr.unload_ollama("http://h:1", 5, get=get, post=post), 2)
+        self.assertEqual(posted, [("http://h:1/api/generate", {"model": "a:1", "keep_alive": 0}),
+                                  ("http://h:1/api/generate", {"model": "b:2", "keep_alive": 0})])
+
+    def test_no_daemon_means_nothing_to_unload_but_a_refused_unload_is_named(self):
+        def down(url, timeout):
+            raise OSError("refused")
+        self.assertEqual(formula_ocr.unload_ollama("http://h:1", 5, get=down, post=lambda *a: None), 0)
+        get = lambda url, timeout: json.dumps({"models": [{"name": "a:1"}]})  # noqa: E731
+
+        def refuse(url, body, timeout):
+            raise OSError("no")
+        with self.assertRaises(OcrUnavailable):
+            formula_ocr.unload_ollama("http://h:1", 5, get=get, post=refuse)
+
+    def test_the_gpu_is_freed_before_the_server_starts_and_only_then(self):
+        calls = []
+        service = formula_ocr.Service(ServiceTests.SETTINGS, 30000, Path("py"), Path("l.log"), probe=lambda url, wait: False,
+                                      start=lambda *a: calls.append("start") or 77, stop=lambda pid: calls.append("stop"),
+                                      read=lambda python, url, images, timeout: {str(i): "x" for i in images},
+                                      crop=lambda pdf, page, rect, dst, dpi, pad: dst, free_gpu=lambda: calls.append("free"))
+        service.reader_for(Path("r.pdf"), Path("rep"))(1, [{"index": 1, "rect": [1, 2, 3, 4]}])
+        self.assertEqual(calls, ["free", "start", "stop"])  # and the server is stopped after the page, whatever comes next
+
+    def test_a_server_already_running_is_left_and_nothing_is_unloaded(self):
+        calls = []
+        service = formula_ocr.Service(ServiceTests.SETTINGS, 30000, Path("py"), Path("l.log"), probe=lambda url, wait: True,
+                                      read=lambda python, url, images, timeout: {str(i): "x" for i in images},
+                                      crop=lambda pdf, page, rect, dst, dpi, pad: dst, free_gpu=lambda: calls.append("free"))
+        service.reader_for(Path("r.pdf"), Path("rep"))(1, [{"index": 1, "rect": [1, 2, 3, 4]}])
+        self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

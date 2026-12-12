@@ -187,6 +187,38 @@ def _graded(item_id, score, audit_score=None, status="rated"):
     return record
 
 
+class TestReplaceAnnex(unittest.TestCase):
+    """Owner 2026-12-12: the annex can be edited and put back in the annotated report."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmpdir.cleanup)
+        self.pdf = Path(self.tmpdir.name) / "annotated.pdf"
+        make_report(self.pdf, [{"text": "Body page of the report"}])
+        self.first = pdf_annex.append_annex(self.pdf, "<html><body><p>First annex text</p></body></html>")
+
+    def text(self):
+        import fitz
+        with fitz.open(str(self.pdf)) as doc:
+            return doc.page_count, "\n".join(page.get_text() for page in doc)
+
+    def test_the_old_annex_is_replaced_by_the_edited_one_and_the_report_pages_are_kept(self):
+        count, _ = self.text()
+        added = pdf_annex.replace_annex(self.pdf, 2, "<html><body><p>Edited annex text</p></body></html>")
+        new_count, text = self.text()
+        self.assertEqual((count - self.first, added), (1, new_count - 1))
+        self.assertIn("Edited annex text", text)
+        self.assertIn("Body page of the report", text)
+        self.assertNotIn("First annex text", text)
+
+    def test_a_first_page_that_would_drop_the_whole_report_or_lies_past_the_end_is_refused_and_the_file_is_untouched(self):
+        before = self.pdf.read_bytes()
+        for first in (1, 0, 99):
+            with self.assertRaises(pdf_annex.AnnexError):
+                pdf_annex.replace_annex(self.pdf, first, "<html><body><p>x</p></body></html>")
+        self.assertEqual(self.pdf.read_bytes(), before)
+
+
 class TestAnnexScoreColumns(unittest.TestCase):
     """Plan 36, owner 2026-12-07: two notes per item and per loop, the corrector's and the auditor's, each column
     headed by its role and its model; a later loop adds two revision columns; the professor decides."""

@@ -118,7 +118,8 @@
     "excluded_reason_values": {
       "cover": "page couverture",
       "signature_table": "tableau de signatures",
-      "version_table": "tableau des versions"
+      "version_table": "tableau des versions",
+      "owner_no_content": "aucun contenu à évaluer (confirmé par le professeur)"
     },
     "excluded_item": "page {page} : {reason}",
     "citation_comment": "Appel numérique placé après le point de la phrase : placer la citation avant le point.",
@@ -274,7 +275,8 @@
     "excluded_reason_values": {
       "cover": "cover page",
       "signature_table": "signature table",
-      "version_table": "version table"
+      "version_table": "version table",
+      "owner_no_content": "no content to evaluate (confirmed by the professor)"
     },
     "excluded_item": "page {page}: {reason}",
     "citation_comment": "Numeric citation placed after the period of the sentence: place the citation before the period.",

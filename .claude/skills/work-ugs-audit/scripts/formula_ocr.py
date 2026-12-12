@@ -154,6 +154,42 @@ def stop_server(pid: int, runner: Optional[Callable] = None) -> None:
         capture_output=True, text=True, timeout=30, check=False)
 
 
+def unload_ollama(host: str, timeout_s: float, get: Optional[Callable] = None, post: Optional[Callable] = None) -> int:
+    """
+    Purpose: Unload every model the Ollama daemon holds, so the MinerU server has the graphics card to itself. Measured 2026-12-12 on
+        R01: the MinerU server (Vulkan) died with `vk::Queue::submit: ErrorDeviceLost` while a 35B model sat in the same 6 GB card.
+        The daemon reloads its model on the next call, so nothing is lost but the load time.
+    Inputs:
+        host (str): the daemon base URL, for example http://127.0.0.1:11434.
+        timeout_s (float): the bound of each request (R10).
+        get, post (Callable | None): get(url, timeout) -> text and post(url, body dict, timeout), injected by tests.
+    Outputs:
+        int: how many models were unloaded; 0 when the daemon does not answer (nothing is loaded then).
+    Raises:
+        OcrUnavailable: the daemon holds a model and refuses to unload it.
+    """
+    def _get(url: str, timeout: float) -> str:
+        with urllib.request.urlopen(url, timeout=timeout) as answer:  # nosec - the daemon of this machine, from the bridge
+            return answer.read().decode("utf-8")
+
+    def _post(url: str, body: dict, timeout: float) -> None:
+        request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=timeout):  # nosec
+            return None
+
+    reader, sender = get or _get, post or _post
+    try:
+        names = [m["name"] for m in json.loads(reader(f"{host}/api/ps", timeout_s)).get("models", []) if m.get("name")]
+    except (OSError, ValueError, urllib.error.URLError):
+        return 0
+    for name in names:
+        try:
+            sender(f"{host}/api/generate", {"model": name, "keep_alive": 0}, timeout_s)
+        except (OSError, urllib.error.URLError) as exc:
+            raise OcrUnavailable(f"the Ollama daemon would not unload a model before the MinerU server started ({type(exc).__name__})") from exc
+    return len(names)
+
+
 def recognise(python: Path, server_url: str, images: List[Path], timeout_s: float, runner: Optional[Callable] = None) -> Dict[str, str]:
     """
     Purpose: Read the LaTeX of each equation crop with MinerU, through the worker in the pdf2md environment.
@@ -212,13 +248,14 @@ class Service:
 
     def __init__(self, settings: dict, port: int, python: Optional[Path] = None, log_path: Optional[Path] = None, *,
                  probe: Optional[Callable] = None, start: Optional[Callable] = None, stop: Optional[Callable] = None,
-                 read: Optional[Callable] = None, crop: Optional[Callable] = None):
+                 read: Optional[Callable] = None, crop: Optional[Callable] = None, free_gpu: Optional[Callable] = None):
         self.settings = settings
         self.port = port
         self.python = python
         self.log_path = log_path
         self._probe, self._start, self._stop = probe or server_up, start or start_server, stop or stop_server
         self._read, self._crop = read or recognise, crop or crop_equation
+        self._free_gpu = free_gpu  # called before a server is started by this service; None frees nothing
         self._pid: Optional[int] = None
 
     @property
@@ -231,6 +268,8 @@ class Service:
         if self.python is None:
             self.python = pdf2md_python()
         if self._pid is None and not self._probe(self.url, 5):
+            if self._free_gpu is not None:
+                self._free_gpu()
             log = self.log_path or Path(os.environ.get("TEMP", ".")) / f"ugs-formula-ocr-{self.port}.log"
             self._pid = self._start(self.python, self.port, log, self.settings["ocr_start_timeout_s"])
         return self.python
@@ -241,13 +280,16 @@ class Service:
             if not any(equation.get("rect") for equation in equations):
                 return {}  # nothing to read: no server is started for a page with no equation rectangle
             python = self._ensure()
-            crops: Dict[str, int] = {}
-            for equation in equations:
-                if not equation.get("rect"):
-                    continue
-                target = report_dir / "model_images" / "ocr" / f"eq_p{page:03d}_{equation['index']}.png"
-                crops[str(self._crop(pdf_path, page, equation["rect"], target, self.settings["ocr_dpi"], self.settings["ocr_pad_pt"]))] = equation["index"]
-            found = self._read(python, self.url, [Path(path) for path in crops], self.settings["ocr_timeout_s"])
+            try:
+                crops: Dict[str, int] = {}
+                for equation in equations:
+                    if not equation.get("rect"):
+                        continue
+                    target = report_dir / "model_images" / "ocr" / f"eq_p{page:03d}_{equation['index']}.png"
+                    crops[str(self._crop(pdf_path, page, equation["rect"], target, self.settings["ocr_dpi"], self.settings["ocr_pad_pt"]))] = equation["index"]
+                found = self._read(python, self.url, [Path(path) for path in crops], self.settings["ocr_timeout_s"])
+            finally:
+                self.close()  # the card goes back to the model that reads the page next (a server found running is left alone)
             return {crops[path]: text for path, text in found.items() if path in crops}
         return reader
 

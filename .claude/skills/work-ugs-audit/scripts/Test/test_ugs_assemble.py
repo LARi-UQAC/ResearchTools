@@ -240,6 +240,29 @@ class TestUgsAssemble(unittest.TestCase):
     @patch('ugs_assemble.append_annex')
     @patch('ugs_assemble.check_all')
     @patch('ugs_assemble.compute')
+    def test_assemble_keeps_the_annex_html_and_where_the_annex_starts_so_the_owner_can_edit_and_reinsert_it(self, mock_compute, mock_check_all, mock_append_annex, mock_annotate):
+        """Owner 2026-12-12: the annex is a file the owner can edit (annex.html) and put back (driver annex)."""
+        mock_compute.return_value = {"report_id": "R01", "total": "45.0", "max_rated": "50.0", "percent": None, "by_item": {},
+                                     "not_run": ["I02"], "complete": False}
+        mock_check_all.return_value = []
+
+        def copy_source(src, items, dst, colors, author):
+            import shutil
+            shutil.copy(src, dst)
+            return {"placed": 0, "not_found": [], "duplicates": []}
+        mock_annotate.side_effect = copy_source
+        mock_append_annex.return_value = 2
+        (self.report_dir / "grade.json").write_text(json.dumps(self.grade), encoding="utf-8")
+        ugs_assemble.assemble_report(self.src_pdf, self.report_dir, "R01", 1, self.rubric, self.pages, self.language, self.settings, fetch=None)
+        html_text = (self.report_dir / "annex.html").read_text(encoding="utf-8")
+        self.assertIn("R01", html_text)
+        self.assertEqual(html_text, mock_append_annex.call_args[0][1])  # the file is exactly what was laid out
+        self.assertEqual(json.loads((self.report_dir / "annex.json").read_text(encoding="utf-8")), {"first_page": 2, "pages": 2})
+
+    @patch('ugs_assemble.annotate')
+    @patch('ugs_assemble.append_annex')
+    @patch('ugs_assemble.check_all')
+    @patch('ugs_assemble.compute')
     def test_assemble_appends_the_rubric_pages_and_leaves_the_source_unchanged(self, mock_compute, mock_check_all, mock_append_annex, mock_annotate):
         import hashlib
         

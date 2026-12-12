@@ -16,10 +16,11 @@ from ugs_bridge import NotRun
 from ugs_text import StepContext
 
 SKILL = Path(__file__).resolve().parent.parent.parent
-PROMPTS = {name: (SKILL / "prompts" / f"{name}.md").read_text(encoding="utf-8") for name in ("equation_transcribe", "equation_check")}
+PROMPTS = {name: (SKILL / "prompts" / f"{name}.md").read_text(encoding="utf-8")
+           for name in ("equation_transcribe", "equation_check", "equation_read")}
 SCHEMAS = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))
 OCR_AGREEMENT = 0.8
-SETTINGS = {"ocr_min_agreement": OCR_AGREEMENT, "math_fonts": ["CambriaMath"], "symbol_fonts": ["Symbol"], "min_math_share": 0.5, "group_gap_pt": 2.0,
+SETTINGS = {"ocr_min_agreement": OCR_AGREEMENT, "qwen_min_agreement": OCR_AGREEMENT, "min_confirmations": 1, "math_fonts": ["CambriaMath"], "symbol_fonts": ["Symbol"], "min_math_share": 0.5, "group_gap_pt": 2.0,
             "mark_size_tolerance_pt": 4.0, "right_zone_ratio": 0.8, "max_number": 1000,
             "min_agreement": 0.8, "max_latex_chars": 3000, "max_length_ratio": 2.0, "dpi": 150}
 SYMBOLS = ugs_equations.load_symbols()
@@ -55,7 +56,7 @@ class Call:
 
 
 def make_ctx(retries=1):
-    return StepContext(prompts=dict(PROMPTS), schemas={k: SCHEMAS[k] for k in ("equation_transcribe", "equation_check")}, levels={},
+    return StepContext(prompts=dict(PROMPTS), schemas={k: SCHEMAS[k] for k in ("equation_transcribe", "equation_check", "equation_read")}, levels={},
                        window_tokens=1000, reserve_tokens=100, count=lambda s: 10, grade_retries=retries, audit_retries=retries,
                        min_word_len=3)
 
@@ -240,6 +241,103 @@ class OcrValidationTests(unittest.TestCase):
         _, record = ugs_equations.settle_page(PAGE, 13, MD, "image.png", call, make_ctx(1), "en", SETTINGS, SYMBOLS)
         self.assertEqual(len(call.prompts), 2)
         self.assertEqual([e["status"] for e in record["equations"]], ["verified", "verified"])
+
+
+class SecondReaderTests(unittest.TestCase):
+    """Owner 2026-12-12: a second independent reader, a Qwen vision model chosen by the resolver, reads each equation crop in
+    addition to MinerU. Readers come in as dicts index -> LaTeX; an equation is verified when `min_confirmations` readers agree."""
+
+    def settle(self, ocr, second, settings=None, call=None):
+        call = call or Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")))
+        return ugs_equations.settle_page(PAGE, 13, MD, "image.png", call, make_ctx(1), "en", settings or SETTINGS, SYMBOLS,
+                                         ocr=ocr, second=second)
+
+    def test_both_readers_agreeing_are_recorded_and_the_mineru_reading_is_what_the_page_says(self):
+        md, record = self.settle({1: "a = b + c", 2: "y = k x"}, {1: "a=b+c", 2: "y = kx"})
+        first = record["equations"][0]
+        self.assertEqual(first["status"], "verified")
+        self.assertEqual(first["confirmed_by"], ["mineru", "qwen"])
+        self.assertEqual(first["qwen_latex"], "a=b+c")
+        self.assertGreaterEqual(first["qwen_agreement"], OCR_AGREEMENT)
+        self.assertIn("[equation p13 #1] a = b + c", md)
+
+    def test_the_second_reader_verifies_an_equation_mineru_missed_and_its_reading_is_then_what_the_page_says(self):
+        md, record = self.settle({1: "q \\sim 7 z", 2: "y = k x"}, {1: "a = b + c", 2: "y = k x"})
+        first = record["equations"][0]
+        self.assertEqual((first["status"], first["confirmed_by"], first["after"]), ("verified", ["qwen"], "a = b + c"))
+        self.assertIn("[equation p13 #1] a = b + c", md)
+
+    def test_two_confirmations_asked_and_only_one_given_leaves_the_equation_for_review_with_the_text_layer_string(self):
+        md, record = self.settle({1: "q \\sim 7 z", 2: "y = k x"}, {1: "a = b + c", 2: "y = k x"},
+                                 dict(SETTINGS, min_confirmations=2))
+        self.assertEqual([e["status"] for e in record["equations"]], ["needs_review", "verified"])
+        self.assertEqual(record["equations"][0]["confirmed_by"], ["qwen"])
+        self.assertEqual(record["equations"][0]["after"], "a = b + c")  # the text layer string, none of the two readings
+        self.assertIn("[equation p13 #1] a = b + c", md)
+
+    def test_an_equation_the_second_reader_could_not_read_is_recorded_without_a_reading_and_mineru_alone_suffices(self):
+        _, record = self.settle({1: "a = b + c", 2: "y = k x"}, {2: "y = k x"})
+        first = record["equations"][0]
+        self.assertEqual((first["status"], first["confirmed_by"], first["qwen_latex"]), ("verified", ["mineru"], None))
+
+    def test_the_required_confirmations_never_exceed_the_readers_given(self):
+        _, record = self.settle({1: "a = b + c", 2: "y = k x"}, None, dict(SETTINGS, min_confirmations=2))
+        self.assertEqual([e["status"] for e in record["equations"]], ["verified", "verified"])
+
+    def test_the_second_reader_alone_validates_when_there_is_no_ocr(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")))
+        _, record = self.settle(None, {1: "a = b + c", 2: "totally other"}, call=call)
+        self.assertEqual([e["status"] for e in record["equations"]], ["verified", "needs_review"])
+        self.assertEqual(len(call.prompts), 1)  # no second look by the transcribing model
+
+    def test_a_page_settled_before_the_second_reader_existed_is_asked_again_only_when_a_second_reader_is_in_use(self):
+        record = {"equations": [{"index": 1, "rect": [1, 2, 3, 4], "ocr_latex": "x"}]}
+        self.assertTrue(ugs_equations.lacks_ocr(record, second=True))
+        self.assertFalse(ugs_equations.lacks_ocr(record, second=False))
+        self.assertFalse(ugs_equations.lacks_ocr({"equations": [{"index": 1, "rect": [1, 2, 3, 4], "ocr_latex": "x", "qwen_latex": None}]},
+                                                 second=True))
+
+
+class SecondReaderCallTests(unittest.TestCase):
+    """The reader of the second model: one crop and one call per equation, a refusal costs that equation only."""
+
+    def make(self, call, rects=(("1", [10, 20, 100, 40]), ("2", [10, 60, 100, 80]))):
+        import shutil
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        self.crops = []
+
+        def crop(pdf, page_number, rect, dst, dpi, pad):
+            self.crops.append((page_number, list(rect), dpi, pad))
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(b"png")
+            return dst
+        reader = ugs_equations.second_reader(call, make_ctx(0), SETTINGS | {"ocr_dpi": 300, "ocr_pad_pt": 4}, Path("r.pdf"), tmp, crop)
+        return reader, [{"index": int(i), "rect": r} for i, r in rects]
+
+    def test_each_equation_is_cropped_and_read_with_its_own_image_and_the_answer_is_returned_by_index(self):
+        call = Call({"latex": "a = b"}, {"latex": "c = d"})
+        reader, equations = self.make(call)
+        self.assertEqual(reader(5, equations), {1: "a = b", 2: "c = d"})
+        self.assertEqual(len(call.prompts), 2)
+        self.assertEqual([c[0] for c in self.crops], [5, 5])
+        self.assertTrue(all(i and len(i) == 1 and i[0].endswith(".png") for i in call.images))
+
+    def test_a_refused_equation_is_left_unread_and_the_others_go_on(self):
+        call = Call(NotRun("invalid", "bad"), {"latex": "c = d"})
+        reader, equations = self.make(call)
+        self.assertEqual(reader(5, equations), {2: "c = d"})
+
+    def test_an_unreachable_model_stops_the_step_and_an_equation_without_rectangle_is_not_read(self):
+        call = Call(NotRun("unreachable", "down"))
+        reader, equations = self.make(call, rects=(("1", [10, 20, 100, 40]),))
+        with self.assertRaises(NotRun):
+            reader(5, equations)
+        call2 = Call()
+        reader2, _ = self.make(call2)
+        self.assertEqual(reader2(5, [{"index": 1, "rect": None}]), {})
+        self.assertEqual(call2.prompts, [])
 
 
 class CheckMarkdownTests(unittest.TestCase):

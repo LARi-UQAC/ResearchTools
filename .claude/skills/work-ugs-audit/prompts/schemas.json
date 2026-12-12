@@ -668,5 +668,16 @@
         "type": "string"
       }
     }
+  },
+  "equation_read": {
+    "type": "object",
+    "required": [
+      "latex"
+    ],
+    "properties": {
+      "latex": {
+        "type": "string"
+      }
+    }
   }
 }

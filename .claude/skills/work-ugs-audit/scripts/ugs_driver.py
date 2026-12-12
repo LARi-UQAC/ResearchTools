@@ -37,6 +37,8 @@ from ugs_run import STEPS, DEFAULT_LANGUAGE, run_report, prepare_report_sections
 import formula_ocr
 import page_coverage
 import page_scope
+import pdf_annex
+import ugs_assemble
 import ugs_equations
 import ugs_sections
 from ugs_blocked import blocked_lines, format_entry
@@ -64,17 +66,17 @@ CRITERIA_FILE = _SKILLS / "figure-review" / "assets" / "figure_criteria.json"
 LANGUAGE_TABLE = _SKILLS / "language-review" / "assets" / "language_categories.json"
 WORK_FOLDER_NAME = "_correction"
 SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections",
-                "sections_similar", "sections_uncovered", "equation_transcribe", "equation_check", "review_chunk", "review_element",
+                "sections_similar", "sections_uncovered", "equation_transcribe", "equation_check", "equation_read", "review_chunk", "review_element",
                 "review_confirm", "review_summary", "review_audit"]
 STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor", "equations": "vision",
-             "review": "grader", "review_vision": "vision", "review_audit": "auditor"}
+             "review": "grader", "review_vision": "vision", "review_audit": "auditor", "equation_reader": "equation_reader"}
 SECTIONS_MAP_NAME = "sections_map.md"
 SECTION_STEPS = ("grade", "audit", "review", "assemble")  # the steps that read the sections of a report
 ASSIGN_RE = re.compile(r"^(R\d+):(I\d+)=(S\d+(?:,S\d+)*|none)$")
 TEXT_RUBRIC_SUFFIXES = (".md", ".txt", ".pdf")
 REQUIRED_CONFIG_KEYS = [
     "driver.unreachable_retries", "driver.unreachable_pause_s",
-    "roles.grader", "roles.auditor", "roles.vision", "driver.reply_reserve_tokens", "driver.request_timeout_s",
+    "roles.grader", "roles.auditor", "roles.vision", "roles.equation_reader", "driver.reply_reserve_tokens", "driver.request_timeout_s",
     "driver.audit_retries", "driver.max_image_bytes", "driver.image_tokens_fallback",
     "grade.invalid_answer_retries", "select.min_word_len", "references.quote_chars", "references.url_timeout_s",
     "references.max_retries", "batch.outlier_z", "annotation.colors",
@@ -1015,7 +1017,7 @@ def cmd_run(args, call, fetch, window, count) -> int:
         if only_steps is None or set(only_steps) & set(SECTION_STEPS):
             # Plan 44 Task 0b: the equations are made exact in the page text before the sections are located and graded.
             # a report with no page to settle prints nothing, so the lines of a run keep their exact form
-            _show_equations([s for s in _settle_equations(work, reports, wanted, ids, calls["equations"], ctx) if s["pages"]])
+            _show_equations([s for s in _settle_equations(work, reports, wanted, ids, calls["equations"], ctx, reader_call=calls["equation_reader"]) if s["pages"]])
             # Plan 41 (owner, 2026-12-07): before any grading the owner sees the section of every item, and an item with
             # no section is confirmed or assigned first. Nothing is graded while a report waits for that.
             summaries = _settle_sections(work, wanted, current, rubric, calls["grade"], ctx)
@@ -1183,11 +1185,14 @@ def _ocr_service(settings: Dict[str, Any]) -> "formula_ocr.Service":
         port = int(pdf2md_settings.load_pipeline_config()["port"])
     except Exception as error:  # noqa: BLE001 - named, never a silent default (R3)
         raise DriverError(f"equation OCR: the pdf2md pipeline port cannot be read ({type(error).__name__})") from None
-    return formula_ocr.Service(settings, port)
+    def free_gpu() -> int:
+        import ollama_bridge  # the owner of the daemon address (R2); on the path since the bridge deps were built
+        return formula_ocr.unload_ollama(ollama_bridge.OLLAMA_HOST, settings["ocr_timeout_s"])
+    return formula_ocr.Service(settings, port, free_gpu=free_gpu)
 
 
 def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[str, str], call: Callable, ctx: StepContext,
-                      only_pages: Optional[List[int]] = None) -> List[dict]:
+                      only_pages: Optional[List[int]] = None, reader_call: Optional[Callable] = None) -> List[dict]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -1206,6 +1211,8 @@ def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[st
         call (Callable): the vision call, call(prompt, schema, images=None) -> dict.
         ctx (StepContext): the step context.
         only_pages (list or None): restrict the step to these pages (a measure on one page).
+        reader_call (Callable or None): the call of the equation reader role (a second independent vision reader, owner
+            2026-12-12); used when `equations.qwen_reader` is on, and None then reads as no second reader.
 
     Outputs:
         summaries (list): per report the counts of ugs_equations.counts and `status` (done or not_run).
@@ -1221,7 +1228,8 @@ def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[st
     try:
         for report_id in wanted:
             saved = ugs_equations.load_document(work / report_id / ugs_equations.EQUATIONS_NAME)
-            if only_pages is None and saved.get("complete") and not any(ugs_equations.lacks_ocr(r) for r in saved.get("pages", {}).values()):
+            second_on = bool(settings["qwen_reader"] and reader_call is not None)
+            if only_pages is None and saved.get("complete") and not any(ugs_equations.lacks_ocr(r, second_on) for r in saved.get("pages", {}).values()):
                 summaries.append(dict(ugs_equations.counts(saved), report_id=report_id, status="done"))
                 continue
             service = service or _ocr_service(settings)  # every equation is validated by the specialised model (owner, 2026-12-12)
@@ -1231,7 +1239,9 @@ def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[st
                                                        symbols, fit, only_pages,
                                                        lambda number, record: _say(f"{report_id}  equations  p{number}: "
                                                                                    f"{len(record.get('equations', []))} equations, {record['status']}"),
-                                                       ocr_reader=service.reader_for(reports / ids[report_id], work / report_id))
+                                                       ocr_reader=service.reader_for(reports / ids[report_id], work / report_id),
+                                                       second_reader=ugs_equations.second_reader(reader_call, ctx, settings, reports / ids[report_id],
+                                                                                                 work / report_id) if second_on else None)
             except page_coverage.CoverageError:
                 continue  # no report_meta.json: an old folder, nothing to read
             except formula_ocr.OcrUnavailable as error:
@@ -1298,7 +1308,8 @@ def cmd_equations(args, call, window, count) -> int:
     model_call, model_window, model_count = _inputs(call, window, count, config, work)
     ctx = _context(config, model_window, model_count, None)
     vision_call = lambda prompt, schema, images=None: model_call("vision", prompt, schema, images)  # noqa: E731
-    summaries = _settle_equations(work, reports, wanted, ids, vision_call, ctx, only_pages)
+    reader_call = lambda prompt, schema, images=None: model_call("equation_reader", prompt, schema, images)  # noqa: E731
+    summaries = _settle_equations(work, reports, wanted, ids, vision_call, ctx, only_pages, reader_call)
     _show_equations(summaries)
     return EXIT_OK if all(summary["status"] == "done" for summary in summaries) else EXIT_NOT_RUN
 
@@ -1464,6 +1475,63 @@ def _parse_no_content(values: Optional[List[str]], ids: Dict[str, str], work: Pa
         except (page_scope.PageScopeError, page_coverage.CoverageError) as error:
             raise DriverError(f"--no-content {report_id}: {error}") from None
     return found
+
+
+def cmd_annex(args) -> int:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Put an annex the owner edited back at the end of the annotated report (owner, 2026-12-12). `assemble` keeps the annex
+        as `annex.html` and its position as `annex.json` in the loop folder of the report; the owner edits the HTML in a text
+        editor and this command lays it out again in place of the old annex, with no model call and no other step.
+
+    Inputs:
+        args (Namespace): `work`, `report` (a report id), `loop` (default the current loop), `html` (a file to use instead of
+            the loop folder's annex.html, which then becomes that file's copy), `dry_run`.
+
+    Outputs:
+        code (int): 0 when the annex was replaced (or would be, in a dry run).
+
+    Raises:
+        DriverError: not a prepared work folder, an unknown report or loop, no annotated.pdf, annex.json or HTML file, an
+            HTML file that cannot be read, or a PDF that cannot be rewritten (the original is then untouched).
+    --------------------------------------------------------------------------
+    """
+    work = _work_dir(Path(args.work))
+    loop = args.loop if args.loop is not None else _current_loop(work)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", args.report):
+        raise DriverError("unknown report id")
+    folder = (work / f"loop-{loop}" / args.report).resolve()
+    if work not in folder.parents or not folder.is_dir():  # R24: the report folder of this loop, inside the work folder
+        raise DriverError("unknown report or loop: no folder for it in the work folder")
+    pdf = folder / "annotated.pdf"
+    meta_path = folder / ugs_assemble.ANNEX_META_NAME
+    if not pdf.is_file() or not meta_path.is_file():
+        raise DriverError("no annotated report with a recorded annex: run the assemble step first")
+    meta = _read_json(meta_path, "annex position")
+    first_page = meta.get("first_page") if isinstance(meta, dict) else None
+    if not isinstance(first_page, int):
+        raise DriverError("the annex position file is not usable: run the assemble step again")
+    source = Path(args.html) if args.html else folder / ugs_assemble.ANNEX_HTML_NAME
+    try:
+        html_text = source.read_text(encoding="utf-8")
+    except OSError:
+        raise DriverError("the annex HTML file cannot be read: edit annex.html in the loop folder or give --html") from None
+    if not html_text.strip():
+        raise DriverError("the annex HTML file is empty")
+    if args.dry_run:
+        _emit({"dry_run": True, "step": "annex", "report_id": args.report, "loop": loop, "first_page": first_page})
+        return EXIT_OK
+    try:
+        pages = pdf_annex.replace_annex(pdf, first_page, html_text)
+    except pdf_annex.AnnexError as error:
+        raise DriverError(str(error)) from None
+    batch_stats.write_json_atomic(meta_path, {"first_page": first_page, "pages": pages})
+    if args.html:  # the file given becomes the annex file, so the next edit starts from what is in the report
+        (folder / ugs_assemble.ANNEX_HTML_NAME).write_text(html_text, encoding="utf-8", newline="\n")
+    _emit({"step": "annex", "report_id": args.report, "loop": loop, "first_page": first_page, "annex_pages": pages})
+    _say(f"{args.report}  annex replaced: {pages} pages from page {first_page}")
+    return EXIT_OK
 
 
 def cmd_sections(args, call, window, count) -> int:
@@ -1781,6 +1849,12 @@ def _parser() -> argparse.ArgumentParser:
     equations.add_argument("--pages", default=None, help="a comma list of page numbers, for example 13,14")
     equations.add_argument("--check", action="store_true",
                            help="read the equations back from the page files and say, as numbers, whether each stands there once as settled")
+    annex = sub.add_parser("annex", help="put an annex you edited (annex.html of the loop folder) back at the end of the "
+                                         "annotated report, with no model call")
+    annex.add_argument("--work", required=True)
+    annex.add_argument("--report", required=True, help="the report id, for example R01")
+    annex.add_argument("--loop", type=int, default=None, help="default: the current loop")
+    annex.add_argument("--html", default=None, help="an HTML file to use instead of annex.html of the loop folder")
     batch = sub.add_parser("batch")
     batch.add_argument("--work", required=True)
     batch.add_argument("--loop", type=int, required=True)
@@ -1797,7 +1871,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument("--type", default=None, help="required for a new work folder")
     auto.add_argument("--work", default=None)
     auto.add_argument("--ignore-gpu", action="store_true", help="go on when another program holds the graphics card")
-    for command in (prep, run, sec, equations, batch, status, auto, pre):
+    for command in (prep, run, sec, equations, annex, batch, status, auto, pre):
         command.add_argument("--dry-run", action="store_true")
         command.add_argument("--json", action="store_true", help="the output is always JSON lines")
     return parser
@@ -1871,6 +1945,8 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
             return cmd_run(args, call, fetch, window, count)
         if args.command == "sections":
             return cmd_sections(args, call, window, count)
+        if args.command == "annex":
+            return cmd_annex(args)
         if args.command == "equations":
             return cmd_equations(args, call, window, count)
         if args.command == "preflight":

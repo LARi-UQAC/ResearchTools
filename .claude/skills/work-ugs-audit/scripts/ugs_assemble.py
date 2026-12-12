@@ -1,4 +1,5 @@
 import json
+import fitz  # the annotated copy is read for its page count before the annex is appended
 from decimal import Decimal
 import re
 import os
@@ -958,6 +959,8 @@ def run_report_checks(src_pdf: Path, source_dir: Path, pages: List[str]) -> Tupl
 
 
 CITATIONS_FILE_NAME = "citations.json"
+ANNEX_HTML_NAME = "annex.html"  # the annex as laid out, editable by the owner
+ANNEX_META_NAME = "annex.json"  # where the annex starts in annotated.pdf and its page count
 
 
 CITING_VERDICT_CRITERION = "cited_with_content"
@@ -1246,7 +1249,15 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
                            + "\n" + render_review(review, apply_review, labels)
                            + "\n" + render_language_count(count_doc, {code: language_class_label(code, language) for code in (count_doc or {}).get("by_class", {})}, labels),
                            history=history)
+    # Owner 2026-12-12: the annex is kept as a file the owner can edit and put back (ugs_driver.py annex).
+    first_annex_page = None
+    if dst_pdf.is_file():  # annotate always writes it; a test that replaces annotate may not
+        with fitz.open(str(dst_pdf)) as annotated:
+            first_annex_page = annotated.page_count + 1
+    _atomic_write_text(report_dir / ANNEX_HTML_NAME, html_text)
     annex_pages = append_annex(dst_pdf, html_text)
+    if first_annex_page is not None:
+        _atomic_write_text(report_dir / ANNEX_META_NAME, json.dumps({"first_page": first_annex_page, "pages": annex_pages}))
 
     return {
         "report_id": report_id,

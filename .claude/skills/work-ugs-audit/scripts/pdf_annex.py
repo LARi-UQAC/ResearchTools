@@ -1219,6 +1219,46 @@ def build_html(template: str, rows: str, report_id: str, loop: int, total: Optio
     return PLACEHOLDER_RE.sub(lambda match: replacements[match.group(1)], template)
 
 
+def replace_annex(pdf: Path, first_page: int, html: str) -> int:
+    """
+    Purpose: Put an edited annex in place of the old one: the pages from `first_page` on are removed from a copy of the PDF, the
+        new annex is appended to the copy, and the copy replaces the file only when it is complete.
+    Details: The annotated report is never left without its annex by a failure: the original file stays as it was until the
+        new one is whole. A PDF held open by a viewer cannot be replaced on Windows, which is named in the error.
+    Inputs:
+        pdf: Path - the annotated PDF, report pages then annex.
+        first_page: int - the 1-based page where the old annex starts (annex.json), at least 2: the report keeps its first page.
+        html: str - the new annex, as append_annex lays it out.
+    Outputs:
+        int - the number of annex pages now at the end of the PDF.
+    Raises:
+        AnnexError: first_page is below 2 or after the page following the last, the PDF cannot be read, or it cannot be replaced.
+    """
+    try:
+        with fitz.open(str(pdf)) as doc:
+            count = doc.page_count
+            if first_page < 2 or first_page > count + 1:
+                raise AnnexError(f"the annex cannot start at page {first_page} of a PDF of {count} pages")
+            if first_page <= count:
+                doc.delete_pages(first_page - 1, count - 1)
+            copy = Path(pdf).with_name(Path(pdf).name + ".new")
+            doc.save(str(copy))
+    except (RuntimeError, ValueError, OSError) as error:
+        if isinstance(error, AnnexError):
+            raise
+        raise AnnexError(f"the PDF cannot be read or written ({type(error).__name__})") from error
+    try:
+        added = append_annex(copy, html)
+        copy.replace(pdf)
+    except OSError as error:
+        copy.unlink(missing_ok=True)
+        raise AnnexError("the annotated PDF cannot be replaced: close it in the PDF viewer and run the command again") from error
+    except Exception:
+        copy.unlink(missing_ok=True)
+        raise
+    return added
+
+
 def append_annex(pdf: Path, html: str) -> int:
     """
     Purpose: Append the HTML annex to the PDF.

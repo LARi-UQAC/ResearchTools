@@ -40,6 +40,8 @@ EQUATIONS_NAME = "equations.json"
 BACKUP_DIR = "equations_backup"
 MODEL_IMAGES_DIR = "model_images"
 SETTING_KEYS = {"min_agreement": "equations.min_agreement", "ocr_min_agreement": "equations.ocr_min_agreement",
+                "qwen_reader": "equations.qwen_reader", "qwen_min_agreement": "equations.qwen_min_agreement",
+                "min_confirmations": "equations.min_confirmations",
                 "ocr_dpi": "equations.ocr_dpi", "ocr_pad_pt": "equations.ocr_pad_pt", "ocr_timeout_s": "equations.ocr_timeout_s",
                 "ocr_start_timeout_s": "equations.ocr_start_timeout_s", "max_latex_chars": "equations.max_latex_chars",
                 "max_length_ratio": "equations.max_length_ratio", "dpi": "equations.dpi"}
@@ -192,7 +194,7 @@ def _equation_block(equations: List[dict]) -> str:
 
 def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, call: Callable, ctx: StepContext,
                 language: str, settings: Dict[str, Any], symbols: Dict[str, str],
-                ocr: Optional[Dict[int, str]] = None) -> Tuple[str, dict]:
+                ocr: Optional[Dict[int, str]] = None, second: Optional[Dict[int, str]] = None) -> Tuple[str, dict]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -219,6 +221,10 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
             no longer confirms itself. An equation is `verified` when the OCR reading agrees with the text layer or with the
             transcription at `equations.ocr_min_agreement`, and then the OCR reading is what the page says; otherwise the
             text layer string stays and the equation is `needs_review`. None keeps the second look (no OCR available).
+        second (Dict[int, str] | None): the reading of a second independent reader, a vision model chosen by the resolver
+            (second_reader), index to LaTeX. It is judged like the OCR at `equations.qwen_min_agreement`, and an equation is
+            verified when `equations.min_confirmations` of the readers given agree (never more than the readers given). The
+            page then says the MinerU reading when MinerU agreed, otherwise the second reader's. None means no second reader.
 
     Outputs:
         tuple: the new markdown (unchanged when nothing was written) and the page record: status (`done` or `not_run`
@@ -247,20 +253,29 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
             passed.append((equation["index"], latex))
     confirmed = set()
     final: Dict[int, str] = {}
-    ocr_info: Dict[int, Tuple[Optional[str], Optional[float]]] = {}
-    if ocr is not None:  # the specialised model is the check: the transcription alone never verifies an equation
+    readers = [(name, readings, settings[key]) for name, readings, key in (("mineru", ocr, "ocr_min_agreement"),
+                                                                           ("qwen", second, "qwen_min_agreement"))
+               if readings is not None]
+    reading_info: Dict[Tuple[str, int], Tuple[Optional[str], Optional[float]]] = {}
+    confirmed_by: Dict[int, List[str]] = {}
+    if readers:  # independent readers are the check: the transcription alone never verifies an equation
+        needed = max(1, min(settings["min_confirmations"], len(readers)))
         for equation in equations:
-            reading = (ocr.get(equation["index"]) or "").strip()
             latex = (by_index.get(equation["index"]) or {}).get("latex", "").strip()
-            if not reading:
-                ocr_info[equation["index"]] = (None, None)
-                continue
-            scores = [agreement(equation["text"], reading, symbols)] + ([agreement(latex, reading, symbols)] if latex else [])
-            best = max(scores)
-            ocr_info[equation["index"]] = (reading, round(best, 3))
-            if best >= settings["ocr_min_agreement"] and len(reading) <= settings["max_latex_chars"]:
+            agreeing: Dict[str, str] = {}
+            for name, readings, threshold in readers:
+                reading = (readings.get(equation["index"]) or "").strip()
+                if not reading:
+                    reading_info[(name, equation["index"])] = (None, None)
+                    continue
+                scores = [agreement(equation["text"], reading, symbols)] + ([agreement(latex, reading, symbols)] if latex else [])
+                reading_info[(name, equation["index"])] = (reading, round(max(scores), 3))
+                if max(scores) >= threshold and len(reading) <= settings["max_latex_chars"]:
+                    agreeing[name] = reading
+            confirmed_by[equation["index"]] = list(agreeing)
+            if len(agreeing) >= needed:
                 confirmed.add(equation["index"])
-                final[equation["index"]] = reading
+                final[equation["index"]] = agreeing.get("mineru") or agreeing["qwen"]
     elif passed:
         block = "\n".join(f"{index}: {latex}" for index, latex in passed)
         check_prompt = fill(ctx.prompts["equation_check"], {"TRANSCRIPTIONS": block})
@@ -288,8 +303,13 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
                         "after": after, "latex": latex or None, "status": STATUS_VERIFIED if verified else STATUS_REVIEW,
                         "number_layer": ".".join(map(str, equation["number"])) if equation["number"] else None,
                         "number_model": number_model,
-                        "ocr_latex": ocr_info.get(equation["index"], (None, None))[0],
-                        "ocr_agreement": ocr_info.get(equation["index"], (None, None))[1]})
+                        "ocr_latex": reading_info.get(("mineru", equation["index"]), (None, None))[0],
+                        "ocr_agreement": reading_info.get(("mineru", equation["index"]), (None, None))[1]})
+        if second is not None:
+            records[-1].update(qwen_latex=reading_info.get(("qwen", equation["index"]), (None, None))[0],
+                               qwen_agreement=reading_info.get(("qwen", equation["index"]), (None, None))[1])
+        if readers:
+            records[-1]["confirmed_by"] = confirmed_by.get(equation["index"], [])
         written.append(dict(equation, text=after))
     next_index = max(indexes, default=0)
     for extra in answer["extra"]:
@@ -307,6 +327,63 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
     return new_markdown, {"status": PAGE_DONE, "equations": records, "candidates": len(candidates)}
 
 
+def second_reader(call: Callable, ctx: StepContext, settings: Dict[str, Any], pdf_path: Path, report_dir: Path,
+                  crop: Optional[Callable] = None) -> Callable[[int, List[dict]], Dict[int, str]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the reader of the second independent model (owner, 2026-12-12): for each equation of a page it crops the equation from
+        the PDF, as formula_ocr does for MinerU, shows that crop alone to a vision model and takes the LaTeX it reads. The model
+        is the one the resolver names for the role `roles.equation_reader`; nothing here names a tag (R2).
+
+    Details:
+        One call per equation, so the reading never sees the text layer or the other readers' answers. An equation the model
+        answers in no usable form after the retries is left unread (None), and the others go on. An unreachable or unadopted
+        model is not a refusal of one equation and stops the step.
+
+    Inputs:
+        call (Callable): call(prompt, schema, images=None) -> dict, the call of the equation reader role.
+        ctx (StepContext): the prompt and schema `equation_read` and grade_retries.
+        settings (Dict[str, Any]): ocr_dpi and ocr_pad_pt, the crop of the OCR being reused.
+        pdf_path (Path): the report PDF.
+        report_dir (Path): the report folder; the crops go to model_images/second/.
+        crop (Callable | None): crop_equation, injected by tests; None imports formula_ocr.crop_equation.
+
+    Outputs:
+        Callable: reader(page, equations) -> {index: LaTeX}, the equations having an `index` and a `rect`.
+
+    Raises:
+        NotRun: (from the reader) a refusal that is not retryable, such as an unreachable or unadopted model.
+    --------------------------------------------------------------------------
+    """
+    if crop is None:
+        import formula_ocr
+        crop = formula_ocr.crop_equation
+
+    def validate(answer: Any) -> Tuple[Optional[dict], Optional[str]]:
+        if not isinstance(answer, dict) or not isinstance(answer.get("latex"), str):
+            return None, "the answer needs the key latex, a text"
+        return answer, None
+
+    def reader(page: int, equations: List[dict]) -> Dict[int, str]:
+        readings: Dict[int, str] = {}
+        for equation in equations:
+            if not equation.get("rect"):
+                continue
+            target = report_dir / MODEL_IMAGES_DIR / "second" / f"eq_p{page:03d}_{equation['index']}.png"
+            image = crop(pdf_path, page, equation["rect"], target, settings["ocr_dpi"], settings["ocr_pad_pt"])
+            try:
+                answer = ugs_ask.ask(call, ctx.prompts["equation_read"], ctx.schemas["equation_read"], [str(image)], ctx, validate)
+            except NotRun as error:
+                if error.kind not in PAGE_REFUSAL_KINDS:
+                    raise
+                continue
+            if answer is not None and answer["latex"].strip():
+                readings[equation["index"]] = answer["latex"].strip()
+        return readings
+    return reader
+
+
 def load_document(path: Path) -> dict:
     """Purpose: Read the saved equations.json of a report. Inputs: path (Path). Outputs: dict, an empty document when none."""
     try:
@@ -321,7 +398,8 @@ def load_document(path: Path) -> dict:
 def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable, ctx: StepContext, language: str,
                   settings: Dict[str, Any], symbols: Dict[str, str], fit: Dict[str, Any],
                   only_pages: Optional[List[int]] = None, on_page: Optional[Callable[[int, dict], None]] = None,
-                  ocr_reader: Optional[Callable[[int, List[dict]], Dict[int, str]]] = None) -> dict:
+                  ocr_reader: Optional[Callable[[int, List[dict]], Dict[int, str]]] = None,
+                  second_reader: Optional[Callable[[int, List[dict]], Dict[int, str]]] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -349,6 +427,8 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
             LaTeX, the independent reading of the specialised model (formula_ocr). When given, a page settled before the OCR
             existed (an equation with a rectangle and no `ocr_latex`) is settled again from its original markdown, and every
             equation is validated by the OCR. None keeps the second look of the vision model.
+        second_reader (Callable | None): the same shape as ocr_reader for the second independent reader (second_reader()); a page
+            settled before it existed is settled again.
 
     Outputs:
         dict: the equations.json document: `report_id`, `pages` (page number as text to its record) and `complete`.
@@ -373,7 +453,7 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
             if number in skip or (only_pages is not None and number not in only_pages):
                 continue
             saved = document["pages"].get(str(number), {})
-            if saved.get("status") == PAGE_DONE and not (ocr_reader and lacks_ocr(saved)):
+            if saved.get("status") == PAGE_DONE and not ((ocr_reader or second_reader) and lacks_ocr(saved, second_reader is not None)):
                 continue
             page = pdf[number - 1]
             page_dict = page.get_text("dict")
@@ -392,8 +472,11 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
             backup = report_dir / BACKUP_DIR / page_file.name
             markdown = backup.read_text(encoding="utf-8") if saved and backup.is_file() else current  # settled again: from the original
             try:
-                readings = ocr_reader(number, [{"index": e["index"], "rect": e["rect"]} for e in found["equations"]]) if ocr_reader else None
-                new_markdown, record = settle_page(page_dict, number, markdown, image, call, ctx, language, settings, symbols, ocr=readings)
+                listed = [{"index": e["index"], "rect": e["rect"]} for e in found["equations"]]
+                readings = ocr_reader(number, listed) if ocr_reader else None
+                second_readings = second_reader(number, listed) if second_reader else None
+                new_markdown, record = settle_page(page_dict, number, markdown, image, call, ctx, language, settings, symbols,
+                                                   ocr=readings, second=second_readings)
             except NotRun as error:
                 if error.kind not in PAGE_REFUSAL_KINDS:
                     raise
@@ -420,9 +503,18 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
     return document
 
 
-def lacks_ocr(record: dict) -> bool:
-    """True when a settled page holds an equation with a rectangle that the OCR never read (it was settled before the OCR existed)."""
-    return any(e.get("rect") and "ocr_latex" not in e for e in record.get("equations", []))
+def lacks_ocr(record: dict, second: bool = False) -> bool:
+    """
+    Purpose: Tell whether a settled page holds an equation with a rectangle that a reader never read (it was settled before that
+        reader existed).
+    Inputs:
+        record (dict): the page record of equations.json.
+        second (bool): True when a second reader is in use, so an equation with no `qwen_latex` key was never read by it
+            (a key holding None means it was asked and could not read).
+    Outputs:
+        bool
+    """
+    return any(e.get("rect") and ("ocr_latex" not in e or (second and "qwen_latex" not in e)) for e in record.get("equations", []))
 
 
 def check_markdown(work_dir: Path, report_id: str, document: dict, digits: int) -> Dict[str, Any]:

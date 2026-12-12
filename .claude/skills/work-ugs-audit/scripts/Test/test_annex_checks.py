@@ -354,6 +354,24 @@ class TestAssembleChecks(unittest.TestCase):
         self.assertNotIn("signature_table", note)
         self.assertEqual(ugs_assemble.build_excluded_note([], labels), "")
 
+    def test_every_reason_the_code_can_write_has_a_label_in_both_languages(self):
+        """
+        Purpose: An excluded page the owner marked (page_scope) must not stop the assemble step for want of a label (measured
+            2026-12-12 on R01: ValueError no label for the excluded reason 'owner_no_content').
+        Inputs: none.
+        Outputs: none (assertions).
+        Raises: AssertionError when a reason code has no label, or the note shows the raw code.
+        """
+        import page_roles
+        import page_scope
+        codes = [page_roles.ROLE_COVER, page_roles.ROLE_SIGNATURE, page_roles.ROLE_VERSION, page_scope.NO_CONTENT_REASON]
+        for language in ("fr", "en"):
+            labels = _labels(language)
+            for code in codes:
+                self.assertIn(code, labels["excluded_reason_values"], f"{language}: {code}")
+            note = ugs_assemble.build_excluded_note([{"page": 90, "reason": page_scope.NO_CONTENT_REASON}], labels)
+            self.assertNotIn(page_scope.NO_CONTENT_REASON, note)
+
 
 class TestCitationPlacement(unittest.TestCase):
     """N5: a row of checks.json and one annotation per misplaced citation, labels in the report language."""

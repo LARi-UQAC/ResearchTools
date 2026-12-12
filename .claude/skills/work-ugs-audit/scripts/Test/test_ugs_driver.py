@@ -1448,7 +1448,80 @@ class EquationModel(FakeModel):
             if self.fail_with is not None:
                 raise self.fail_with
             return {"equations": [], "extra": [{"latex": "z = 2", "number": "3", "after_text": ""}]}
+        if schema == SCHEMAS["equation_read"]:
+            self.calls.append((kind, prompt))
+            return {"latex": "z = 2"}
         return super().__call__(kind, prompt, schema, images)
+
+
+class AnnexCommandTests(unittest.TestCase):
+    """Owner 2026-12-12: `annex` puts an edited annex.html back at the end of the annotated report."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.work = self.tmp / "_correction"
+        self.loop_dir = self.work / "loop-1" / "R01"
+        self.loop_dir.mkdir(parents=True)
+        (self.work / "rubric.json").write_text("{}", encoding="utf-8")
+        (self.work / "ledger.md").write_text("", encoding="utf-8")
+        (self.work / "loop_state.json").write_text('{"loop": 1}', encoding="utf-8")
+        self.pdf = self.loop_dir / "annotated.pdf"
+        make_report(self.pdf, [{"text": "Body page of the report"}])
+        import pdf_annex
+        html_text = "<html><body><p>First annex text</p></body></html>"
+        pages = pdf_annex.append_annex(self.pdf, html_text)
+        (self.loop_dir / "annex.html").write_text(html_text, encoding="utf-8")
+        (self.loop_dir / "annex.json").write_text(json.dumps({"first_page": 2, "pages": pages}), encoding="utf-8")
+
+    def annex(self, *extra):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["annex", "--work", str(self.work), "--report", "R01", *extra])
+        return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line.strip().startswith("{")]
+
+    def pdf_text(self):
+        import fitz
+        with fitz.open(str(self.pdf)) as doc:
+            return "\n".join(page.get_text() for page in doc)
+
+    def test_an_edited_annex_html_replaces_the_annex_in_the_annotated_report(self):
+        (self.loop_dir / "annex.html").write_text("<html><body><p>My own annex text</p></body></html>", encoding="utf-8")
+        code, lines = self.annex()
+        self.assertEqual(code, 0)
+        self.assertEqual((lines[-1]["step"], lines[-1]["report_id"]), ("annex", "R01"))
+        text = self.pdf_text()
+        self.assertIn("My own annex text", text)
+        self.assertNotIn("First annex text", text)
+        self.assertIn("Body page of the report", text)
+        self.assertNotIn("My own annex text", json.dumps(lines))  # the JSON line holds numbers only
+
+    def test_a_html_file_given_by_the_owner_is_used_and_then_kept_as_the_annex_file(self):
+        other = self.tmp / "mine.html"
+        other.write_text("<html><body><p>Annex from another document</p></body></html>", encoding="utf-8")
+        code, _ = self.annex("--html", str(other))
+        self.assertEqual(code, 0)
+        self.assertIn("Annex from another document", self.pdf_text())
+        self.assertIn("Annex from another document", (self.loop_dir / "annex.html").read_text(encoding="utf-8"))
+
+    def test_a_dry_run_changes_nothing(self):
+        (self.loop_dir / "annex.html").write_text("<html><body><p>My own annex text</p></body></html>", encoding="utf-8")
+        before = self.pdf.read_bytes()
+        code, _ = self.annex("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.pdf.read_bytes(), before)
+
+    def test_refusals_leave_the_report_untouched(self):
+        before = self.pdf.read_bytes()
+        (self.loop_dir / "annex.json").unlink()
+        self.assertEqual(self.annex()[0], 2)  # annex position unknown: assemble first
+        (self.loop_dir / "annex.json").write_text('{"first_page": 2, "pages": 1}', encoding="utf-8")
+        (self.loop_dir / "annex.html").unlink()
+        self.assertEqual(self.annex()[0], 2)  # no annex file
+        self.assertEqual(self.annex("--html", str(self.tmp / "absent.html"))[0], 2)
+        code = ugs_driver.main(["annex", "--work", str(self.work), "--report", "R99"])
+        self.assertEqual(code, 2)
+        self.assertEqual(self.pdf.read_bytes(), before)
 
 
 class EquationsCommandTests(unittest.TestCase):
@@ -1608,10 +1681,12 @@ class EquationsCommandTests(unittest.TestCase):
         def close(self):
             self.closed = True
 
-    def settled_document(self, with_ocr):
+    def settled_document(self, with_ocr, with_second=True):
         equation = {"index": 1, "rect": [1.0, 2.0, 3.0, 4.0], "before": "a", "after": "a", "status": "verified"}
         if with_ocr:
             equation["ocr_latex"] = "a"
+            if with_second:
+                equation["qwen_latex"] = "a"
         return {"report_id": "R01", "complete": True, "pages": {"1": {"status": "done", "equations": [equation], "candidates": 0}}}
 
     def test_every_equation_is_validated_by_the_ocr_service_which_is_closed_after_the_step(self):
@@ -1649,6 +1724,41 @@ class EquationsCommandTests(unittest.TestCase):
                         patch("ugs_driver.ugs_equations.settle_report", return_value=self.settled_document(True)) as settle:
                     self.equations()
                 self.assertEqual(settle.call_count, expected_calls)
+
+    def test_the_second_reader_is_built_on_the_equation_reader_role_and_given_to_the_step(self):
+        # owner 2026-12-12: a Qwen vision model chosen by the resolver reads each equation crop in addition to MinerU
+        self.add_plain()
+        self.prepare()
+        document = {"report_id": "R01", "complete": True, "pages": {}}
+        built = []
+        with patch("ugs_driver._ocr_service", return_value=self.FakeOcrService()), \
+                patch("ugs_driver.ugs_equations.second_reader", side_effect=lambda call, *a, **k: built.append(call) or (lambda page, eqs: {})), \
+                patch("ugs_driver.ugs_equations.settle_report", return_value=document) as settle:
+            self.equations()
+        self.assertIsNotNone(settle.call_args.kwargs["second_reader"])
+        built[0]("prompt", SCHEMAS["equation_read"], ["x.png"])
+        self.assertIn("equation_reader", [kind for kind, _ in self.model.calls])
+
+    def test_the_second_reader_can_be_switched_off_by_the_configuration(self):
+        self.add_plain()
+        self.prepare()
+        real = ugs_driver.ugs_equations.load_settings
+        document = {"report_id": "R01", "complete": True, "pages": {}}
+        with patch("ugs_driver._ocr_service", return_value=self.FakeOcrService()), \
+                patch("ugs_driver.ugs_equations.load_settings", side_effect=lambda *a, **k: dict(real(*a, **k), qwen_reader=False)), \
+                patch("ugs_driver.ugs_equations.settle_report", return_value=document) as settle:
+            self.equations()
+        self.assertIsNone(settle.call_args.kwargs["second_reader"])
+
+    def test_a_report_read_by_the_ocr_but_not_by_the_second_reader_is_settled_again(self):
+        self.add_plain()
+        self.prepare()
+        path = self.work / "R01" / "equations.json"
+        path.write_text(json.dumps(self.settled_document(True, with_second=False)), encoding="utf-8")
+        with patch("ugs_driver._ocr_service", return_value=self.FakeOcrService()), \
+                patch("ugs_driver.ugs_equations.settle_report", return_value=self.settled_document(True)) as settle:
+            self.equations()
+        self.assertEqual(settle.call_count, 1)
 
     def test_a_measure_on_other_pages_does_not_settle_the_report_for_the_full_run(self):
         # review round 2 of plan 44: `--pages 13` once marked the whole report complete and the next run skipped it

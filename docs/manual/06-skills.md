@@ -744,6 +744,14 @@ the model's guess of the item they belong to, and `sections --assign R01:I05=S12
 run line and a row of the annex give the counts. On the real R01 the counter named the pages 90 to 95, the annexes after the
 references, which no item had read.
 
+The annex is also kept as a file you can edit. `assemble` writes `loop-N/R01/annex.html` (the annex as it was laid out) and
+`annex.json` (the page where the annex starts and its page count) beside `annotated.pdf`. Edit the HTML in a text editor, then
+run `ugs_driver.py annex --work DIR --report R01`: the old annex pages are removed from a copy of the annotated report, the
+edited annex is laid out and appended, and the copy replaces `annotated.pdf` only when it is whole. `--html FILE` uses another
+file. A new `assemble` rewrites `annex.html`, so edit after the last one. Every equation is also read by a second independent
+vision model chosen through the resolver role `ugs-equation-reader`, in addition to MinerU2.5, and the page text keeps a reading
+only when enough readers agree with the text layer (`equations.min_confirmations`, provisional).
+
 Since 2026-12-09 (Issue 126) the annex ends with three citation validation tables, one for the references, one for the
 figures and one for the tables (`citation_table.py`, `reference_table.py`, `sentence_split.py`; `citations.json` and
 `references.json` hold numbers and flags only). A reference, a figure or a table is validated when the body cites it and

@@ -166,6 +166,12 @@ class TestFiguresRetry(RetryFixture):
         self.assertEqual((marks["figure F1"], marks["figure F2"], marks["figures"]), ("x", " ", " "))
         self.assertEqual(marks["assemble"], " ")
 
+    def test_the_review_is_opened_with_a_figure_because_the_review_reads_the_figures(self):
+        # review round 1 of plan 44: a done review stayed done while its figures changed under it
+        self.mark("review", "x")
+        self.reopen()
+        self.assertEqual(self.marks()["review"], " ")
+
     def test_a_figures_line_blocked_without_a_record_is_opened(self):
         # `vision_not_ok` leaves no record to remove: the next run judges the figures once vision is validated.
         self.write("figures.json", {"report_id": REPORT, "figures": [_figure_record("F1"), _figure_record("F2")],
@@ -202,6 +208,17 @@ class TestAuditRetry(RetryFixture):
         self.assertTrue(result["audit"])
         self.assertEqual(self.marks()["audit"], " ")
         self.assertEqual(self.read("grade.json"), before)
+
+    def test_the_review_is_reopened_with_the_audit_and_left_alone_when_nothing_upstream_opens(self):
+        self.write("grade.json", {"report_id": REPORT, "loop": 1, "items": [_grade_record("I01"), _grade_record("I02")]})
+        self.mark("review", "x")
+        self.mark("audit", "!", "not_run=1")
+        self.assertTrue(self.reopen()["review"])
+        self.assertEqual(self.marks()["review"], " ")
+        self.mark("review", "x")
+        self.mark("audit", "x")
+        self.assertFalse(self.reopen()["review"])
+        self.assertEqual(self.marks()["review"], "x")
 
     def test_a_done_audit_line_with_a_disagreement_note_is_not_reopened(self):
         # Plan 35: a disagreement leaves the line done, so a retry has nothing to open there.

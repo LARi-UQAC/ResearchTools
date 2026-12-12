@@ -577,6 +577,12 @@ class RenderReviewTests(unittest.TestCase):
         self.assertIn(self.en["review_none"], out)
         self.assertIn("3 units were not reviewed", out)
 
+    def test_items_too_large_for_the_window_are_named_apart_from_the_units_not_run(self):
+        state = {"deductions": {}, "counts": {"disagreed": 0, "not_run": 0, "skipped": 2}}
+        self.assertIn("2 items", pdf_annex.render_review(state, False, self.en))
+        self.assertIn("2", pdf_annex.render_review(state, False, self.fr))
+        self.assertNotIn("not reviewed", pdf_annex.render_review(state, False, self.en))
+
     def test_no_state_renders_nothing(self):
         self.assertEqual(pdf_annex.render_review(None, False, self.en), "")
 

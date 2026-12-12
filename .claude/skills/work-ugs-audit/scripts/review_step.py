@@ -118,12 +118,34 @@ def element_jobs(pages: List[str], figures_doc: Optional[dict], elements: Option
                          "page": page_key, "title": "", "figure_kind": "", "content": equation["after"],
                          "status": equation.get("status", ""), "image": str(page_image) if page_image.is_file() else None,
                          "passages": passages})
+    used: Dict[str, int] = {}
+    for job in jobs:  # the state is keyed by label, and by label and page when a caption number is repeated (a continued table)
+        key = job["label"] if job["label"] not in used else f"{job['label']} p{job['page']}"
+        while key in used:
+            key += "'"
+        used[key] = 1
+        job["key"] = key
     return jobs
+
+
+def natural(item_id: str) -> list:
+    """A sort key that orders I2 before I10: the digits of an id are compared as numbers."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", item_id)]
+
+
+def _stamp(*parts: Any) -> str:
+    """A short stamp of the inputs of one unit, so a unit done on other inputs is reviewed again."""
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+
+
+def _is_skipped(unit: dict) -> bool:
+    """A unit that cannot be reviewed whatever is retried (its section does not fit the window): named, never a block."""
+    return unit.get("status") != STATUS_DONE and unit.get("not_run") == [CODE_TOO_LARGE]
 
 
 def _item_of(page: int, sections: dict) -> Optional[str]:
     """The id of the first item whose section holds the page, or None when no item holds it."""
-    for item_id, entry in sorted((sections.get("items") or {}).items()):
+    for item_id, entry in sorted((sections.get("items") or {}).items(), key=lambda pair: natural(pair[0])):
         if entry.get("status") == "ok" and page in entry.get("pages", []):
             return item_id
     return None
@@ -196,35 +218,43 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
     item_elements = {iid: ugs_review.item_elements(rubric_items[iid], record, partial_weight) for iid, record in records.items()}
     first_page = min((min(e["pages"]) for e in (sections.get("items") or {}).values() if e.get("status") == "ok" and e.get("pages")), default=1)
     jobs = element_jobs(pages, figures_doc, elements, equations_doc, report_dir, settings["citation_min_words"], first_page)
-    for item_id, record in sorted(records.items()):  # phase A: the items
+    for item_id, record in sorted(records.items(), key=lambda pair: natural(pair[0])):  # phase A: the items
         entry = (sections.get("items") or {}).get(item_id)
-        if (state["items"].get(item_id) or {}).get("status") == STATUS_DONE or not entry or entry.get("status") != "ok":
+        if not entry or entry.get("status") != "ok":
+            continue
+        item_stamp = _stamp(rubric_items[item_id], record.get("elements"), entry.get("pages"))
+        saved_item = state["items"].get(item_id) or {}
+        if saved_item.get("status") == STATUS_DONE and saved_item.get("fingerprint") == item_stamp:
             continue
         try:
             chunks = _chunks(rubric_items[item_id], entry, headings, pages, ctx, checks)
         except review_checks.SectionTooLarge:
-            state["items"][item_id] = {"status": STATUS_NOT_RUN, "not_run": [CODE_TOO_LARGE], "pages": entry["pages"], "findings": []}
+            state["items"][item_id] = {"status": STATUS_NOT_RUN, "not_run": [CODE_TOO_LARGE], "pages": entry["pages"], "findings": [],
+                                       "fingerprint": item_stamp}
             save(state)
             continue
         results = [ugs_review.review_chunk(rubric_items[item_id], record, chunk, pages, calls["grader"], ctx, language, quote_settings,
                                            checks, _kinds_on(jobs, chunk), partial_weight) for chunk in chunks]
-        state["items"][item_id] = ugs_review.merge_chunks(results)
+        state["items"][item_id] = dict(ugs_review.merge_chunks(results), fingerprint=item_stamp)
         save(state)
     for job in jobs:  # phase B: the elements
-        if (state["elements"].get(job["label"]) or {}).get("status") == STATUS_DONE:
-            continue
         item_id = _item_of(job["page"], sections)
+        unit_stamp = _stamp(job["label"], job["page"], job["content"], job["status"], job["passages"], job["image"],
+                            item_elements.get(item_id, []))
+        saved_unit = state["elements"].get(job["key"]) or {}
+        if saved_unit.get("status") == STATUS_DONE and saved_unit.get("fingerprint") == unit_stamp:
+            continue
         result = ugs_review.review_element(job["kind"], job, job["passages"], item_elements.get(item_id, []), job["image"],
                                            calls["vision"], ctx, language, quote_settings, pages, checks)
-        state["elements"][job["label"]] = dict(result, item_id=item_id)
+        state["elements"][job["key"]] = dict(result, item_id=item_id, fingerprint=unit_stamp)
         save(state)
     pool: Dict[str, List[dict]] = {}  # phase C: the wrong findings of each item, with those of its elements
     for item_id, review in state["items"].items():
         pool.setdefault(item_id, []).extend(ugs_review.wrong_findings(review.get("findings", [])))
-    for label, review in state["elements"].items():
+    for key, review in state["elements"].items():
         if review.get("item_id"):
-            pool.setdefault(review["item_id"], []).extend(dict(f, origin=label) for f in ugs_review.wrong_findings(review.get("findings", [])))
-    for item_id, findings in sorted(pool.items()):
+            pool.setdefault(review["item_id"], []).extend(dict(f, origin=key) for f in ugs_review.wrong_findings(review.get("findings", [])))
+    for item_id, findings in sorted(pool.items(), key=lambda pair: natural(pair[0])):
         stamp = _fingerprint(findings)
         saved = state["confirmation"].get(item_id) or {}
         if saved.get("status") == STATUS_DONE and saved.get("fingerprint") == stamp:
@@ -244,11 +274,15 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
             state["deductions"][item_id]["uncharged"] = len(confirmation.get("confirmed", [])) - len(charged)
     reviews = [{"item_id": item_id, "cohesion": review.get("cohesion", []), "project_management": review.get("project_management"),
                 "findings": [f for f in review.get("findings", []) if f.get("verdict") != "sound"]}
-               for item_id, review in sorted(state["items"].items()) if review.get("status") == STATUS_DONE]
+               for item_id, review in sorted(state["items"].items(), key=lambda pair: natural(pair[0])) if review.get("status") == STATUS_DONE]
     save(state)
-    if not (state.get("summary") or {}).get("text"):  # phase E: the general text
-        state["summary"] = ugs_review.write_summary(reviews, calls["grader"], calls["auditor"], ctx, language, settings)
     state["counts"] = counts(state)
+    reviews_stamp = _stamp(reviews)
+    if state["counts"]["not_run"]:
+        state.pop("summary", None)  # a text over an incomplete review would describe a review that is not there
+    elif (state.get("summary") or {}).get("fingerprint") != reviews_stamp:  # phase E: the general text
+        state["summary"] = dict(ugs_review.write_summary(reviews, calls["grader"], calls["auditor"], ctx, language, settings),
+                                fingerprint=reviews_stamp)
     state["complete"] = state["counts"]["not_run"] == 0
     save(state)
     return state
@@ -263,10 +297,12 @@ def _fingerprint(findings: List[dict]) -> str:
 def counts(state: dict) -> Dict[str, int]:
     """The numbers of a review state: units reviewed, not run, findings, confirmed and disagreed problems (ids only)."""
     items, elements = state.get("items", {}), state.get("elements", {})
-    not_run = sum(1 for unit in list(items.values()) + list(elements.values()) if unit.get("status") != STATUS_DONE)
+    units = list(items.values()) + list(elements.values())
+    skipped = sum(1 for unit in units if _is_skipped(unit))
+    not_run = sum(1 for unit in units if unit.get("status") != STATUS_DONE and not _is_skipped(unit))
     confirmations = list(state.get("confirmation", {}).values())
     not_run += sum(1 for c in confirmations if c.get("status") != STATUS_DONE)
-    return {"items": len(items), "elements": len(elements), "not_run": not_run,
+    return {"items": len(items), "elements": len(elements), "not_run": not_run, "skipped": skipped,
             "confirmed": sum(len(c.get("confirmed", [])) for c in confirmations),
             "disagreed": sum(len(c.get("notes", [])) for c in confirmations),
             "dropped": sum(unit.get("dropped", 0) for unit in list(items.values()) + list(elements.values()))}

@@ -46,8 +46,9 @@ WRONG = {"check": "coherence", "verdict": "wrong", "element": "E1", "page": 1, "
 class Calls:
     """One scripted call per role, answering by the schema it is given; the prompts are kept per role."""
 
-    def __init__(self, chunk=None, element=None, confirm=None, fail=None):
+    def __init__(self, chunk=None, element=None, confirm=None, fail=None, refuse_chunks=False):
         self.chunk, self.element, self.confirm, self.fail = chunk or [], element, confirm, fail
+        self.refuse_chunks = refuse_chunks  # the bridge refuses every item answer as invalid
         self.log = []
 
     def role(self, name):
@@ -57,6 +58,8 @@ class Calls:
                 raise NotRun("unreachable", "down")
             props = set(schema.get("properties", {}))
             if {"findings", "cohesion"} <= props:
+                if self.refuse_chunks:
+                    raise NotRun("invalid", "findings[0].check not in enum")
                 findings = self.chunk.pop(0) if self.chunk else []
                 return {"findings": findings, "cohesion": "ok", "project_management": {"positive": [], "improve": []}}
             if {"findings", "coherence"} <= props:
@@ -138,6 +141,40 @@ class ReviewStepTests(unittest.TestCase):
         self.assertEqual(state["counts"]["confirmed"], 1)
         self.assertIn("auditor", again.log)
 
+    def test_the_general_text_is_written_only_when_every_unit_ran_and_is_not_kept_stale(self):
+        # review round 1 of plan 44: a text written over an incomplete review stayed after the resume
+        partial = self.run_review(Calls(refuse_chunks=True))  # the bridge refuses the item answers: units are left
+        self.assertGreater(partial["counts"]["not_run"], 0)
+        self.assertNotIn("summary", partial)
+        full = self.run_review(Calls(), state=partial)
+        self.assertEqual(full["counts"]["not_run"], 0)
+        self.assertEqual(len(full["summary"]["text"].split()), 220)
+        later = self.run_review(Calls(chunk=[[WRONG]]), state=json.loads(json.dumps(full)))  # nothing asked again
+        self.assertEqual(later["summary"]["text"], full["summary"]["text"])
+
+    def test_a_section_too_large_is_skipped_and_named_not_a_block_for_ever(self):
+        state = self.run_review(Calls(), ctx=make_ctx(window=60))
+        self.assertEqual(state["items"]["I01"]["not_run"], ["section_too_large"])
+        self.assertEqual(state["counts"]["skipped"], 2)
+        self.assertEqual(state["counts"]["not_run"], 0)  # nothing a retry can change
+
+    def test_a_unit_done_on_other_inputs_is_reviewed_again(self):
+        state = self.run_review(Calls())
+        grade = json.loads(json.dumps(GRADE))
+        grade["items"][0]["elements"][0]["effective"] = "absent"  # the grade changed under the review
+        again = Calls()
+        review_step.review_report(RUBRIC, PAGES, grade, SECTIONS, FIGURES, None, None, self.tmp, again.map, make_ctx(), "en",
+                                  SETTINGS, QUOTE, CHECKS, 0.5, "0.001", state, lambda current: None)
+        self.assertGreaterEqual(again.log.count("grader"), 1)
+
+    def test_two_elements_with_the_same_printed_number_are_both_reviewed(self):
+        figures = {"figures": [dict(FIGURES["figures"][0]), dict(FIGURES["figures"][0], figure_id="F2", page=1)]}
+        state = self.run_review(Calls(), figures=figures)
+        self.assertEqual(len([k for k in state["elements"] if k.startswith("Figure 3")]), 2)
+
+    def test_the_items_are_taken_in_natural_order_so_i2_comes_before_i10(self):
+        self.assertEqual(sorted(["I10", "I2", "I1"], key=review_step.natural), ["I1", "I2", "I10"])
+
     def test_a_resume_asks_only_what_is_left(self):
         first = Calls(fail="auditor")
         with self.assertRaises(NotRun):
@@ -153,8 +190,7 @@ class ReviewStepTests(unittest.TestCase):
         state = self.run_review(Calls(), ctx=make_ctx(window=60))
         self.assertEqual(state["items"]["I01"]["status"], "not_run")
         self.assertEqual(state["items"]["I01"]["not_run"], ["section_too_large"])
-        self.assertGreater(state["counts"]["not_run"], 0)
-        self.assertFalse(state["complete"])
+        self.assertGreater(state["counts"]["skipped"], 0)  # named, not a block: nothing a retry can change
 
     def test_an_item_with_no_section_is_left_out_and_nothing_is_invented(self):
         sections = {"headings": [], "items": {"I01": {"status": "ok", "pages": [1], "title_id": "S1"}, "I02": {"status": "missing", "pages": []}}}

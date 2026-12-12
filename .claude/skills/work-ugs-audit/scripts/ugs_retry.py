@@ -210,7 +210,8 @@ def reopen_blocked(work_dir: Path, loop: int, report_id: str, steps: Optional[Li
         to_open.append("audit")
     # An audit that runs can regrade an item, so the assemble follows it as it follows the grade, the language and
     # the figures (R01 acceptance, 2026-12-06: the totals and the annex of the first assembly were left stale).
-    if "review" in wanted and ("review" in blocked or result["audit"]):
+    # The review reads the grade, the figures and the audit: it follows each of them when one reopens.
+    if "review" in wanted and ("review" in blocked or result["audit"] or result["grade"] or result["figures"]):
         result["review"] = True
         to_open.append("review")
     if "assemble" in wanted and ("assemble" in blocked or to_open):

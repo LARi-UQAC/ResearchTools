@@ -38,6 +38,12 @@ def read_crops(extract, paths):
     return found, failed
 
 
+def format_output(found):
+    """The JSON line the worker prints: plain ASCII, so the code page of the pipe (cp1252 on Windows) cannot turn a letter into bytes
+    the parent cannot decode (measured 2026-12-12 on R01 page 16)."""
+    return json.dumps(found, ensure_ascii=True)
+
+
 def exit_code(found, failed, total):
     """The exit code of a run over `total` crops: EXIT_ALL_FAILED when every one raised, 0 otherwise (R8: a dead server is loud)."""
     return EXIT_ALL_FAILED if total and len(failed) == total else 0
@@ -60,7 +66,7 @@ def main(argv=None) -> int:
             return client.content_extract(image.convert("RGB"), type="equation")
 
     found, failed = read_crops(extract, args.images)
-    print(json.dumps(found, ensure_ascii=False))
+    print(format_output(found))
     return exit_code(found, failed, len(args.images))
 
 

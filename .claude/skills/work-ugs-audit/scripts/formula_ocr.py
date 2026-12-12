@@ -209,7 +209,7 @@ def recognise(python: Path, server_url: str, images: List[Path], timeout_s: floa
     run = runner or subprocess.run
     argv = [str(python), str(WORKER), "--server-url", server_url, *[str(image) for image in images]]
     try:
-        done = run(argv, capture_output=True, text=True, timeout=timeout_s, check=False, encoding="utf-8")
+        done = run(argv, capture_output=True, text=True, timeout=timeout_s, check=False, encoding="utf-8", errors="replace")
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise OcrUnavailable(f"the formula worker did not finish: {type(exc).__name__}") from exc
     if done.returncode != 0:

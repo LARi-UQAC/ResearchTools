@@ -128,6 +128,18 @@ class RecogniseTests(unittest.TestCase):
                                       runner=lambda *a, **k: done(out))
         self.assertEqual(found, {"a.png": "y = k x"})
 
+    def test_the_worker_output_is_read_whatever_code_page_the_worker_wrote_it_in(self):
+        # Measured 2026-12-12 on R01 page 16: LaTeX with an accented letter went through the cp1252 pipe of the worker and the
+        # parent's strict utf-8 decode died in its reader thread ("printed no JSON"), losing the page.
+        seen = {}
+
+        def runner(argv, **kwargs):
+            seen.update(kwargs)
+            return done(json.dumps({"a.png": "\\text{Temp\u00e9rature}"}))
+        found = formula_ocr.recognise(Path("py"), "u", [Path("a.png")], 5, runner=runner)
+        self.assertEqual(seen["errors"], "replace")
+        self.assertEqual(found, {"a.png": "\\text{Temp\u00e9rature}"})
+
     def test_no_crop_makes_no_call(self):
         def never(*a, **k):
             raise AssertionError("called")
@@ -214,6 +226,13 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(formula_ocr_worker.exit_code(found, failed, 2), formula_ocr_worker.EXIT_ALL_FAILED)
         self.assertEqual(formula_ocr_worker.exit_code({"a": "x"}, ["b"], 2), 0)
         self.assertEqual(formula_ocr_worker.exit_code({}, [], 2), 0)  # MinerU read nothing and nothing broke
+
+
+class WorkerOutputTests(unittest.TestCase):
+    def test_the_worker_prints_ascii_json_so_no_code_page_can_change_a_letter(self):
+        line = formula_ocr_worker.format_output({"a.png": "\\text{Temp\u00e9rature}"})
+        self.assertTrue(line.isascii())
+        self.assertEqual(json.loads(line), {"a.png": "\\text{Temp\u00e9rature}"})
 
 
 class UnloadTests(unittest.TestCase):

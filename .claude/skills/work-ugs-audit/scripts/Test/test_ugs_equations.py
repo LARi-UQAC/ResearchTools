@@ -298,6 +298,34 @@ class SecondReaderTests(unittest.TestCase):
                                                  second=True))
 
 
+class OneLineTests(unittest.TestCase):
+    """Measured 2026-12-12 on R01: MinerU answered 62 of 71 equations on several lines, the page then held the first line only
+    after its mark and `equations --check` reported them all different. An equation is one line of the page."""
+
+    def test_a_reading_on_several_lines_is_written_as_one_line_and_still_agrees(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")))
+        md, record = ugs_equations.settle_page(PAGE, 13, MD, "image.png", call, make_ctx(1), "en", SETTINGS, SYMBOLS,
+                                               ocr={1: "a =\n  b + c", 2: "y = k x"}, second={1: "a = b +\r\nc"})
+        self.assertEqual(record["equations"][0]["status"], "verified")
+        self.assertEqual(record["equations"][0]["after"], "a = b + c")
+        self.assertNotIn("\n", record["equations"][0]["ocr_latex"])
+        self.assertNotIn("\n", record["equations"][0]["qwen_latex"])
+        self.assertIn("[equation p13 #1] a = b + c\n", md + "\n")
+
+    def test_a_transcription_and_an_extra_equation_on_several_lines_are_one_line_too(self):
+        call = Call(transcription((1, "a =\nb + c", ""), (2, "y = kx", ""), extra=[{"latex": "w =\n 5", "number": "", "after_text": ""}]),
+                    checks((1, True), (2, True)))
+        _, record = ugs_equations.settle_page(PAGE, 13, MD, "image.png", call, make_ctx(1), "en", SETTINGS, SYMBOLS)
+        self.assertEqual([e["after"] for e in record["equations"]], ["a = b + c", "y = kx", "w = 5"])
+        self.assertTrue(all("\n" not in (e["after"] or "") for e in record["equations"]))
+
+    def test_a_page_settled_with_a_multi_line_equation_is_settled_again(self):
+        old = {"equations": [{"index": 1, "rect": [1, 2, 3, 4], "ocr_latex": "x", "qwen_latex": "x", "after": "a =\nb"}]}
+        self.assertTrue(ugs_equations.lacks_ocr(old, second=True))
+        old["equations"][0]["after"] = "a = b"
+        self.assertFalse(ugs_equations.lacks_ocr(old, second=True))
+
+
 class SecondReaderCallTests(unittest.TestCase):
     """The reader of the second model: one crop and one call per equation, a refusal costs that equation only."""
 

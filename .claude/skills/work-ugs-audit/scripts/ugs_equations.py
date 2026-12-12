@@ -247,7 +247,7 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
     by_index = {entry["index"]: entry for entry in answer["equations"]}
     passed = []
     for equation in equations:
-        latex = (by_index.get(equation["index"]) or {}).get("latex", "").strip()
+        latex = " ".join(((by_index.get(equation["index"]) or {}).get("latex", "")).split())
         if latex and sane(equation["text"], latex, settings, symbols) \
                 and agreement(equation["text"], latex, symbols) >= settings["min_agreement"]:
             passed.append((equation["index"], latex))
@@ -261,10 +261,10 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
     if readers:  # independent readers are the check: the transcription alone never verifies an equation
         needed = max(1, min(settings["min_confirmations"], len(readers)))
         for equation in equations:
-            latex = (by_index.get(equation["index"]) or {}).get("latex", "").strip()
+            latex = " ".join(((by_index.get(equation["index"]) or {}).get("latex", "")).split())
             agreeing: Dict[str, str] = {}
             for name, readings, threshold in readers:
-                reading = (readings.get(equation["index"]) or "").strip()
+                reading = " ".join((readings.get(equation["index"]) or "").split())  # one line: an equation is one line of the page
                 if not reading:
                     reading_info[(name, equation["index"])] = (None, None)
                     continue
@@ -295,7 +295,7 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
     records, written = [], []
     for equation in equations:
         entry = by_index.get(equation["index"]) or {}
-        latex = entry.get("latex", "").strip()
+        latex = " ".join(entry.get("latex", "").split())
         verified = equation["index"] in confirmed
         after = final.get(equation["index"], latex) if verified else equation["text"]
         number_model = (entry.get("number") or "").strip() or None
@@ -313,7 +313,7 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
         written.append(dict(equation, text=after))
     next_index = max(indexes, default=0)
     for extra in answer["extra"]:
-        latex = extra["latex"].strip()
+        latex = " ".join(extra["latex"].split())
         if not latex or len(latex) > settings["max_latex_chars"]:
             continue  # an empty or too long transcription of an equation the script did not list is dropped
         next_index += 1
@@ -510,11 +510,13 @@ def lacks_ocr(record: dict, second: bool = False) -> bool:
     Inputs:
         record (dict): the page record of equations.json.
         second (bool): True when a second reader is in use, so an equation with no `qwen_latex` key was never read by it
-            (a key holding None means it was asked and could not read).
+            (a key holding None means it was asked and could not read). A page whose settled text holds a line break was
+            written before an equation was one line of the page, and is settled again.
     Outputs:
         bool
     """
-    return any(e.get("rect") and ("ocr_latex" not in e or (second and "qwen_latex" not in e)) for e in record.get("equations", []))
+    return any((e.get("rect") and ("ocr_latex" not in e or (second and "qwen_latex" not in e))) or "\n" in (e.get("after") or "")
+               for e in record.get("equations", []))
 
 
 def check_markdown(work_dir: Path, report_id: str, document: dict, digits: int) -> Dict[str, Any]:

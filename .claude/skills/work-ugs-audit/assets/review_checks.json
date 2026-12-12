@@ -6,8 +6,8 @@
       "patterns": ["\\[equation p\\d+", "\\b[ée]quations?\\b", "\\b[ée]q\\.\\s*\\(?\\d"],
       "element_kinds": [],
       "instruction": {
-        "fr": "Équations : vérifie l'exactitude de chaque équation (un signe, un terme manquant, une unité, un cas limite), sa pertinence par rapport au texte et que ses paramètres sont expliqués. Une équation marquée « needs_review » n'a que le texte du PDF : dis-le.",
-        "en": "Equations: check the exactness of each equation (a sign, a missing term, a unit, a limiting case), its relevance to the text and that its parameters are explained. An equation marked needs_review has only the text of the PDF: say so."
+        "fr": "Équations : vérifie l'exactitude de chaque équation (un signe, un terme manquant, un cas limite), sa pertinence par rapport au texte, que ses variables et ses paramètres sont définis, que les unités des deux membres sont cohérentes et que la notation est la même dans tout le rapport. Une équation marquée « needs_review » n'a que le texte du PDF : dis-le.",
+        "en": "Equations: check the exactness of each equation (a sign, a missing term, a limiting case), its relevance to the text, that its variables and parameters are defined, that the units of both sides are consistent and that the notation is the same throughout the report. An equation marked needs_review has only the text of the PDF: say so."
       }
     },
     {

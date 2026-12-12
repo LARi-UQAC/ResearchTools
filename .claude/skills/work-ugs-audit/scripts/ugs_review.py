@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+import figure_context
 import quote_match
 import review_checks
 import ugs_ask
@@ -32,10 +33,12 @@ WRONG, AGREE, DISAGREE = "wrong", "agree", "disagree"
 STATUS_DONE, STATUS_NOT_RUN = "done", "not_run"
 CODE_INVALID, CODE_OUT_OF_RANGE = "invalid_answer", "summary_out_of_range"
 NO_ELEMENT = "none"
+FAULTS = ("none", "variable", "unit", "notation", "sign", "term", "definition", "transcription", "other")  # what is wrong, owner 2026-12-12
 KIND_FIGURE, KIND_TABLE, KIND_EQUATION = "figure", "table", "equation"
 ELEMENT_PROMPTS = {KIND_FIGURE: "review_figure", KIND_TABLE: "review_table", KIND_EQUATION: "review_equation"}
 
 
+EQUATION_ORIGIN_RE = re.compile(r"^Equation p(\d+) #(\d+)$")  # the key of an equation unit of the review state
 UNIT_REFUSALS = ("invalid", "unparsable")  # the bridge's refusals that cost one unit, not the run (measured on R01, 2026-12-12)
 
 
@@ -145,7 +148,8 @@ def finding_schema(schema: dict, element_ids: List[str], check_ids: List[str]) -
     return fixed
 
 
-def _validate(answer: Any, element_ids: List[str], check_ids: List[str], keys: Sequence[str]) -> Tuple[Optional[dict], Optional[str]]:
+def _validate(answer: Any, element_ids: List[str], check_ids: List[str], keys: Sequence[str],
+              need_fault: bool = False) -> Tuple[Optional[dict], Optional[str]]:
     """
     Purpose: Check a review answer against its schema in code: the keys, the verdicts, the elements and the checks.
     Inputs:
@@ -153,6 +157,8 @@ def _validate(answer: Any, element_ids: List[str], check_ids: List[str], keys: S
         element_ids (List[str]): the ids the element may take.
         check_ids (List[str]): the ids the check may take.
         keys (Sequence[str]): the keys the answer must hold besides findings.
+        need_fault (bool): True for an element review: each finding names its `fault` in FAULTS, and a `wrong` one names a real
+            one (variable, unit, notation, sign, term, definition, transcription or other), never `none`.
     Outputs:
         tuple: (the answer, None) when valid, (None, a fault sentence) when not.
     """
@@ -170,6 +176,11 @@ def _validate(answer: Any, element_ids: List[str], check_ids: List[str], keys: S
             return None, f"check must be one of {sorted(check_ids)}"
         if not isinstance(finding.get("page"), int) or not isinstance(finding.get("place"), str) or not isinstance(finding.get("note"), str):
             return None, "each finding needs an integer page, a place and a note as text"
+        if need_fault:
+            if finding.get("fault") not in FAULTS:
+                return None, "fault must be one of " + ", ".join(FAULTS)
+            if finding.get("verdict") == WRONG and finding["fault"] == "none":
+                return None, "a wrong finding says what is wrong: fault must be variable, unit, notation, sign, term, definition, transcription or other"
     return answer, None
 
 
@@ -349,8 +360,8 @@ def review_element(kind: str, element: Dict[str, Any], passages: List[Dict[str, 
     prompt = fill(template, {name: value for name, value in values.items() if name in wanted})
     schema = finding_schema(ctx.schemas["review_element"], element_ids, check_ids)
     answer, code, reason = _ask_unit(call, prompt, schema, [image] if image else None, ctx,
-                                     lambda a: _validate(a, element_ids, check_ids, ("coherence",)))
-    base = {"kind": kind, "label": element["label"], "page": element["page"], "cited": len(passages)}
+                                     lambda a: _validate(a, element_ids, check_ids, ("coherence",), need_fault=True))
+    base = {"kind": kind, "label": element["label"], "page": element["page"], "cited": len(passages), "rect": element.get("rect")}
     if answer is None or answer.get("coherence") not in VERDICTS:
         return dict(base, status=STATUS_NOT_RUN, code=code or CODE_INVALID, reason=reason, findings=[], dropped=0, coherence=None,
                     explained=None)
@@ -375,6 +386,11 @@ def passage_of(finding: dict, pages: List[str]) -> str:
         str: the paragraph, or the place.
     """
     page = finding.get("page")
+    match = EQUATION_ORIGIN_RE.match(str(finding.get("origin", "")))
+    if match and 1 <= int(match.group(1)) <= len(pages):  # an equation: the paragraphs around its line, where its symbols are defined
+        near = figure_context.equation_neighbours(pages, int(match.group(1)), int(match.group(2)))
+        if near["line"]:
+            return "\n\n".join(part for part in (near["before"], near["line"], near["after"]) if part)
     if isinstance(page, int) and 1 <= page <= len(pages):
         for paragraph in pages[page - 1].split("\n\n"):
             if quote_match.word_count(finding.get("place")) and " ".join(str(finding["place"]).split()).lower() in " ".join(paragraph.split()).lower():

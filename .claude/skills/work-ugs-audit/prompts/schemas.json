@@ -547,7 +547,8 @@
             "element",
             "page",
             "place",
-            "note"
+            "note",
+            "fault"
           ],
           "properties": {
             "check": {
@@ -574,6 +575,20 @@
             },
             "note": {
               "type": "string"
+            },
+            "fault": {
+              "type": "string",
+              "enum": [
+                "none",
+                "variable",
+                "unit",
+                "notation",
+                "sign",
+                "term",
+                "definition",
+                "transcription",
+                "other"
+              ]
             }
           }
         }

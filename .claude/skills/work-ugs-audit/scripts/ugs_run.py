@@ -683,6 +683,14 @@ def _step_audit(job: _Job) -> str:
     return "done"
 
 
+def _excluded_pages(job: _Job) -> set:
+    """The pages report_meta.json excludes (the cover, the signature pages, the pages the owner said hold nothing); none for an old folder."""
+    try:
+        return set(page_coverage.report_kinds(job.work_dir, job.report_id)["excluded"])
+    except page_coverage.CoverageError:
+        return set()
+
+
 def _step_review(job: _Job) -> str:
     """
     Purpose: Review each item, figure, table and equation, have the auditor confirm the problems and write the general text
@@ -700,7 +708,8 @@ def _step_review(job: _Job) -> str:
         _load_json(report_dir / "equations.json"), report_dir, calls, job.ctx, job.language, ugs_review.load_settings(),
         quote_match.read_quote_settings(default_config_path()), review_checks.load_checks(),
         ugs_grade._credit("partial", ugs_grade.load_grade_scale()), review_step._step_value(),
-        _load_json(state_path), lambda current: job.save(state_path, current))
+        _load_json(state_path), lambda current: job.save(state_path, current),
+        skip_pages=_excluded_pages(job))
     if state["counts"]["not_run"]:
         job.mark("review", "!", "not_run=%d" % state["counts"]["not_run"])
         return "blocked"

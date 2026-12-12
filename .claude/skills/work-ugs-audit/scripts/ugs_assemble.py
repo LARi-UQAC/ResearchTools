@@ -257,10 +257,18 @@ def review_annotations(state: Optional[dict], labels: dict) -> List[dict]:
         List[dict] - one note per confirmed problem with page, kind `review`, the check as code, the place as quote.
     """
     notes = []
+    elements = (state or {}).get("elements", {})
     for confirmation in (state or {}).get("confirmation", {}).values():
         for problem in confirmation.get("confirmed", []):
-            notes.append({"page": problem.get("page"), "kind": "review", "code": problem.get("check"), "quote": problem.get("place"),
-                          "rect": None, "comment": labels["review_comment"].format(code=problem.get("check"), text=problem.get("note"))})
+            fault = problem.get("fault")
+            if fault and fault != "none":  # what is wrong: variable, unit, notation, sign, term, definition, transcription, other
+                comment = labels["review_comment_fault"].format(code=problem.get("check"), fault=labels[f"review_fault_{fault}"],
+                                                                text=problem.get("note"))
+            else:
+                comment = labels["review_comment"].format(code=problem.get("check"), text=problem.get("note"))
+            rect = (elements.get(problem.get("origin")) or {}).get("rect")  # an element is highlighted on its own rectangle
+            notes.append({"page": problem.get("page"), "kind": "review", "code": problem.get("check"),
+                          "quote": None if rect else problem.get("place"), "rect": rect, "comment": comment})
     return notes
 
 

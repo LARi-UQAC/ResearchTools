@@ -1573,6 +1573,27 @@ class EquationsCommandTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(lines[-1]["status"], "refused")
 
+    def test_check_reads_the_equations_back_from_the_page_files_and_calls_a_changed_page_not_ok(self):
+        # owner 2026-12-12: the equations must be adequately transcribed in the markdown, read back and not assumed
+        self.add_symbol_page()
+        self.prepare()
+        self.equations()
+        code, lines, _ = self.equations("--check")
+        self.assertEqual(code, 0)
+        line = [l for l in lines if l.get("step") == "equations_check"][0]
+        self.assertEqual((line["equations"], line["written"], line["missing"], line["ok"]), (1, 1, 0, True))
+        page = self.work / "R01" / "pages" / "p001.md"
+        page.write_text(page.read_text(encoding="utf-8").replace("[equation p1 #1]", "[x]"), encoding="utf-8")
+        code, lines, _ = self.equations("--check")
+        self.assertEqual(code, 1)
+        self.assertFalse([l for l in lines if l.get("step") == "equations_check"][0]["ok"])
+
+    def test_check_with_no_equation_step_run_is_refused_naming_the_command(self):
+        self.add_plain()
+        self.prepare()
+        code, lines, _ = self.equations("--check")
+        self.assertEqual(code, 2)
+
     def test_a_measure_on_other_pages_does_not_settle_the_report_for_the_full_run(self):
         # review round 2 of plan 44: `--pages 13` once marked the whole report complete and the next run skipped it
         self.add_symbol_page()
@@ -1638,6 +1659,28 @@ class SectionsCommandTests(unittest.TestCase):
 
     def run_all(self, *extra):
         return self.drv(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1", *extra])
+
+    def test_no_content_excludes_the_pages_and_says_so_with_numbers_only(self):
+        # owner 2026-12-12: the annexes of R01 hold nothing to evaluate
+        code, lines, text = self.sections("--no-content", "R01:1")
+        self.assertEqual(code, 0)
+        line = [l for l in lines if l.get("step") == "no_content"][0]
+        self.assertEqual((line["report_id"], line["pages"], line["excluded"]), ("R01", 1, 1))
+        meta = json.loads((self.work / "R01" / "report_meta.json").read_text(encoding="utf-8"))
+        self.assertIn({"page": 1, "reason": "owner_no_content"}, meta["excluded_pages"])
+
+    def test_no_content_refuses_a_bad_value_an_unknown_report_and_a_page_outside_the_report(self):
+        for bad in ("R01", "R01:x", "R09:1", "R01:99"):
+            with self.subTest(bad=bad):
+                code, lines, _ = self.sections("--no-content", bad)
+                self.assertEqual(code, 2)
+                self.assertEqual(lines[-1]["status"], "refused")
+
+    def test_a_dry_run_of_no_content_writes_nothing(self):
+        before = snapshot(self.work)
+        code, lines, _ = self.sections("--no-content", "R01:1", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertEqual(snapshot(self.work), before)
 
     def saved(self, report_id="R01"):
         return json.loads((self.work / "loop-1" / report_id / "sections.json").read_text(encoding="utf-8"))

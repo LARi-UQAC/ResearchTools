@@ -23,4 +23,6 @@ Answer these four questions:
 
 Rules: report an error only when it is evident. A doubt is `doubtful`, a point you cannot judge is `unclear`, a right point is `sound`. Only `wrong` costs the student points. A `wrong` finding names the table by its number, or quotes the faulty passage, in place. Give at most the clearest findings; an empty list is valid. coherence: `sound` when the text and the table agree, `doubtful`, `unclear`, or `wrong` when they evidently disagree or no text presents the table.
 
-Answer with one JSON object with the keys findings (a list of objects with check, verdict, element, page, place and note) and coherence. Nothing else.
+Every finding names its `fault`, what does not work: `variable` (a variable or a parameter used wrongly, or not the one the text means), `unit` (a missing or inconsistent unit, a wrong dimension), `notation` (a symbol or a convention that changes from one place to another or does not follow the usual one), `sign`, `term` (a missing or an extra term), `definition` (a symbol the text never defines), `transcription` (the LaTeX does not match the image), `other`. A `wrong` finding never has the fault `none`, and its note names exactly which variable, unit, symbol or term is concerned and what it should be.
+
+Answer with one JSON object with the keys findings (a list of objects with check, verdict, element, page, place, fault and note) and coherence. Nothing else.

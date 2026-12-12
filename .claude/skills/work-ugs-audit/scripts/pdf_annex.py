@@ -27,7 +27,9 @@ LANGUAGE_COUNT_KEYS = ("language_counts_title", "language_counts_class_column", 
                        "language_counts_total", "language_counts_pages", "language_counts_average",
                        "language_counts_penalty", "language_counts_penalty_value", "language_counts_after",
                        "language_counts_incomplete")
-REVIEW_KEYS = ("review_comment", "review_title", "review_general_title", "review_deductions_title", "review_item_column",
+REVIEW_KEYS = ("review_comment", "review_comment_fault", "review_fault_variable", "review_fault_unit", "review_fault_notation",
+               "review_fault_sign", "review_fault_term", "review_fault_definition", "review_fault_transcription", "review_fault_other",
+               "review_title", "review_general_title", "review_deductions_title", "review_item_column",
                "review_element_column", "review_problems_column", "review_points_column", "review_none", "review_report_only",
                "review_applied", "review_total", "review_uncharged", "review_disagreed", "review_incomplete", "review_skipped")
 LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total", "excluded",

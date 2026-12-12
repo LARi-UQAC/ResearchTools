@@ -55,8 +55,9 @@ def make_ctx(retries=1):
 
 
 def finding(verdict="wrong", element="E1", check="coherence", page=1, place="the gain is given by the relation a equals b plus c",
-            note="a term is missing"):
-    return {"check": check, "verdict": verdict, "element": element, "page": page, "place": place, "note": note}
+            note="a term is missing", fault=None):
+    fault = fault or ("term" if verdict == "wrong" else "none")  # what is wrong: variable, unit, notation, sign, term, ...
+    return {"check": check, "verdict": verdict, "element": element, "page": page, "place": place, "note": note, "fault": fault}
 
 
 def chunk_answer(*findings):
@@ -257,6 +258,33 @@ class ElementReviewTests(unittest.TestCase):
         result = self.review("figure", Call(bad, bad))
         self.assertEqual((result["status"], result["code"], result["coherence"]), ("not_run", "invalid_answer", None))
 
+    def test_a_wrong_finding_must_say_what_is_wrong_variable_unit_notation_and_so_on(self):
+        # owner 2026-12-12: every equation that does not conform says what does not work
+        vague = self.answer(finding(check="figure", fault="none", place="Figure 3 shows the response"))
+        result = self.review("figure", Call(vague, vague))
+        self.assertEqual((result["status"], result["code"]), ("not_run", "invalid_answer"))
+        precise = self.answer(finding(check="figure", fault="unit", place="Figure 3 shows the response", note="the axis has no unit"))
+        result = self.review("figure", Call(precise))
+        self.assertEqual((result["status"], result["findings"][0]["fault"]), ("done", "unit"))
+
+    def test_every_element_prompt_asks_for_the_fault_and_the_equation_prompt_for_variables_units_and_notation(self):
+        for name in ("review_figure", "review_table", "review_equation"):
+            self.assertIn("`fault`", PROMPTS[name])
+            for fault in ugs_review.FAULTS[1:]:
+                self.assertIn(f"`{fault}`", PROMPTS[name])
+        for point in ("Transcription", "Variables and parameters", "Units", "Notation"):
+            self.assertIn(point, PROMPTS["review_equation"])
+        self.assertIn("never has the fault `none`", PROMPTS["review_equation"])
+
+    def test_a_fault_outside_the_list_is_refused(self):
+        wrong_fault = self.answer(finding(check="figure", fault="colour", place="Figure 3 shows the response"))
+        self.assertEqual(self.review("figure", Call(wrong_fault, wrong_fault))["status"], "not_run")
+
+    def test_the_rectangle_of_the_element_comes_back_with_its_review(self):
+        figure = dict(self.FIGURE, rect=[10.0, 20.0, 110.0, 80.0])
+        result = self.review("figure", Call(self.answer()), element=figure)
+        self.assertEqual(result["rect"], [10.0, 20.0, 110.0, 80.0])
+
     def test_a_wrong_finding_not_on_the_pages_nor_naming_the_label_is_dropped(self):
         result = self.review("figure", Call(self.answer(finding(check="figure", place="an invented sentence about the axis"))))
         self.assertEqual((result["findings"], result["dropped"]), ([], 1))
@@ -282,6 +310,14 @@ class ConfirmTests(unittest.TestCase):
         result = ugs_review.confirm_findings(findings, PAGES, Call(answer), make_ctx(), "en")
         self.assertEqual((len(result["confirmed"]), len(result["notes"]), result["flag"]), (1, 1, True))
         self.assertEqual(result["notes"][0]["auditor_reason"], "r2")
+
+    def test_the_auditor_reads_the_paragraphs_around_an_equation_not_only_its_line(self):
+        pages = ["The gain of the loop is k.\n\n[equation p1 #1] y = k x\n\nwhere y is the output and k the gain in volts per ampere."]
+        found = dict(self.placed(place="[equation p1 #1] y = k x", page=1, check="equation"), origin="Equation p1 #1")
+        call = Call({"verdicts": [{"verdict": "agree", "reason": "r"}]})
+        ugs_review.confirm_findings([found], pages, call, make_ctx(), "en")
+        self.assertIn("The gain of the loop is k.", call.prompts[0])
+        self.assertIn("where y is the output", call.prompts[0])
 
     def test_a_confirmation_refused_by_the_bridge_is_not_run_and_confirms_nothing(self):
         refusal = NotRun("unparsable", "bad json")

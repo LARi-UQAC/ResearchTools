@@ -90,6 +90,7 @@ def element_jobs(pages: List[str], figures_doc: Optional[dict], elements: Option
                                                   minimum_words) if number else []
         jobs.append({"kind": ugs_review.KIND_FIGURE, "label": label, "number": number, "page": figure["page"],
                      "title": figure.get("caption") or "", "figure_kind": figure.get("kind") or "figure", "content": "", "status": "",
+                     "rect": figure.get("rect"),
                      "image": str(image) if image and image.is_file() else None, "passages": passages})
     for element in elements or []:
         if element.get("element_type") != "table" or not element.get("markdown"):
@@ -101,6 +102,7 @@ def element_jobs(pages: List[str], figures_doc: Optional[dict], elements: Option
                                                   minimum_words) if number else []
         jobs.append({"kind": ugs_review.KIND_TABLE, "label": f"Table {number or element.get('element_id')}", "number": number,
                      "page": element["page"], "title": caption, "figure_kind": "", "content": element["markdown"], "status": "",
+                     "rect": element.get("rect"),
                      "image": None, "passages": passages})
     for page_key, record in sorted(((int(k), v) for k, v in (equations_doc or {}).get("pages", {}).items()), key=lambda x: x[0]):
         for equation in record.get("equations", []):
@@ -116,7 +118,7 @@ def element_jobs(pages: List[str], figures_doc: Optional[dict], elements: Option
             page_image = report_dir / "model_images" / f"equations_p{page_key:03d}_raw.png"  # made by the equation step
             jobs.append({"kind": ugs_review.KIND_EQUATION, "label": f"Equation p{page_key} #{equation['index']}", "number": number,
                          "page": page_key, "title": "", "figure_kind": "", "content": equation["after"],
-                         "status": equation.get("status", ""), "image": str(page_image) if page_image.is_file() else None,
+                         "status": equation.get("status", ""), "rect": equation.get("rect"), "image": str(page_image) if page_image.is_file() else None,
                          "passages": passages})
     used: Dict[str, int] = {}
     for job in jobs:  # the state is keyed by label, and by label and page when a caption number is repeated (a continued table)
@@ -174,7 +176,7 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
                   elements: Optional[list], equations_doc: Optional[dict], report_dir: Path, calls: Dict[str, Callable],
                   ctx: StepContext, language: str, settings: Dict[str, Any], quote_settings: Dict[str, Any],
                   checks: list, partial_weight: Any, step: Any, state: Optional[dict],
-                  save: Callable[[dict], None]) -> dict:
+                  save: Callable[[dict], None], skip_pages: Optional[set] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -217,13 +219,15 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
     headings = sections.get("headings") or []
     item_elements = {iid: ugs_review.item_elements(rubric_items[iid], record, partial_weight) for iid, record in records.items()}
     first_page = min((min(e["pages"]) for e in (sections.get("items") or {}).values() if e.get("status") == "ok" and e.get("pages")), default=1)
-    jobs = element_jobs(pages, figures_doc, elements, equations_doc, report_dir, settings["citation_min_words"], first_page)
+    jobs = [job for job in element_jobs(pages, figures_doc, elements, equations_doc, report_dir, settings["citation_min_words"], first_page)
+            if job["page"] not in (skip_pages or set())]  # pages the owner excluded hold nothing to evaluate
     for item_id, record in sorted(records.items(), key=lambda pair: natural(pair[0])):  # phase A: the items
         entry = (sections.get("items") or {}).get(item_id)
         if not entry or entry.get("status") != "ok":
             continue
         item_stamp = _stamp(rubric_items[item_id], record.get("elements"), entry.get("pages"), language,
-                            [pages[number - 1] for number in entry.get("pages", []) if 1 <= number <= len(pages)])
+                            [pages[number - 1] for number in entry.get("pages", []) if 1 <= number <= len(pages)],
+                            ctx.prompts["review_chunk"], [check.get("instruction") for check in checks])
         saved_item = state["items"].get(item_id) or {}
         if saved_item.get("status") == STATUS_DONE and saved_item.get("fingerprint") == item_stamp:
             continue
@@ -241,13 +245,14 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
     for job in jobs:  # phase B: the elements
         item_id = _item_of(job["page"], sections)
         unit_stamp = _stamp(job["label"], job["page"], job["content"], job["status"], job["passages"], job["image"],
-                            item_elements.get(item_id, []))
+                            item_elements.get(item_id, []), ctx.prompts[ugs_review.ELEMENT_PROMPTS[job["kind"]]],
+                            [check.get("instruction") for check in checks])
         saved_unit = state["elements"].get(job["key"]) or {}
         if saved_unit.get("status") == STATUS_DONE and saved_unit.get("fingerprint") == unit_stamp:
             continue
         result = ugs_review.review_element(job["kind"], job, job["passages"], item_elements.get(item_id, []), job["image"],
                                            calls["vision"], ctx, language, quote_settings, pages, checks)
-        state["elements"][job["key"]] = dict(result, item_id=item_id, fingerprint=unit_stamp)
+        state["elements"][job["key"]] = dict(result, item_id=item_id, fingerprint=unit_stamp, rect=job["rect"])
         save(state)
     pool: Dict[str, List[dict]] = {}  # phase C: the wrong findings of each item, with those of its elements
     for item_id, review in state["items"].items():

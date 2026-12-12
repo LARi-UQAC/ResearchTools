@@ -1288,6 +1288,25 @@ class ReviewIntegrationTests(unittest.TestCase):
         self.assertEqual(notes[0]["comment"], "Confirmed (equation): a sign is wrong")
         self.assertEqual(ugs_assemble.review_annotations(None, labels), [])
 
+    def test_a_problem_on_an_element_is_drawn_on_its_rectangle_with_what_is_wrong(self):
+        # owner 2026-12-12: a non conforming equation is highlighted with a comment that says what does not work
+        state = {"elements": {"Equation p3 #1": {"rect": [10.0, 20.0, 110.0, 40.0]}},
+                 "confirmation": {"I01": {"confirmed": [{"page": 3, "check": "equation", "place": "[equation p3 #1] a = b", "note": "k has no unit",
+                                                         "fault": "unit", "origin": "Equation p3 #1"}]}}}
+        labels = {"review_comment": "Confirmed ({code}): {text}", "review_comment_fault": "Confirmed ({code}, {fault}): {text}",
+                  "review_fault_unit": "unit"}
+        notes = ugs_assemble.review_annotations(state, labels)
+        self.assertEqual((notes[0]["page"], notes[0]["rect"], notes[0]["quote"]), (3, [10.0, 20.0, 110.0, 40.0], None))
+        self.assertEqual(notes[0]["comment"], "Confirmed (equation, unit): k has no unit")
+
+    def test_a_problem_on_an_element_with_no_rectangle_falls_back_to_its_place_on_the_page(self):
+        state = {"elements": {"Equation p3 #1": {"rect": None}},
+                 "confirmation": {"I01": {"confirmed": [{"page": 3, "check": "equation", "place": "a = b", "note": "x", "fault": "sign",
+                                                         "origin": "Equation p3 #1"}]}}}
+        labels = {"review_comment": "C ({code}): {text}", "review_comment_fault": "C ({code}, {fault}): {text}", "review_fault_sign": "sign"}
+        notes = ugs_assemble.review_annotations(state, labels)
+        self.assertEqual((notes[0]["rect"], notes[0]["quote"]), (None, "a = b"))
+
     def test_the_review_state_is_read_from_the_loop_folder_and_absent_means_none(self):
         import tempfile
         folder = Path(tempfile.mkdtemp())

@@ -35,6 +35,7 @@ from ugs_grade import normalize_rubric
 import rubric_split
 from ugs_run import STEPS, DEFAULT_LANGUAGE, run_report, prepare_report_sections
 import page_coverage
+import page_scope
 import ugs_equations
 import ugs_sections
 from ugs_blocked import blocked_lines, format_entry
@@ -1250,6 +1251,17 @@ def cmd_equations(args, call, window, count) -> int:
         only_pages = [int(part) for part in args.pages.split(",")] if args.pages else None
     except ValueError:
         raise DriverError("--pages must be a comma list of page numbers, for example 13,14") from None
+    if args.check:  # a read-back of the page files: no model, nothing written
+        digits = ugs_config.load(ugs_config.default_path())["reports.page_digits"]
+        worst = EXIT_OK
+        for report_id in wanted:
+            path = work / report_id / ugs_equations.EQUATIONS_NAME
+            if not path.is_file():
+                raise DriverError(f"{report_id}: no {ugs_equations.EQUATIONS_NAME}: run the equations step first")
+            result = ugs_equations.check_markdown(work, report_id, ugs_equations.load_document(path), digits)
+            _emit({"step": "equations_check", "report_id": report_id, **result})
+            worst = worst if result["ok"] else EXIT_NOT_RUN
+        return worst
     if args.dry_run:
         _emit({"dry_run": True, "step": "equations", "reports": len(wanted), "only": args.only, "pages": only_pages})
         return EXIT_OK
@@ -1400,6 +1412,30 @@ def _show_sections(work: Path, loop: int, rubric: dict, ids: Dict[str, str], sum
     return relative
 
 
+def _parse_no_content(values: Optional[List[str]], ids: Dict[str, str], work: Path) -> List[Tuple[str, List[int]]]:
+    """
+    Purpose: Read the `--no-content` values of `sections`: each is REPORT:PAGES, for example R01:90-95.
+    Inputs:
+        values (list | None): the values given.
+        ids (dict): the report ids of the work folder.
+        work (Path): the work folder, to count the pages of a report.
+    Outputs:
+        list: (report id, pages) pairs.
+    Raises:
+        DriverError: a malformed value, an unknown report or a page outside the report.
+    """
+    found: List[Tuple[str, List[int]]] = []
+    for value in values or []:
+        report_id, _, text = value.partition(":")
+        if report_id not in ids or not text:
+            raise DriverError("--no-content must look like R01:90-95 and name a report of the work folder")
+        try:
+            found.append((report_id, page_scope.parse_pages(text, page_coverage.report_kinds(work, report_id)["pages_total"])))
+        except (page_scope.PageScopeError, page_coverage.CoverageError) as error:
+            raise DriverError(f"--no-content {report_id}: {error}") from None
+    return found
+
+
 def cmd_sections(args, call, window, count) -> int:
     """
     --------------------------------------------------------------------------
@@ -1434,10 +1470,16 @@ def cmd_sections(args, call, window, count) -> int:
     if any(report_id not in ids for report_id in wanted):
         raise DriverError("unknown report id")
     assignments = _parse_assignments(args.assign, ids, wanted)
+    no_content = _parse_no_content(getattr(args, "no_content", None), ids, work)
     if args.dry_run:
         _emit({"dry_run": True, "step": "sections", "loop": current, "reports": len(wanted), "only": args.only,
                "assignments": sum(len(found) for found in assignments.values()), "confirm": bool(args.confirm)})
+        for report_id, pages in no_content:
+            _emit({"step": "no_content", "report_id": report_id, "pages": len(pages), "dry_run": True,
+                   **page_scope.mark_no_content(work, report_id, pages, dry_run=True)})
         return EXIT_OK
+    for report_id, pages in no_content:  # ids and numbers only: the pages are the owner's, no text of a report is printed
+        _emit({"step": "no_content", "report_id": report_id, "pages": len(pages), **page_scope.mark_no_content(work, report_id, pages)})
     rubric = _read_json(work / "rubric.json", "rubric")
     model_call, model_window, model_count = _inputs(call, window, count, config, work)
     ctx = _context(config, model_window, model_count, None)
@@ -1695,6 +1737,9 @@ def _parser() -> argparse.ArgumentParser:
     sec.add_argument("--only", default=None)
     sec.add_argument("--assign", nargs="+", default=None, metavar="R01:I05=S12",
                      help="give an item a heading id of the report's list, or none, for example R01:I05=S12 R01:I07=none")
+    sec.add_argument("--no-content", nargs="+", default=None, metavar="R01:90-95",
+                     help="say that pages hold no content to evaluate (an annex of screenshots): they become excluded pages, for "
+                          "example R01:90-95")
     sec.add_argument("--confirm", action="store_true",
                      help="accept the items that have no section as they are: they stay blocked by name")
     sec.add_argument("--plain", action="store_true", help="print the map for a person instead of only the JSON lines")
@@ -1704,6 +1749,8 @@ def _parser() -> argparse.ArgumentParser:
     equations.add_argument("--reports", default=None, help="the reports folder; default the folder that holds the work folder")
     equations.add_argument("--only", default=None)
     equations.add_argument("--pages", default=None, help="a comma list of page numbers, for example 13,14")
+    equations.add_argument("--check", action="store_true",
+                           help="read the equations back from the page files and say, as numbers, whether each stands there once as settled")
     batch = sub.add_parser("batch")
     batch.add_argument("--work", required=True)
     batch.add_argument("--loop", type=int, required=True)

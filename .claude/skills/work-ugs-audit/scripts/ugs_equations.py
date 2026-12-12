@@ -386,6 +386,60 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
     return document
 
 
+def check_markdown(work_dir: Path, report_id: str, document: dict, digits: int) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Read back what the equation step wrote (R9, owner 2026-12-12): every equation of equations.json must stand in the
+        markdown of its page, once, as `[equation p<N> #<k>] <text>` with the text the step settled on.
+
+    Details:
+        `missing` is an equation with no line, `different` one whose line carries other text, `duplicated` one with more than
+        one line. `marks_left` counts the picture marks still on the pages that hold equations: informational, since a mark
+        of another size is a figure that stays. Numbers only, so the result holds no text of the report.
+
+    Inputs:
+        work_dir (Path): the work folder.
+        report_id (str): the report.
+        document (dict): the equations document (load_document).
+        digits (int): the page number digits of the page file names (reports.page_digits).
+
+    Outputs:
+        Dict[str, Any]: equations, written, missing, different, duplicated, marks_left, needs_review, pages_not_run and `ok`
+        (no missing, different or duplicated equation and no page not run).
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    result = {"equations": 0, "written": 0, "missing": 0, "different": 0, "duplicated": 0, "marks_left": 0, "needs_review": 0,
+              "pages_not_run": 0}
+    for number, record in document.get("pages", {}).items():
+        if record.get("status") == PAGE_NOT_RUN:
+            result["pages_not_run"] += 1
+        equations = [e for e in record.get("equations", []) if e.get("after")]
+        if not equations:
+            continue
+        path = work_dir / report_id / "pages" / f"p{int(number):0{digits}d}.md"
+        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+        result["marks_left"] += sum(1 for line in lines if equation_text.MARK_RE.search(line))
+        for equation in equations:
+            result["equations"] += 1
+            result["needs_review"] += equation.get("status") == STATUS_REVIEW
+            prefix = f"[equation p{int(number)} #{equation['index']}]"
+            found = [line for line in lines if line.startswith(prefix)]
+            if not found:
+                result["missing"] += 1
+            elif len(found) > 1:
+                result["duplicated"] += 1
+            elif found[0] != f"{prefix} {equation['after']}":
+                result["different"] += 1
+            else:
+                result["written"] += 1
+    result["ok"] = not (result["missing"] or result["different"] or result["duplicated"] or result["pages_not_run"])
+    return result
+
+
 def counts(document: dict) -> Dict[str, int]:
     """
     Purpose: The numbers of an equations.json, the only thing the cloud agent reads: pages asked, equations by status.

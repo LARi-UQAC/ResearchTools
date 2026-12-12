@@ -121,6 +121,27 @@ class ReviewStepTests(unittest.TestCase):
         self.assertEqual(state["elements"]["Figure 3"]["item_id"], "I02")
         self.assertEqual(state["elements"]["Figure 3"]["cited"], 1)
 
+    def test_each_element_keeps_the_rectangle_the_highlight_will_use(self):
+        # owner 2026-12-12: a non conforming equation is highlighted with its comment
+        equations = {"pages": {"1": {"equations": [{"index": 1, "after": "a = b", "status": "verified", "rect": [1.0, 2.0, 3.0, 4.0]}]}}}
+        figures = {"figures": [dict(FIGURES["figures"][0], rect=[5.0, 6.0, 7.0, 8.0])]}
+        tables = [{"element_type": "table", "markdown": "| a |", "caption": "Table 2 Gains", "page": 1, "rect": [9.0, 9.5, 10.0, 11.0], "element_id": "T1"}]
+        jobs = review_step.element_jobs(PAGES, figures, tables, equations, self.tmp, 10, 1)
+        self.assertEqual({job["kind"]: job["rect"] for job in jobs},
+                         {"figure": [5.0, 6.0, 7.0, 8.0], "table": [9.0, 9.5, 10.0, 11.0], "equation": [1.0, 2.0, 3.0, 4.0]})
+
+    def test_the_state_of_an_element_carries_its_rectangle_for_the_annex_and_the_pdf(self):
+        figures = {"figures": [dict(FIGURES["figures"][0], rect=[5.0, 6.0, 7.0, 8.0])]}
+        state = self.run_review(Calls(), figures=figures)
+        self.assertEqual(state["elements"]["Figure 3"]["rect"], [5.0, 6.0, 7.0, 8.0])
+
+    def test_elements_on_pages_the_owner_excluded_are_not_reviewed(self):
+        # owner 2026-12-12: the annexes hold nothing to evaluate
+        figures = {"figures": [dict(FIGURES["figures"][0], page=2)]}
+        state = review_step.review_report(RUBRIC, PAGES, GRADE, SECTIONS, figures, None, None, self.tmp, Calls().map, make_ctx(), "en",
+                                          SETTINGS, QUOTE, CHECKS, 0.5, "0.001", None, lambda current: None, skip_pages={2})
+        self.assertEqual(state["elements"], {})
+
     def test_an_equation_is_sent_with_the_image_of_its_page_when_the_equation_step_made_one(self):
         # R01 2026-12-12: the prompt says "from its image" and no image was sent, and 56 of 70 equations came back wrong
         (self.tmp / "model_images").mkdir()
@@ -166,6 +187,21 @@ class ReviewStepTests(unittest.TestCase):
         review_step.review_report(RUBRIC, PAGES, grade, SECTIONS, FIGURES, None, None, self.tmp, again.map, make_ctx(), "en",
                                   SETTINGS, QUOTE, CHECKS, 0.5, "0.001", state, lambda current: None)
         self.assertGreaterEqual(again.log.count("grader"), 1)
+
+    def test_a_unit_is_reviewed_again_when_its_prompt_or_the_checks_changed(self):
+        # owner 2026-12-12: the equation prompt now asks for variables, units and notation, so its old verdicts do not stand
+        state = self.run_review(Calls())
+        ctx = make_ctx()
+        ctx.prompts["review_figure"] = ctx.prompts["review_figure"] + "\nA new instruction."
+        again = Calls()
+        review_step.review_report(RUBRIC, PAGES, GRADE, SECTIONS, FIGURES, None, None, self.tmp, again.map, ctx, "en", SETTINGS, QUOTE,
+                                  CHECKS, 0.5, "0.001", state, lambda current: None)
+        self.assertEqual(again.log, ["vision"])  # the figure only: the items and the confirmations did not change
+        changed = [dict(check, instruction={"fr": "x", "en": "A new instruction on units."}) for check in CHECKS]
+        again = Calls()
+        review_step.review_report(RUBRIC, PAGES, GRADE, SECTIONS, FIGURES, None, None, self.tmp, again.map, make_ctx(), "en", SETTINGS, QUOTE,
+                                  changed, 0.5, "0.001", state, lambda current: None)
+        self.assertIn("grader", again.log)
 
     def test_an_item_whose_page_text_changed_is_reviewed_again(self):
         # review round 2 of plan 44: a page repaired by the equation or OCR step kept its old findings

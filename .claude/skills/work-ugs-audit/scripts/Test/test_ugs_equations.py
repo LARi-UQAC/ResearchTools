@@ -199,5 +199,44 @@ class PageTests(unittest.TestCase):
         self.assertEqual(numbers, {"pages": 1, "not_run": 0, "equations": 2, "verified": 1, "needs_review": 1, "vision_only": 0})
 
 
+class CheckMarkdownTests(unittest.TestCase):
+    """Owner 2026-12-12: the equations must be adequately transcribed in the markdown, and that is read back, not assumed."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        (self.tmp / "R01" / "pages").mkdir(parents=True)
+
+    def page(self, number, text):
+        (self.tmp / "R01" / "pages" / f"p{number:03d}.md").write_text(text, encoding="utf-8")
+
+    def document(self, *equations):
+        return {"pages": {"3": {"status": "done", "equations": [
+            {"index": index, "after": after, "before": after, "status": status} for index, after, status in equations]}}}
+
+    def test_each_equation_must_be_in_its_page_exactly_once_as_it_was_settled(self):
+        self.page(3, "Text.\n\n[equation p3 #1] y = k x\n\n[equation p3 #2] z = 2\n")
+        result = ugs_equations.check_markdown(self.tmp, "R01", self.document((1, "y = k x", "verified"), (2, "z = 2", "needs_review")), 3)
+        self.assertEqual((result["equations"], result["written"], result["missing"], result["different"], result["marks_left"]), (2, 2, 0, 0, 0))
+        self.assertEqual(result["needs_review"], 1)
+        self.assertTrue(result["ok"])
+
+    def test_a_missing_a_changed_and_a_duplicated_line_and_a_picture_mark_left_are_reported_by_number(self):
+        self.page(3, "Text.\n\n[equation p3 #1] y = k\n\n[equation p3 #3] w = 1\n\n[equation p3 #3] w = 1\n\n"
+                     "**==> picture [86 x 11] intentionally omitted <==**\n")
+        document = self.document((1, "y = k x", "verified"), (2, "z = 2", "verified"), (3, "w = 1", "verified"))
+        result = ugs_equations.check_markdown(self.tmp, "R01", document, 3)
+        self.assertEqual((result["written"], result["missing"], result["different"], result["duplicated"], result["marks_left"]), (0, 1, 1, 1, 1))
+        self.assertFalse(result["ok"])
+
+    def test_a_page_file_that_is_absent_makes_its_equations_missing_and_a_page_not_run_is_counted(self):
+        document = self.document((1, "y = k x", "verified"))
+        document["pages"]["4"] = {"status": "not_run", "equations": []}
+        result = ugs_equations.check_markdown(self.tmp, "R01", document, 3)
+        self.assertEqual((result["missing"], result["pages_not_run"]), (1, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

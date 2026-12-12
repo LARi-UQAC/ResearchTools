@@ -574,6 +574,15 @@ class TestPageCuts(unittest.TestCase):
         self.assertEqual(len(call.calls), 3)
         self.assertNotIn("800 kW pendant la nuit.", call.calls[0])
 
+    def test_a_page_whose_neighbour_did_not_run_is_sent_whole_so_its_fragment_is_judged(self):
+        # review round 1 of plan 44: page 1 not run left the fragment dropped from page 2 and judged nowhere
+        refusals = [NotRun("timeout", "t")] * 3
+        _, call = self.run_report(refusals + [{"findings": []}] * 3)
+        self.assertIn("800 kW pendant la nuit.", call.calls[-3])  # the call of page 2 shows its first sentence again
+        saved = {1: {"annotations": [], "rejected": 0, "not_run": True}}
+        _, call = self.run_report([{"findings": []}] * 3, existing=saved)
+        self.assertIn("800 kW pendant la nuit.", call.calls[0])
+
     def test_the_pages_given_to_the_function_are_not_changed(self):
         pages = list(CUT_PAGES)
         ugs_language.language_report(pages, FakeCall([{"findings": []}] * 4), self.ctx, self.entries, "fr")

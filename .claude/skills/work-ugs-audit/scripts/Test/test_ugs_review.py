@@ -172,6 +172,13 @@ class ChunkTests(unittest.TestCase):
         self.assertEqual(result["status"], "done")  # the second answer is valid
         self.assertEqual(len(call.prompts), 2)
 
+    def test_an_answer_the_bridge_refuses_as_invalid_or_unparsable_costs_the_chunk_not_the_run(self):
+        # Real R01 2026-12-12: an item whose answer broke the schema stopped the whole review with `invalid`
+        for kind in ("invalid", "unparsable"):
+            result = self.run_chunk(Call(NotRun(kind, "findings[0].element not in enum"), NotRun(kind, "findings[0].element not in enum")))
+            self.assertEqual((result["status"], result["code"]), ("not_run", kind))
+            self.assertIn("enum", result["reason"])
+
     def test_a_model_that_cannot_be_reached_propagates(self):
         with self.assertRaises(NotRun):
             self.run_chunk(Call(NotRun("unreachable", "down")))
@@ -186,6 +193,9 @@ class ChunkTests(unittest.TestCase):
         self.assertEqual(merged["pages"], [1, 2])
         self.assertEqual([f["page"] for f in merged["findings"]], [1, 2])
         self.assertEqual((merged["dropped"], merged["cohesion"], merged["not_run"]), (1, ["a"], ["invalid_answer"]))
+        self.assertEqual(merged["reasons"], [])  # a chunk with no reason adds none
+        two["reason"] = "findings[0].check not in enum"
+        self.assertEqual(ugs_review.merge_chunks([one, two])["reasons"], ["findings[0].check not in enum"])
         self.assertEqual(ugs_review.merge_chunks([one])["status"], "done")
 
 
@@ -223,6 +233,11 @@ class ElementReviewTests(unittest.TestCase):
         self.assertEqual(self.review("equation", call, element=equation)["status"], "done")
         self.assertIn("y = k x", call.prompts[0])
 
+    def test_an_element_answer_refused_by_the_bridge_is_not_run_with_its_code(self):
+        refusal = NotRun("invalid", "coherence not in enum")
+        result = self.review("figure", Call(refusal, refusal))
+        self.assertEqual((result["status"], result["code"]), ("not_run", "invalid"))
+
     def test_a_coherence_outside_the_four_verdicts_is_not_run(self):
         bad = {"findings": [], "coherence": "perfect", "explained": True}
         result = self.review("figure", Call(bad, bad))
@@ -253,6 +268,11 @@ class ConfirmTests(unittest.TestCase):
         result = ugs_review.confirm_findings(findings, PAGES, Call(answer), make_ctx(), "en")
         self.assertEqual((len(result["confirmed"]), len(result["notes"]), result["flag"]), (1, 1, True))
         self.assertEqual(result["notes"][0]["auditor_reason"], "r2")
+
+    def test_a_confirmation_refused_by_the_bridge_is_not_run_and_confirms_nothing(self):
+        refusal = NotRun("unparsable", "bad json")
+        result = ugs_review.confirm_findings([self.placed()], PAGES, Call(refusal, refusal), make_ctx(1), "en")
+        self.assertEqual((result["status"], result["code"], result["confirmed"]), ("not_run", "unparsable", []))
 
     def test_a_wrong_number_of_verdicts_is_asked_again_then_nothing_is_confirmed(self):
         findings = [self.placed(), self.placed(note="another")]

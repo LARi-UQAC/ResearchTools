@@ -21,6 +21,7 @@ import review_checks
 import ugs_ask
 import ugs_config
 from rubric_split import item_prompt_text
+from ugs_bridge import NotRun
 from ugs_text import StepContext, fill, page_blocks
 
 CONFIG_KEYS = {"summary_min_words": "review.summary_min_words", "summary_max_words": "review.summary_max_words",
@@ -33,6 +34,31 @@ CODE_INVALID, CODE_OUT_OF_RANGE = "invalid_answer", "summary_out_of_range"
 NO_ELEMENT = "none"
 KIND_FIGURE, KIND_TABLE, KIND_EQUATION = "figure", "table", "equation"
 ELEMENT_PROMPTS = {KIND_FIGURE: "review_figure", KIND_TABLE: "review_table", KIND_EQUATION: "review_equation"}
+
+
+UNIT_REFUSALS = ("invalid", "unparsable")  # the bridge's refusals that cost one unit, not the run (measured on R01, 2026-12-12)
+
+
+def _ask_unit(call: Callable, prompt: str, schema: dict, images: Optional[List[str]], ctx: StepContext,
+              validate: Callable) -> Tuple[Optional[Any], Optional[str], str]:
+    """
+    Purpose: Ask one question of the review. A model that never gives an answer the bridge accepts, or whose answer is invalid
+        after the attempts, costs this unit only: the caller records it `not_run` with the code and the reason.
+    Inputs:
+        call, prompt, schema, images, ctx, validate: as ugs_ask.ask.
+    Outputs:
+        tuple: (the validated answer or None, the code `invalid_answer`, `invalid` or `unparsable` when there is none, the
+        reason of the bridge: schema paths only, never reply text).
+    Raises:
+        NotRun: an unretryable refusal (the model is unreachable): the run stops and a resume goes on.
+    """
+    try:
+        answer = ugs_ask.ask(call, prompt, schema, images, ctx, validate)
+    except NotRun as error:
+        if error.kind not in UNIT_REFUSALS:
+            raise
+        return None, error.kind, error.reason
+    return answer, (None if answer is not None else CODE_INVALID), ""
 
 
 class ReviewError(ValueError):
@@ -221,9 +247,9 @@ def review_chunk(item: dict, record: dict, chunk_pages: List[int], pages: List[s
         "LANGUAGE_OF_REPORT": language, "ITEM": item_prompt_text(item), "ELEMENTS": elements_block(elements),
         "INSTRUCTIONS": review_checks.instructions_text(chosen, language), "PAGES": text})
     schema = finding_schema(ctx.schemas["review_chunk"], element_ids, check_ids)
-    answer = ugs_ask.ask(call, prompt, schema, None, ctx, lambda a: _validate(a, element_ids, check_ids, ("cohesion", "project_management")))
+    answer, code, reason = _ask_unit(call, prompt, schema, None, ctx, lambda a: _validate(a, element_ids, check_ids, ("cohesion", "project_management")))
     if answer is None:
-        return {"status": STATUS_NOT_RUN, "code": CODE_INVALID, "pages": list(chunk_pages), "findings": [], "dropped": 0,
+        return {"status": STATUS_NOT_RUN, "code": code, "reason": reason, "pages": list(chunk_pages), "findings": [], "dropped": 0,
                 "cohesion": "", "project_management": {"positive": [], "improve": []}, "checks": check_ids}
     kept, dropped = verify_findings(answer["findings"], pages, quote_settings)
     management = answer.get("project_management") or {}
@@ -242,7 +268,7 @@ def merge_chunks(results: List[Dict[str, Any]]) -> Dict[str, Any]:
         dict: status, pages, findings, dropped, cohesion (a list of notes), project_management and the `not_run` codes.
     """
     merged: Dict[str, Any] = {"status": STATUS_DONE, "pages": [], "findings": [], "dropped": 0, "cohesion": [],
-                              "project_management": {"positive": [], "improve": []}, "not_run": []}
+                              "project_management": {"positive": [], "improve": []}, "not_run": [], "reasons": []}
     for result in results:
         merged["pages"].extend(result["pages"])
         merged["findings"].extend(result["findings"])
@@ -254,6 +280,8 @@ def merge_chunks(results: List[Dict[str, Any]]) -> Dict[str, Any]:
         if result["status"] != STATUS_DONE:
             merged["status"] = STATUS_NOT_RUN
             merged["not_run"].append(result.get("code", CODE_INVALID))
+            if result.get("reason"):
+                merged["reasons"].append(result["reason"])  # the bridge's schema paths, never reply text
     merged["findings"].sort(key=lambda f: (f.get("page", 0), f.get("check", "")))
     return merged
 
@@ -316,11 +344,12 @@ def review_element(kind: str, element: Dict[str, Any], passages: List[Dict[str, 
     wanted = set(re.findall(r"\{\{([A-Z_]+)\}\}", template))  # each kind's prompt names only the slots it uses
     prompt = fill(template, {name: value for name, value in values.items() if name in wanted})
     schema = finding_schema(ctx.schemas["review_element"], element_ids, check_ids)
-    answer = ugs_ask.ask(call, prompt, schema, [image] if image else None, ctx,
-                         lambda a: _validate(a, element_ids, check_ids, ("coherence",)))
+    answer, code, reason = _ask_unit(call, prompt, schema, [image] if image else None, ctx,
+                                     lambda a: _validate(a, element_ids, check_ids, ("coherence",)))
     base = {"kind": kind, "label": element["label"], "page": element["page"], "cited": len(passages)}
     if answer is None or answer.get("coherence") not in VERDICTS:
-        return dict(base, status=STATUS_NOT_RUN, code=CODE_INVALID, findings=[], dropped=0, coherence=None, explained=None)
+        return dict(base, status=STATUS_NOT_RUN, code=code or CODE_INVALID, reason=reason, findings=[], dropped=0, coherence=None,
+                    explained=None)
     kept, dropped = verify_findings(answer["findings"], pages, quote_settings, [element["label"]])
     return dict(base, status=STATUS_DONE, findings=kept, dropped=dropped, coherence=answer["coherence"],
                 explained=answer.get("explained"))
@@ -392,9 +421,9 @@ def confirm_findings(findings: List[dict], pages: List[str], call: Callable, ctx
             return None, "each verdict must be agree or disagree"
         return answer, None
 
-    answer = ugs_ask.ask(call, prompt, schema, None, ctx, validate)
+    answer, code, reason = _ask_unit(call, prompt, schema, None, ctx, validate)
     if answer is None:
-        return {"status": STATUS_NOT_RUN, "code": CODE_INVALID, "confirmed": [], "notes": [], "flag": False}
+        return {"status": STATUS_NOT_RUN, "code": code, "reason": reason, "confirmed": [], "notes": [], "flag": False}
     confirmed, notes = [], []
     for finding, verdict in zip(findings, answer["verdicts"]):
         entry = dict(finding, auditor=verdict["verdict"], auditor_reason=str(verdict.get("reason", "")))

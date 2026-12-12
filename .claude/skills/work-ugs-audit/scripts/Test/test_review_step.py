@@ -118,6 +118,16 @@ class ReviewStepTests(unittest.TestCase):
         self.assertEqual(state["elements"]["Figure 3"]["item_id"], "I02")
         self.assertEqual(state["elements"]["Figure 3"]["cited"], 1)
 
+    def test_an_equation_is_sent_with_the_image_of_its_page_when_the_equation_step_made_one(self):
+        # R01 2026-12-12: the prompt says "from its image" and no image was sent, and 56 of 70 equations came back wrong
+        (self.tmp / "model_images").mkdir()
+        (self.tmp / "model_images" / "equations_p001_raw.png").write_bytes(b"png")
+        equations = {"pages": {"1": {"equations": [{"index": 1, "after": "a = b + c", "status": "verified", "number_layer": "1"}]}}}
+        jobs = review_step.element_jobs(PAGES, None, None, equations, self.tmp, 10, 1)
+        self.assertEqual(Path(jobs[0]["image"]).name, "equations_p001_raw.png")
+        none = review_step.element_jobs(PAGES, None, None, equations, self.tmp / "other", 10, 1)
+        self.assertIsNone(none[0]["image"])
+
     def test_a_resume_asks_only_what_is_left(self):
         first = Calls(fail="auditor")
         with self.assertRaises(NotRun):

@@ -329,8 +329,12 @@ def language_report(
         if mode == NONE_PAGE_MODE:
             continue
             
-        sent_text, appended = page_cut.apply_cut(page_text, cuts[i])
-        own_text = page_cut.apply_cut(page_text, dict(cuts[i], append=""))[0]
+        cut = cuts[i]
+        if cut["drop"] and (records.get(page_num - 1) or {}).get("not_run"):
+            # The page before did not run, so nobody judged the fragment this page opens with: it stays on this page.
+            cut = dict(cut, drop="", drop_line=None)
+        sent_text, appended = page_cut.apply_cut(page_text, cut)
+        own_text = page_cut.apply_cut(page_text, dict(cut, append=""))[0]
         prompt = fill(
             ctx.prompts["language"],
             {

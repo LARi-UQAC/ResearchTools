@@ -111,9 +111,11 @@ def element_jobs(pages: List[str], figures_doc: Optional[dict], elements: Option
             if number:
                 passages += figure_context.citing_passages(pages, "equation", number, first_page, page_key, rank("equation", page_key),
                                                            minimum_words)
+            page_image = report_dir / "model_images" / f"equations_p{page_key:03d}_raw.png"  # made by the equation step
             jobs.append({"kind": ugs_review.KIND_EQUATION, "label": f"Equation p{page_key} #{equation['index']}", "number": number,
                          "page": page_key, "title": "", "figure_kind": "", "content": equation["after"],
-                         "status": equation.get("status", ""), "image": None, "passages": passages})
+                         "status": equation.get("status", ""), "image": str(page_image) if page_image.is_file() else None,
+                         "passages": passages})
     return jobs
 
 

@@ -1220,7 +1220,7 @@ def build_html(template: str, rows: str, report_id: str, loop: int, total: Optio
     return PLACEHOLDER_RE.sub(lambda match: replacements[match.group(1)], template)
 
 
-def replace_annex(pdf: Path, first_page: int, html: str) -> int:
+def replace_annex(pdf: Path, first_page: int, html: str, expected_pages: Optional[int] = None) -> int:
     """
     Purpose: Put an edited annex in place of the old one: the pages from `first_page` on are removed from a copy of the PDF, the
         new annex is appended to the copy, and the copy replaces the file only when it is complete.
@@ -1230,19 +1230,25 @@ def replace_annex(pdf: Path, first_page: int, html: str) -> int:
         pdf: Path - the annotated PDF, report pages then annex.
         first_page: int - the 1-based page where the old annex starts (annex.json), at least 2: the report keeps its first page.
         html: str - the new annex, as append_annex lays it out.
+        expected_pages: int | None - the annex page count recorded with first_page (annex.json); when given, the PDF must have
+            exactly first_page - 1 + expected_pages pages, so a record older than the file can never delete report pages.
     Outputs:
         int - the number of annex pages now at the end of the PDF.
     Raises:
-        AnnexError: first_page is below 2 or after the page following the last, the PDF cannot be read, or it cannot be replaced.
+        AnnexError: first_page is below 2 or after the page following the last, the page count does not match the record, the PDF
+        cannot be read, or it cannot be replaced.
     """
     try:
         with fitz.open(str(pdf)) as doc:
             count = doc.page_count
             if first_page < 2 or first_page > count + 1:
                 raise AnnexError(f"the annex cannot start at page {first_page} of a PDF of {count} pages")
+            if expected_pages is not None and count != first_page - 1 + expected_pages:
+                raise AnnexError("the annotated PDF no longer matches the recorded annex (annex.json): run the assemble step again")
             if first_page <= count:
                 doc.delete_pages(first_page - 1, count - 1)
             copy = Path(pdf).with_name(Path(pdf).name + ".new")
+            copy.unlink(missing_ok=True)  # a copy a crash left behind
             doc.save(str(copy))
     except (RuntimeError, ValueError, OSError) as error:
         if isinstance(error, AnnexError):

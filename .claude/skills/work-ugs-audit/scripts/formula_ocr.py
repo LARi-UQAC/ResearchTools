@@ -280,16 +280,13 @@ class Service:
             if not any(equation.get("rect") for equation in equations):
                 return {}  # nothing to read: no server is started for a page with no equation rectangle
             python = self._ensure()
-            try:
-                crops: Dict[str, int] = {}
-                for equation in equations:
-                    if not equation.get("rect"):
-                        continue
-                    target = report_dir / "model_images" / "ocr" / f"eq_p{page:03d}_{equation['index']}.png"
-                    crops[str(self._crop(pdf_path, page, equation["rect"], target, self.settings["ocr_dpi"], self.settings["ocr_pad_pt"]))] = equation["index"]
-                found = self._read(python, self.url, [Path(path) for path in crops], self.settings["ocr_timeout_s"])
-            finally:
-                self.close()  # the card goes back to the model that reads the page next (a server found running is left alone)
+            crops: Dict[str, int] = {}
+            for equation in equations:
+                if not equation.get("rect"):
+                    continue
+                target = report_dir / "model_images" / "ocr" / f"eq_p{page:03d}_{equation['index']}.png"
+                crops[str(self._crop(pdf_path, page, equation["rect"], target, self.settings["ocr_dpi"], self.settings["ocr_pad_pt"]))] = equation["index"]
+            found = self._read(python, self.url, [Path(path) for path in crops], self.settings["ocr_timeout_s"])
             return {crops[path]: text for path, text in found.items() if path in crops}
         return reader
 

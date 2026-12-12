@@ -265,7 +265,10 @@ class UnloadTests(unittest.TestCase):
                                       read=lambda python, url, images, timeout: {str(i): "x" for i in images},
                                       crop=lambda pdf, page, rect, dst, dpi, pad: dst, free_gpu=lambda: calls.append("free"))
         service.reader_for(Path("r.pdf"), Path("rep"))(1, [{"index": 1, "rect": [1, 2, 3, 4]}])
-        self.assertEqual(calls, ["free", "start", "stop"])  # and the server is stopped after the page, whatever comes next
+        service.reader_for(Path("r.pdf"), Path("rep"))(2, [{"index": 1, "rect": [1, 2, 3, 4]}])
+        self.assertEqual(calls, ["free", "start"])  # one server and one unload for every page read, not one each (review round 1)
+        service.close()
+        self.assertEqual(calls, ["free", "start", "stop"])  # the driver stops it before any model runs again
 
     def test_a_server_already_running_is_left_and_nothing_is_unloaded(self):
         calls = []

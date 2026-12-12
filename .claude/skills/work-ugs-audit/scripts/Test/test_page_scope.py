@@ -77,6 +77,17 @@ class MarkNoContentTests(unittest.TestCase):
         again = page_scope.mark_no_content(self.tmp, "R01", [9])
         self.assertEqual((again["excluded"], again["language_pages"], again["uncovered"]), (0, 0, 0))
 
+    def test_a_run_interrupted_after_the_metadata_is_finished_by_the_next_one(self):
+        # review round 1: the metadata is written first, so a crash before language.json leaves the pages excluded with their findings
+        meta_path = self.tmp / "R01" / META_NAME
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["excluded_pages"].append({"page": 9, "reason": "owner_no_content"})
+        write(meta_path, meta)
+        again = page_scope.mark_no_content(self.tmp, "R01", [9])
+        language = json.loads((self.tmp / "loop-1" / "R01" / "language.json").read_text(encoding="utf-8"))
+        self.assertEqual((again["excluded"], again["language_pages"]), (0, 1))
+        self.assertNotIn("9", language["pages"])
+
     def test_a_report_with_no_metadata_is_refused(self):
         with self.assertRaises(page_coverage.CoverageError):
             page_scope.mark_no_content(self.tmp, "R09", [3])

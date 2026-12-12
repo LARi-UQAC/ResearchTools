@@ -1760,6 +1760,58 @@ class EquationsCommandTests(unittest.TestCase):
             self.equations()
         self.assertEqual(settle.call_count, 1)
 
+    def test_the_ocr_reads_every_page_first_and_is_released_before_any_model_runs_again(self):
+        # review round 1: a server restarted for every page unloaded and reloaded the big models for every page, and the card cannot
+        # hold MinerU beside them (measured 2026-12-12, device lost)
+        self.add_plain()
+        self.prepare()
+        events = []
+
+        class Service:
+            def reader_for(inner, pdf_path, report_dir):
+                return lambda page, equations: events.append(("ocr", page)) or {}
+
+            def close(inner):
+                events.append(("close",))
+
+        import fitz
+        two = fitz.open()
+        for _ in range(2):
+            page = two.new_page()
+            page.insert_text((72, 100), f"Introduction text of the fictitious report. {MARKER}", fontsize=11)
+        two.save(str(self.reports / "student1.pdf"))
+        two.close()
+        self.prepare()
+        listed = {"equations": [{"index": 1, "text": "a = b", "rect": [72.0, 90.0, 150.0, 105.0], "number": None, "lines": 1, "page": 1,
+                                 "anchor_before": None}], "candidates": []}
+        model = self.model
+        base = model.__call__
+
+        def spy(kind, prompt, schema, images=None):
+            events.append(("model", kind))
+            return base(kind, prompt, schema, images)
+        with patch("ugs_driver._ocr_service", return_value=Service()), \
+                patch("ugs_driver.ugs_equations.equation_text.find_equations", return_value=listed):
+            self.drv(["equations", "--work", str(self.work)], spy)
+        kinds = [event[0] for event in events]
+        self.assertIn("ocr", kinds)
+        self.assertEqual(kinds.count("close"), 2)  # once after the OCR of the pages, once by the driver's final close
+        self.assertLess(max(i for i, k in enumerate(kinds) if k == "ocr"), kinds.index("close"))
+        self.assertLess(kinds.index("close"), kinds.index("model") if "model" in kinds else 99)
+
+    def test_an_unadopted_role_is_named_in_the_stop_line_so_the_owner_knows_what_to_adopt(self):
+        # review round 1: a step stopped on `unadopted` said nothing about which role
+        self.add_symbol_page()
+        self.prepare()
+        code, lines, _ = self.equations(model=EquationModel(fail_with=NotRun("unadopted", "Failed to resolve role ugs-equation-reader: none")))
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[-1]["kind"], "unadopted")
+        self.assertIn("ugs-equation-reader", lines[-1]["reason"])
+
+    def test_the_models_the_ocr_unloads_are_announced(self):
+        self.assertIn("unloaded", ugs_driver.unload_notice(2))
+        self.assertEqual(ugs_driver.unload_notice(0), "")
+
     def test_a_measure_on_other_pages_does_not_settle_the_report_for_the_full_run(self):
         # review round 2 of plan 44: `--pages 13` once marked the whole report complete and the next run skipped it
         self.add_symbol_page()

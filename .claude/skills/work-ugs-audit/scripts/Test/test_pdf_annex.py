@@ -211,6 +211,19 @@ class TestReplaceAnnex(unittest.TestCase):
         self.assertIn("Body page of the report", text)
         self.assertNotIn("First annex text", text)
 
+    def test_a_recorded_annex_that_no_longer_matches_the_pdf_is_refused_and_a_stale_copy_is_cleared(self):
+        # review round 1: an annex.json older than the PDF would make the command delete report pages
+        count, _ = self.text()
+        before = self.pdf.read_bytes()
+        with self.assertRaises(pdf_annex.AnnexError):
+            pdf_annex.replace_annex(self.pdf, 2, "<html><body><p>x</p></body></html>", expected_pages=self.first + 1)
+        self.assertEqual(self.pdf.read_bytes(), before)
+        stale = self.pdf.with_name(self.pdf.name + ".new")
+        stale.write_bytes(b"left by a crash")
+        added = pdf_annex.replace_annex(self.pdf, 2, "<html><body><p>Edited annex text</p></body></html>", expected_pages=self.first)
+        self.assertFalse(stale.exists())
+        self.assertGreater(added, 0)
+
     def test_a_first_page_that_would_drop_the_whole_report_or_lies_past_the_end_is_refused_and_the_file_is_untouched(self):
         before = self.pdf.read_bytes()
         for first in (1, 0, 99):

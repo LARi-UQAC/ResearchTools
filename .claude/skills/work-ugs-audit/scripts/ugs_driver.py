@@ -1168,6 +1168,11 @@ def _equation_inputs() -> tuple:
     return settings, symbols, fit
 
 
+def unload_notice(count: int) -> str:
+    """Purpose: The sentence that names the Ollama models the equation OCR unloaded (R8: a swapped resource is named). Inputs: count (int). Outputs: str, empty for none."""
+    return f"equation OCR: {count} Ollama model(s) unloaded so the MinerU server has the card; they reload on their next call" if count else ""
+
+
 def _ocr_service(settings: Dict[str, Any]) -> "formula_ocr.Service":
     """
     Purpose: Build the formula OCR service of a run: MinerU2.5 on the llama-server port of the pdf2md pipeline. Tests replace this
@@ -1187,7 +1192,10 @@ def _ocr_service(settings: Dict[str, Any]) -> "formula_ocr.Service":
         raise DriverError(f"equation OCR: the pdf2md pipeline port cannot be read ({type(error).__name__})") from None
     def free_gpu() -> int:
         import ollama_bridge  # the owner of the daemon address (R2); on the path since the bridge deps were built
-        return formula_ocr.unload_ollama(ollama_bridge.OLLAMA_HOST, settings["ocr_timeout_s"])
+        unloaded = formula_ocr.unload_ollama(ollama_bridge.OLLAMA_HOST, settings["ocr_timeout_s"])
+        if unload_notice(unloaded):
+            _say(unload_notice(unloaded))
+        return unloaded
     return formula_ocr.Service(settings, port, free_gpu=free_gpu)
 
 
@@ -1240,6 +1248,7 @@ def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[st
                                                        lambda number, record: _say(f"{report_id}  equations  p{number}: "
                                                                                    f"{len(record.get('equations', []))} equations, {record['status']}"),
                                                        ocr_reader=service.reader_for(reports / ids[report_id], work / report_id),
+                                                       after_ocr=service.close,
                                                        second_reader=ugs_equations.second_reader(reader_call, ctx, settings, reports / ids[report_id],
                                                                                                  work / report_id) if second_on else None)
             except page_coverage.CoverageError:
@@ -1523,7 +1532,8 @@ def cmd_annex(args) -> int:
         _emit({"dry_run": True, "step": "annex", "report_id": args.report, "loop": loop, "first_page": first_page})
         return EXIT_OK
     try:
-        pages = pdf_annex.replace_annex(pdf, first_page, html_text)
+        recorded = meta.get("pages")
+        pages = pdf_annex.replace_annex(pdf, first_page, html_text, recorded if isinstance(recorded, int) else None)
     except pdf_annex.AnnexError as error:
         raise DriverError(str(error)) from None
     batch_stats.write_json_atomic(meta_path, {"first_page": first_page, "pages": pages})
@@ -1959,7 +1969,7 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
         _say(f"Refused: {error}")
         return EXIT_REFUSAL
     except NotRun as error:
-        _emit({"status": "not_run", "kind": error.kind})
+        _emit({"status": "not_run", "kind": error.kind, **({"reason": error.reason} if error.kind == "unadopted" else {})})
         _say(f"Stopped: a model step could not run ({error.kind}); run the same command again to resume")
         return EXIT_NOT_RUN
     except Exception as error:  # noqa: BLE001 - only the type is printed, never a message that could hold a path

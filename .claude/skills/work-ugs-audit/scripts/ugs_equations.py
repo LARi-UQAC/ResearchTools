@@ -399,7 +399,8 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
                   settings: Dict[str, Any], symbols: Dict[str, str], fit: Dict[str, Any],
                   only_pages: Optional[List[int]] = None, on_page: Optional[Callable[[int, dict], None]] = None,
                   ocr_reader: Optional[Callable[[int, List[dict]], Dict[int, str]]] = None,
-                  second_reader: Optional[Callable[[int, List[dict]], Dict[int, str]]] = None) -> dict:
+                  second_reader: Optional[Callable[[int, List[dict]], Dict[int, str]]] = None,
+                  after_ocr: Optional[Callable[[], None]] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -429,6 +430,8 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
             equation is validated by the OCR. None keeps the second look of the vision model.
         second_reader (Callable | None): the same shape as ocr_reader for the second independent reader (second_reader()); a page
             settled before it existed is settled again.
+        after_ocr (Callable | None): called once when ocr_reader has read every page and before any model is asked, to stop the
+            OCR server.
 
     Outputs:
         dict: the equations.json document: `report_id`, `pages` (page number as text to its record) and `complete`.
@@ -449,34 +452,43 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
     skip = set(kinds["excluded"])
     pdf = fitz.open(str(src_pdf))
     try:
+        todo = []  # the pages to settle: (number, text layer, listed equations, the page file, the record settled before)
         for number in range(1, pdf.page_count + 1):
             if number in skip or (only_pages is not None and number not in only_pages):
                 continue
             saved = document["pages"].get(str(number), {})
             if saved.get("status") == PAGE_DONE and not ((ocr_reader or second_reader) and lacks_ocr(saved, second_reader is not None)):
                 continue
-            page = pdf[number - 1]
-            page_dict = page.get_text("dict")
+            page_dict = pdf[number - 1].get_text("dict")
             found = equation_text.find_equations(page_dict, number, settings)
             if not found["equations"] and not found["candidates"]:
                 continue
             page_file = report_dir / "pages" / f"p{number:0{page_digits}d}.md"
             if not page_file.is_file():
                 continue
+            todo.append((number, page_dict, found, page_file, saved))
+        # Pass 1: MinerU reads every page's equations with the server up once and the big models unloaded; the server is stopped
+        # before pass 2, where the vision and the second reader load their models again (review round 1: one server per page
+        # unloaded and reloaded them for every page, and MinerU cannot share the card with them).
+        mineru = {}
+        if ocr_reader:
+            for number, _page_dict, found, _page_file, _saved in todo:
+                mineru[number] = ocr_reader(number, [{"index": e["index"], "rect": e["rect"]} for e in found["equations"]])
+            if after_ocr is not None:
+                after_ocr()
+        for number, page_dict, found, page_file, saved in todo:
             raw_image = report_dir / MODEL_IMAGES_DIR / f"equations_p{number:03d}_raw.png"
             raw_image.parent.mkdir(parents=True, exist_ok=True)
-            page.get_pixmap(dpi=settings["dpi"]).save(str(raw_image))
+            pdf[number - 1].get_pixmap(dpi=settings["dpi"]).save(str(raw_image))
             fitted = fit_for_model(raw_image, report_dir / MODEL_IMAGES_DIR, fit["max_long_edge"], fit["photo_colors"], fit["jpeg_quality"])
             image = str(report_dir / MODEL_IMAGES_DIR / fitted["file"])
             current = page_file.read_text(encoding="utf-8")
             backup = report_dir / BACKUP_DIR / page_file.name
             markdown = backup.read_text(encoding="utf-8") if saved and backup.is_file() else current  # settled again: from the original
             try:
-                listed = [{"index": e["index"], "rect": e["rect"]} for e in found["equations"]]
-                readings = ocr_reader(number, listed) if ocr_reader else None
-                second_readings = second_reader(number, listed) if second_reader else None
+                second_readings = second_reader(number, [{"index": e["index"], "rect": e["rect"]} for e in found["equations"]]) if second_reader else None
                 new_markdown, record = settle_page(page_dict, number, markdown, image, call, ctx, language, settings, symbols,
-                                                   ocr=readings, second=second_readings)
+                                                   ocr=mineru.get(number) if ocr_reader else None, second=second_readings)
             except NotRun as error:
                 if error.kind not in PAGE_REFUSAL_KINDS:
                     raise

@@ -10,6 +10,8 @@ holds the text of the report (places, notes), so it stays in the report folder a
 Stage: review, between audit and assemble.
 """
 
+import hashlib
+import json
 import re
 from decimal import Decimal
 from pathlib import Path
@@ -223,9 +225,12 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
         if review.get("item_id"):
             pool.setdefault(review["item_id"], []).extend(dict(f, origin=label) for f in ugs_review.wrong_findings(review.get("findings", [])))
     for item_id, findings in sorted(pool.items()):
-        if (state["confirmation"].get(item_id) or {}).get("status") == STATUS_DONE:
-            continue
-        state["confirmation"][item_id] = ugs_review.confirm_findings(findings, pages, calls["auditor"], ctx, language)
+        stamp = _fingerprint(findings)
+        saved = state["confirmation"].get(item_id) or {}
+        if saved.get("status") == STATUS_DONE and saved.get("fingerprint") == stamp:
+            continue  # asked before on these very findings; new findings (an item rerun) are asked again
+        state["confirmation"][item_id] = dict(ugs_review.confirm_findings(findings, pages, calls["auditor"], ctx, language, settings["confirm_batch"]),
+                                              fingerprint=stamp)
         save(state)
     state["deductions"] = {}  # phase D: by script, so it is recomputed from the saved confirmation every time
     for item_id, confirmation in state["confirmation"].items():
@@ -247,6 +252,12 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
     state["complete"] = state["counts"]["not_run"] == 0
     save(state)
     return state
+
+
+def _fingerprint(findings: List[dict]) -> str:
+    """A short stamp of the findings to confirm: their check, page, place and note, so a changed set is asked again."""
+    text = json.dumps([[f.get("check"), f.get("page"), f.get("place"), f.get("note")] for f in findings], ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def counts(state: dict) -> Dict[str, int]:

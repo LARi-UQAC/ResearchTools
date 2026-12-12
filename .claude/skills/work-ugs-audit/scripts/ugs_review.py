@@ -25,7 +25,7 @@ from ugs_bridge import NotRun
 from ugs_text import StepContext, fill, page_blocks
 
 CONFIG_KEYS = {"summary_min_words": "review.summary_min_words", "summary_max_words": "review.summary_max_words",
-               "max_rewrites": "review.max_rewrites", "penalty_share": "review.penalty_share_per_problem",
+               "max_rewrites": "review.max_rewrites", "confirm_batch": "review.confirm_batch", "penalty_share": "review.penalty_share_per_problem",
                "apply_deductions": "review.apply_deductions", "citation_min_words": "review.citation_min_words"}
 VERDICTS = ("sound", "doubtful", "wrong", "unclear")
 WRONG, AGREE, DISAGREE = "wrong", "agree", "disagree"
@@ -92,8 +92,8 @@ def load_settings(path: Optional[Path] = None) -> Dict[str, Any]:
         if not isinstance(entry, dict) or "value" not in entry:
             raise ReviewError(f"missing key '{key}' in {config.name}")
         settings[name] = entry["value"]
-    for name in ("summary_min_words", "summary_max_words", "max_rewrites", "citation_min_words"):
-        if isinstance(settings[name], bool) or not isinstance(settings[name], int) or settings[name] < 0:
+    for name in ("summary_min_words", "summary_max_words", "max_rewrites", "citation_min_words", "confirm_batch"):
+        if isinstance(settings[name], bool) or not isinstance(settings[name], int) or settings[name] < (1 if name == "confirm_batch" else 0):
             raise ReviewError(f"'{CONFIG_KEYS[name]}' must be a whole number of 0 or more in {config.name}")
     if settings["summary_min_words"] > settings["summary_max_words"] or not isinstance(settings["apply_deductions"], bool):
         raise ReviewError(f"the summary words or review.apply_deductions are malformed in {config.name}")
@@ -138,7 +138,9 @@ def finding_schema(schema: dict, element_ids: List[str], check_ids: List[str]) -
     """
     fixed = json.loads(json.dumps(schema))
     properties = fixed["properties"]["findings"]["items"]["properties"]
-    properties["element"]["enum"] = list(element_ids) or [NO_ELEMENT]
+    # A finding on no element in particular says "none" or gives null (R01 2026-12-12: null was refused, 7 units); _validate reads
+    # null as "none". A finding on "none" is shown but charges no element.
+    properties["element"] = {"type": ["string", "null"], "enum": list(element_ids) + [NO_ELEMENT, None]}
     properties["check"]["enum"] = list(check_ids)
     return fixed
 
@@ -156,10 +158,12 @@ def _validate(answer: Any, element_ids: List[str], check_ids: List[str], keys: S
     """
     if not isinstance(answer, dict) or not isinstance(answer.get("findings"), list) or any(k not in answer for k in keys):
         return None, "the answer must be an object with a findings list and " + ", ".join(keys)
-    allowed_elements = set(element_ids) | ({NO_ELEMENT} if not element_ids else set())
+    allowed_elements = set(element_ids) | {NO_ELEMENT}
     for finding in answer["findings"]:
         if not isinstance(finding, dict) or finding.get("verdict") not in VERDICTS:
             return None, "each finding needs a verdict among " + ", ".join(VERDICTS)
+        if finding.get("element") is None:
+            finding["element"] = NO_ELEMENT
         if finding.get("element") not in allowed_elements:
             return None, f"element must be one of {sorted(allowed_elements)}"
         if finding.get("check") not in check_ids:
@@ -379,7 +383,7 @@ def passage_of(finding: dict, pages: List[str]) -> str:
 
 
 def confirm_findings(findings: List[dict], pages: List[str], call: Callable, ctx: StepContext,
-                     language: str) -> Dict[str, Any]:
+                     language: str, batch_size: Optional[int] = None) -> Dict[str, Any]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -408,26 +412,29 @@ def confirm_findings(findings: List[dict], pages: List[str], call: Callable, ctx
     """
     if not findings:
         return {"status": STATUS_DONE, "confirmed": [], "notes": [], "flag": False}
-    lines = [f"{number} | {f.get('check')} | {passage_of(f, pages)} | {f.get('note')}" for number, f in enumerate(findings, start=1)]
-    prompt = fill(ctx.prompts["review_confirm"], {"LANGUAGE_OF_REPORT": language, "FINDINGS": "\n".join(lines)})
-    schema = json.loads(json.dumps(ctx.schemas["review_confirm"]))
-    schema["properties"]["verdicts"]["minItems"] = schema["properties"]["verdicts"]["maxItems"] = len(findings)
-
-    def validate(answer: Any) -> Tuple[Optional[dict], Optional[str]]:
-        verdicts = answer.get("verdicts") if isinstance(answer, dict) else None
-        if not isinstance(verdicts, list) or len(verdicts) != len(findings):
-            return None, f"give exactly {len(findings)} verdicts, one per finding, in order"
-        if any(not isinstance(v, dict) or v.get("verdict") not in (AGREE, DISAGREE) for v in verdicts):
-            return None, "each verdict must be agree or disagree"
-        return answer, None
-
-    answer, code, reason = _ask_unit(call, prompt, schema, None, ctx, validate)
-    if answer is None:
-        return {"status": STATUS_NOT_RUN, "code": code, "reason": reason, "confirmed": [], "notes": [], "flag": False}
+    size = batch_size or len(findings)  # a long list in one answer was cut and unparsable (R01, 65 findings)
     confirmed, notes = [], []
-    for finding, verdict in zip(findings, answer["verdicts"]):
-        entry = dict(finding, auditor=verdict["verdict"], auditor_reason=str(verdict.get("reason", "")))
-        (confirmed if verdict["verdict"] == AGREE else notes).append(entry)
+    for start in range(0, len(findings), size):
+        batch = findings[start:start + size]
+        lines = [f"{number} | {f.get('check')} | {passage_of(f, pages)} | {f.get('note')}" for number, f in enumerate(batch, start=1)]
+        prompt = fill(ctx.prompts["review_confirm"], {"LANGUAGE_OF_REPORT": language, "FINDINGS": "\n".join(lines)})
+        schema = json.loads(json.dumps(ctx.schemas["review_confirm"]))
+        schema["properties"]["verdicts"]["minItems"] = schema["properties"]["verdicts"]["maxItems"] = len(batch)
+
+        def validate(answer: Any, expected: int = len(batch)) -> Tuple[Optional[dict], Optional[str]]:
+            verdicts = answer.get("verdicts") if isinstance(answer, dict) else None
+            if not isinstance(verdicts, list) or len(verdicts) != expected:
+                return None, f"give exactly {expected} verdicts, one per finding, in order"
+            if any(not isinstance(v, dict) or v.get("verdict") not in (AGREE, DISAGREE) for v in verdicts):
+                return None, "each verdict must be agree or disagree"
+            return answer, None
+
+        answer, code, reason = _ask_unit(call, prompt, schema, None, ctx, validate)
+        if answer is None:  # one batch lost leaves the whole confirmation to do again, never a half answer
+            return {"status": STATUS_NOT_RUN, "code": code, "reason": reason, "confirmed": [], "notes": [], "flag": False}
+        for finding, verdict in zip(batch, answer["verdicts"]):
+            entry = dict(finding, auditor=verdict["verdict"], auditor_reason=str(verdict.get("reason", "")))
+            (confirmed if verdict["verdict"] == AGREE else notes).append(entry)
     return {"status": STATUS_DONE, "confirmed": confirmed, "notes": notes, "flag": bool(notes)}
 
 

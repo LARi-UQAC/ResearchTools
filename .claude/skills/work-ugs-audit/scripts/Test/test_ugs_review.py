@@ -72,6 +72,7 @@ class SettingsTests(unittest.TestCase):
     def test_the_shipped_settings_load_with_their_numbers(self):
         settings = ugs_review.load_settings()
         self.assertEqual((settings["summary_min_words"], settings["summary_max_words"]), (200, 250))
+        self.assertGreater(settings["confirm_batch"], 0)
         self.assertIs(settings["apply_deductions"], False)
 
     def test_a_missing_key_is_named_with_its_file(self):
@@ -105,11 +106,24 @@ class ElementsTests(unittest.TestCase):
     def test_the_schema_is_fixed_to_the_elements_and_checks_and_the_original_is_not_changed(self):
         fixed = ugs_review.finding_schema(SCHEMAS["review_chunk"], ["E1", "E2"], ["equation", "coherence"])
         properties = fixed["properties"]["findings"]["items"]["properties"]
-        self.assertEqual(properties["element"]["enum"], ["E1", "E2"])
+        self.assertEqual(properties["element"]["enum"], ["E1", "E2", "none", None])  # a finding on no element in particular says none
+        self.assertEqual(properties["element"]["type"], ["string", "null"])
         self.assertEqual(properties["check"]["enum"], ["equation", "coherence"])
         self.assertNotIn("enum", SCHEMAS["review_chunk"]["properties"]["findings"]["items"]["properties"]["element"])
         none = ugs_review.finding_schema(SCHEMAS["review_chunk"], [], ["coherence"])
-        self.assertEqual(none["properties"]["findings"]["items"]["properties"]["element"]["enum"], ["none"])
+        # an item with no element: the model may answer "none" or null (R01 2026-12-12: null was refused as invalid, 7 units)
+        self.assertEqual(none["properties"]["findings"]["items"]["properties"]["element"], {"type": ["string", "null"], "enum": ["none", None]})
+
+    def test_a_null_element_of_an_item_with_no_element_is_read_as_none(self):
+        item = {"id": "I09", "title": "Results", "max_points": 6}
+        answer = chunk_answer(dict(finding(verdict="doubtful"), element=None))
+        result = ugs_review.review_chunk(item, {"elements": []}, [1, 2], PAGES, Call(answer), make_ctx(), "en", QUOTE, CHECKS, [], 0.5)
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(result["findings"][0]["element"], "none")
+        # R01 2026-12-12: an item that HAS elements got null for a finding on none of them, and the bridge refused it
+        general = chunk_answer(dict(finding(verdict="doubtful"), element=None))
+        with_elements = ugs_review.review_chunk(ITEM, RECORD, [1, 2], PAGES, Call(general), make_ctx(1), "en", QUOTE, CHECKS, [], 0.5)
+        self.assertEqual((with_elements["status"], with_elements["findings"][0]["element"]), ("done", "none"))
 
 
 class VerifyTests(unittest.TestCase):
@@ -273,6 +287,24 @@ class ConfirmTests(unittest.TestCase):
         refusal = NotRun("unparsable", "bad json")
         result = ugs_review.confirm_findings([self.placed()], PAGES, Call(refusal, refusal), make_ctx(1), "en")
         self.assertEqual((result["status"], result["code"], result["confirmed"]), ("not_run", "unparsable", []))
+
+    def test_many_findings_are_confirmed_in_batches_and_merged_in_order(self):
+        # R01 2026-12-12: 65 verdicts in one answer were cut and unparsable
+        findings = [self.placed(note=f"n{index}") for index in range(5)]
+        batch = lambda count, verdict: {"verdicts": [{"verdict": verdict, "reason": "r"}] * count}  # noqa: E731
+        call = Call(batch(2, "agree"), batch(2, "disagree"), batch(1, "agree"))
+        result = ugs_review.confirm_findings(findings, PAGES, call, make_ctx(), "en", batch_size=2)
+        self.assertEqual(len(call.prompts), 3)
+        self.assertEqual([f["note"] for f in result["confirmed"]], ["n0", "n1", "n4"])
+        self.assertEqual([f["note"] for f in result["notes"]], ["n2", "n3"])
+        self.assertTrue(result["flag"])
+
+    def test_one_batch_that_cannot_be_read_makes_the_whole_confirmation_not_run(self):
+        findings = [self.placed(note=f"n{index}") for index in range(3)]
+        good = {"verdicts": [{"verdict": "agree", "reason": "r"}] * 2}
+        refusal = NotRun("unparsable", "cut")
+        result = ugs_review.confirm_findings(findings, PAGES, Call(good, refusal, refusal), make_ctx(1), "en", batch_size=2)
+        self.assertEqual((result["status"], result["confirmed"]), ("not_run", []))
 
     def test_a_wrong_number_of_verdicts_is_asked_again_then_nothing_is_confirmed(self):
         findings = [self.placed(), self.placed(note="another")]

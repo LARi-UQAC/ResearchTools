@@ -128,6 +128,16 @@ class ReviewStepTests(unittest.TestCase):
         none = review_step.element_jobs(PAGES, None, None, equations, self.tmp / "other", 10, 1)
         self.assertIsNone(none[0]["image"])
 
+    def test_a_confirmation_made_before_new_findings_arrived_is_asked_again(self):
+        # R01 2026-12-12: items rerun after a refusal kept a confirmation made on no findings
+        state = self.run_review(Calls())
+        self.assertEqual(state["counts"]["confirmed"], 0)
+        state["items"]["I01"] = {"status": "not_run", "not_run": ["invalid"], "pages": [1], "findings": []}
+        again = Calls(chunk=[[WRONG]])
+        state = self.run_review(again, state=state)
+        self.assertEqual(state["counts"]["confirmed"], 1)
+        self.assertIn("auditor", again.log)
+
     def test_a_resume_asks_only_what_is_left(self):
         first = Calls(fail="auditor")
         with self.assertRaises(NotRun):

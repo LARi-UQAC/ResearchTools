@@ -12,6 +12,12 @@ from ugs_bridge import NotRun
 from ugs_text import StepContext
 
 
+# What a retry says after an answer that could not be read as JSON (measured 2026-12-12: a vision answer ran to the reply reserve
+# and every retry of the same prompt did the same).
+UNREADABLE_NOTE = ("\n\nYour previous answer could not be read as JSON, it was cut or malformed. Answer again with the one JSON object "
+                   "only, every text in it short.")
+
+
 def ask(call: Callable, prompt: str, schema: dict, images: Optional[List[str]], ctx: StepContext,
         validate: Callable[[Any], Tuple[Any, Optional[str]]], retries: Optional[int] = None) -> Optional[Any]:
     """
@@ -51,6 +57,8 @@ def ask(call: Callable, prompt: str, schema: dict, images: Optional[List[str]], 
             if not error.retryable:
                 raise
             last = error
+            if error.kind == "unparsable":  # the bridge is seeded, so the same prompt gives the same cut answer again
+                note = UNREADABLE_NOTE
             continue
         answered = True
         value, fault = validate(answer)

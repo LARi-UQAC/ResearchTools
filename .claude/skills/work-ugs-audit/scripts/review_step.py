@@ -50,6 +50,10 @@ def _decimals_to_text(value: Any) -> Any:
     return value
 
 
+EQUATION_VERIFIED = "verified"  # the status ugs_equations gives an equation its readers confirmed
+FAULT_TRANSCRIPTION = "transcription"  # the fault of the review_equation prompt that asks whether the page line matches the image
+
+
 def element_jobs(pages: List[str], figures_doc: Optional[dict], elements: Optional[list], equations_doc: Optional[dict],
                  report_dir: Path, minimum_words: int, first_page: int) -> List[Dict[str, Any]]:
     """
@@ -257,9 +261,18 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
     pool: Dict[str, List[dict]] = {}  # phase C: the wrong findings of each item, with those of its elements
     for item_id, review in state["items"].items():
         pool.setdefault(item_id, []).extend(ugs_review.wrong_findings(review.get("findings", [])))
+    verified_equations = {job["key"] for job in jobs if job["kind"] == ugs_review.KIND_EQUATION and job["status"] == EQUATION_VERIFIED}
+    state["overruled"] = 0
     for key, review in state["elements"].items():
         if review.get("item_id"):
-            pool.setdefault(review["item_id"], []).extend(dict(f, origin=key) for f in ugs_review.wrong_findings(review.get("findings", [])))
+            for finding in ugs_review.wrong_findings(review.get("findings", [])):
+                # The `transcription` fault asks whether the line of the page matches the image. Two independent readers
+                # (MinerU2.5 and the resolver's vision model) settled that for a verified equation (owner, 2026-12-12), so the
+                # reviewer is overruled by the script and the student is not charged for the pipeline's own reading.
+                if key in verified_equations and finding.get("fault") == FAULT_TRANSCRIPTION:
+                    state["overruled"] += 1
+                    continue
+                pool.setdefault(review["item_id"], []).append(dict(finding, origin=key))
     for item_id, findings in sorted(pool.items(), key=lambda pair: natural(pair[0])):
         stamp = _fingerprint(findings)
         saved = state["confirmation"].get(item_id) or {}

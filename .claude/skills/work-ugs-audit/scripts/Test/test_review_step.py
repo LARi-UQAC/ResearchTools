@@ -88,8 +88,8 @@ class ReviewStepTests(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.saved = []
 
-    def run_review(self, calls, state=None, sections=SECTIONS, figures=FIGURES, ctx=None):
-        return review_step.review_report(RUBRIC, PAGES, GRADE, sections, figures, None, None, self.tmp, calls.map, ctx or make_ctx(), "en",
+    def run_review(self, calls, state=None, sections=SECTIONS, figures=FIGURES, ctx=None, pages=PAGES, equations=None):
+        return review_step.review_report(RUBRIC, pages, GRADE, sections, figures, None, equations, self.tmp, calls.map, ctx or make_ctx(), "en",
                                          SETTINGS, QUOTE, CHECKS, 0.5, "0.001", state, lambda current: self.saved.append(json.dumps(current)))
 
     def test_a_confirmed_problem_takes_a_fifth_of_its_element_and_is_not_applied_in_report_only(self):
@@ -151,6 +151,28 @@ class ReviewStepTests(unittest.TestCase):
         self.assertEqual(Path(jobs[0]["image"]).name, "equations_p001_raw.png")
         none = review_step.element_jobs(PAGES, None, None, equations, self.tmp / "other", 10, 1)
         self.assertIsNone(none[0]["image"])
+
+    def equation_review(self, status, fault):
+        pages = [PAGES[0] + "\n\n[equation p1 #1] a = b + c", PAGES[1]]
+        equations = {"pages": {"1": {"equations": [{"index": 1, "after": "a = b + c", "status": status, "number_layer": "1",
+                                                      "rect": [1, 2, 3, 4]}]}}}
+        finding = {"check": "coherence", "verdict": "wrong", "element": "E1", "page": 1, "place": "[equation p1 #1]", "note": "n",
+                   "fault": fault}
+        calls = Calls(element={"findings": [finding], "coherence": "sound", "explained": True})
+        return self.run_review(calls, pages=pages, equations=equations, figures=None)
+
+    def test_a_transcription_fault_on_an_equation_two_independent_readers_verified_is_overruled_not_charged(self):
+        # R01 2026-12-12: 5 of the 29 problems shown on the report were `transcription` faults on equations that MinerU and Qwen read alike
+        state = self.equation_review("verified", "transcription")
+        self.assertEqual(state["counts"]["confirmed"], 0)
+        self.assertEqual(state["overruled"], 1)
+
+    def test_a_transcription_fault_on_an_equation_left_for_review_and_other_faults_on_a_verified_one_are_kept(self):
+        for status, fault in (("needs_review", "transcription"), ("verified", "unit")):
+            with self.subTest(status=status, fault=fault):
+                state = self.equation_review(status, fault)
+                self.assertEqual(state["counts"]["confirmed"], 1)
+                self.assertEqual(state["overruled"], 0)
 
     def test_a_confirmation_made_before_new_findings_arrived_is_asked_again(self):
         # R01 2026-12-12: items rerun after a refusal kept a confirmation made on no findings

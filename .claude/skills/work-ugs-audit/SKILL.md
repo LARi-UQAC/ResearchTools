@@ -243,7 +243,7 @@ equation with every passage of the report that cites it (`figure_context.py`). A
 a verdict (sound, doubtful, wrong, unclear), a place and a note. A `wrong` finding whose place is not found on the pages
 is dropped. The auditor role then agrees or disagrees with each remaining `wrong` finding. Only a confirmed problem takes
 points: `review.penalty_share_per_problem` (0.2) of the value of the element it is charged to, never below 0
-(`review_deductions.py`). The first real run is report-only (`review.apply_deductions` false): the points are shown in the
+(`review_deductions.py`). A `transcription` fault the reviewer raises on an equation whose readers (MinerU2.5 and the second reader) verified it is overruled by the script before the auditor sees it and counted in `overruled` of `review.json`, since the pipeline's own reading of that equation was settled by them. The first real run is report-only (`review.apply_deductions` false): the points are shown in the
 annex and `totals.json` (`review_deduction_points`, `total_after_review`) and the total does not move. The language
 penalty is taken from the total after the review. Confirmed problems are drawn on the PDF (kind `review`); the grader then
 writes a general text of 200 to 250 words from the stored reviews only (words counted by script, asked again with the

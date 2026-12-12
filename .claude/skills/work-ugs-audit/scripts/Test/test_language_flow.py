@@ -197,7 +197,8 @@ class TestLanguageResume(unittest.TestCase):
                    patch("ugs_run.audit_report", return_value=self.grade),
                    patch("ugs_run.assemble_report", return_value={"report_id": "R01", "placed": 0, "not_found": 0,
                                                                    "duplicates": 0, "annex_pages": 1,
-                                                                   "complete": True, "percent": 100.0})]
+                                                                   "complete": True, "percent": 100.0}),
+                   patch("ugs_run.review_step.review_report", return_value={"counts": {"not_run": 0, "confirmed": 0}})]
         for patcher in patches:
             patcher.start()
         try:

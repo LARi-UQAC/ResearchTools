@@ -45,10 +45,41 @@ def add_report(text: str, report_id: str, item_ids: list[str]) -> str:
         "- [ ] language",
         "- [ ] figures",
         "- [ ] audit",
+        "- [ ] review",
         "- [ ] assemble"
     ])
     
     return text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"
+
+def add_step_line(text: str, report_id: str, label: str, before: str) -> str:
+    """
+    Purpose: Add one open step line to a report section that lacks it, just before another line (a ledger written before
+        the step existed, plan 44 Task 7). A line already there, an unknown report or an unknown `before` leave the text as it is.
+    Inputs:
+        text: str - The current ledger text.
+        report_id: str - The ID of the report.
+        label: str - The label of the new line, for example review.
+        before: str - The label of the line it goes before, for example assemble.
+    Outputs:
+        str - The updated ledger text.
+    """
+    lines = text.splitlines()
+    current = None
+    insert_at = None
+    for position, line in enumerate(lines):
+        if line.startswith("## "):
+            current = line[3:].strip()
+        elif current == report_id and line.startswith("- ["):
+            name = line[6:].split(" - ", 1)[0].strip()
+            if name == label:
+                return text
+            if name == before and insert_at is None:
+                insert_at = position
+    if insert_at is None:
+        return text
+    lines.insert(insert_at, f"- [ ] {label}")
+    return "\n".join(lines) + "\n"
+
 
 def add_figures(text: str, report_id: str, figure_ids: list[str]) -> str:
     """

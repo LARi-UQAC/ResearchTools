@@ -160,6 +160,15 @@ class PageTests(unittest.TestCase):
         _, record = self.settle(call)
         self.assertEqual(record["status"], "done")
 
+    def test_a_number_that_is_not_a_text_is_refused_then_the_page_is_not_run_and_never_raises(self):
+        # review round 2 of plan 44: a numeric `number` passed the validation and raised AttributeError out of the step
+        bad = {"equations": [{"index": 1, "latex": "a = b + c", "number": 5}, {"index": 2, "latex": "y = kx", "number": ""}], "extra": []}
+        _, record = self.settle(Call(bad, bad))
+        self.assertEqual((record["status"], record["code"]), ("not_run", "invalid_answer"))
+        extra = {"equations": [], "extra": [{"latex": "z = 2", "number": 2.1, "after_text": ""}]}
+        _, record = self.settle(Call(extra, extra))
+        self.assertEqual(record["status"], "not_run")
+
     def test_a_retryable_refusal_is_asked_again_and_an_unretryable_one_propagates(self):
         call = Call(NotRun("timeout", "slow"), transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, True)))
         _, record = self.settle(call)

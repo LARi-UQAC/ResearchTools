@@ -234,7 +234,7 @@ class TestNothingToRetry(RetryFixture):
                                                                            _grade_record("I02")]})
         before = self.snapshot()
         result = self.reopen()
-        self.assertEqual(result, {"grade": [], "language": [], "figures": [], "audit": False, "assemble": False})
+        self.assertEqual(result, {"grade": [], "language": [], "figures": [], "audit": False, "review": False, "assemble": False})
         self.assertEqual(self.snapshot(), before)
 
     def test_an_unknown_report_changes_nothing_and_raises_nothing(self):

@@ -15,8 +15,8 @@ the reports; a professor can also run the driver by hand.
 
 For every report: cut the PDF into pages and figures, grade each rubric item with evidence quoted from the
 report, review the language with the `language-review` table, review each figure with the `figure-review`
-skill (scope `undergraduate`), check the cited references, audit the grades with a second model, then write an
-annotated PDF and a correction annex. Across the batch it measures the spread of the totals and, when they fall
+skill (scope `undergraduate`), check the cited references, audit the grades with a second model, review the technical
+content (the `review` step below), then write an annotated PDF and a correction annex. Across the batch it measures the spread of the totals and, when they fall
 out of band, offers a calibrated second loop.
 
 ## Preparation, in order
@@ -233,6 +233,22 @@ in `assets/script_elements.json`, so those two elements take no model call.
 Local actions. While it runs, each local role emits action records built by `ugs_events.py` from identifiers only:
 the report id, the item id, a page range, the base name of an output file, a mark. No prompt, reply, quote or report
 text is recorded. `rt-observe` shows them as the steps of the role's lane.
+
+## Technical review (step `review`, plan 44)
+
+Between the audit and the assembly. The grader role reads the pages of each item, a section cut into chunks when it does
+not fit the window, with only the checks that apply (`assets/review_checks.json`: equation, figure, theory, numerical
+values, simulation, coherence, project management, in the owner's order). The vision role reviews each figure, table and
+equation with every passage of the report that cites it (`figure_context.py`). A finding names an element of the item,
+a verdict (sound, doubtful, wrong, unclear), a place and a note. A `wrong` finding whose place is not found on the pages
+is dropped. The auditor role then agrees or disagrees with each remaining `wrong` finding. Only a confirmed problem takes
+points: `review.penalty_share_per_problem` (0.2) of the value of the element it is charged to, never below 0
+(`review_deductions.py`). The first real run is report-only (`review.apply_deductions` false): the points are shown in the
+annex and `totals.json` (`review_deduction_points`, `total_after_review`) and the total does not move. The language
+penalty is taken from the total after the review. Confirmed problems are drawn on the PDF (kind `review`); the grader then
+writes a general text of 200 to 250 words from the stored reviews only (words counted by script, asked again with the
+count named, never cut), the auditor says what to improve and the grader reworks it. State in `loop-N/R01/review.json`,
+saved after each unit; a unit the model could not answer is `not_run` and blocks the ledger line `review` (`not_run=N`).
 
 ## Driver
 

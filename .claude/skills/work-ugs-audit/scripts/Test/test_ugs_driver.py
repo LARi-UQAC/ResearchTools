@@ -117,6 +117,18 @@ class FakeModel:
             return {"findings": []}
         if schema == SCHEMAS["rubric"]:
             return self.rubric_answer
+        properties = set(schema.get("properties", {}))
+        # Plan 44: the review step. A report with nothing wrong has no finding, so no confirmation is asked.
+        if {"findings", "cohesion", "project_management"} <= properties:
+            return {"findings": [], "cohesion": "ok", "project_management": {"positive": [], "improve": []}}
+        if {"findings", "coherence"} <= properties:
+            return {"findings": [], "coherence": "sound", "explained": True}
+        if properties == {"verdicts"}:
+            return {"verdicts": []}
+        if properties == {"text"}:
+            return {"text": " ".join(["word"] * 220)}
+        if properties == {"notes"}:
+            return {"notes": "n"}
         raise AssertionError("unexpected schema")
 
 
@@ -484,7 +496,8 @@ class TestUgsDriver(unittest.TestCase):
         self.add_reports([9])
         self.prepare()
         self.run_loop()
-        self.assertEqual([k for k, _ in self.model.calls], ["grader", "grader", "auditor"])
+        # grade, language, audit, then the review: the chunk and the general text (grader), the notes on it (auditor), the rework (grader)
+        self.assertEqual([k for k, _ in self.model.calls], ["grader", "grader", "auditor", "grader", "grader", "auditor", "grader"])
 
     def test_run_twice_makes_no_second_model_call(self):
         self.add_reports([9])
@@ -599,7 +612,7 @@ class TestUgsDriver(unittest.TestCase):
         self.prepare()
         code, lines, _ = self.drv(["status", "--work", str(self.work)])
         self.assertEqual(code, 0)
-        self.assertEqual(lines, [{"done": 1, "open": 5, "blocked": 0, "first_open_report": "R01",
+        self.assertEqual(lines, [{"done": 1, "open": 6, "blocked": 0, "first_open_report": "R01",
                                   "first_open_step": "grade I01"}])
 
     def test_dry_run_writes_nothing_for_every_subcommand(self):
@@ -1559,6 +1572,15 @@ class EquationsCommandTests(unittest.TestCase):
         code, lines, _ = self.equations("--pages", "x")
         self.assertEqual(code, 2)
         self.assertEqual(lines[-1]["status"], "refused")
+
+    def test_a_measure_on_other_pages_does_not_settle_the_report_for_the_full_run(self):
+        # review round 2 of plan 44: `--pages 13` once marked the whole report complete and the next run skipped it
+        self.add_symbol_page()
+        self.prepare()
+        self.equations("--pages", "7")
+        self.assertFalse(json.loads((self.work / "R01" / "equations.json").read_text(encoding="utf-8"))["complete"])
+        self.equations()
+        self.assertEqual(len(self.vision_calls()), 1)
 
     def test_a_dry_run_writes_nothing(self):
         self.add_symbol_page()

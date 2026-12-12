@@ -146,6 +146,12 @@ class CutTests(unittest.TestCase):
         self.assertEqual(caught.exception.pages, [5, 6, 7, 8])
         self.assertIn("5-8", str(caught.exception))
 
+    def test_pages_that_are_not_consecutive_never_form_one_unit(self):
+        # review round 2 of plan 44: an item with the ranges 3-5 and 20-22 is two units, not pages 3 to 22
+        def fits(pages):
+            return len(pages) <= 3 and pages == list(range(pages[0], pages[-1] + 1))  # a chunk of distant pages is no chunk
+        self.assertEqual(rc.cut_chunks([3, 4, 5, 20, 21, 22], [], 0, fits), [[3, 4, 5], [20, 21, 22]])
+
     def test_a_unit_that_does_not_fit_alone_is_refused_even_when_the_rest_could_be_cut(self):
         headings = [heading(1, 1), heading(2, 2)]
         with self.assertRaises(rc.SectionTooLarge) as caught:

@@ -5,7 +5,8 @@
       "figure": "#E69F00",
       "language": "#009E73",
       "reference": "#CC79A7",
-      "citation": "#D55E00"
+      "citation": "#D55E00",
+      "review": "#56B4E9"
     },
     "provenance": "starting value, adjustable by the professor (Okabe-Ito hues, one per annotation kind)"
   },

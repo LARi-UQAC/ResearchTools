@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from ugs_ledger import read, write, set_mark, parse, add_figures
+from ugs_ledger import read, write, set_mark, parse, add_figures, add_step_line
 from ugs_text import StepContext, read_pages, detect_language, LanguageUndecidable, PromptError
 from ugs_grade import grade_report
 from ugs_audit import audit_report
@@ -23,6 +23,11 @@ from ugs_sections import (locate_sections, locate_uncovered, apply_assignments, 
 from ugs_language import language_report
 import front_pages
 import page_coverage
+import quote_match
+import review_checks
+import review_step
+import ugs_grade
+import ugs_review
 from ugs_figures import figures_report
 from ugs_assemble import assemble_report
 from ugs_bridge import NotRun
@@ -31,7 +36,7 @@ from ugs_tables import load_elements
 from page_roles import LANGUAGES
 from ugs_blocked import raised_in
 
-STEPS = ("grade", "language", "figures", "audit", "assemble")
+STEPS = ("grade", "language", "figures", "audit", "review", "assemble")
 DEFAULT_LANGUAGE = "en"
 META_NAME_KEY = "reports.meta_file_name"
 ELEMENTS_NAME_KEY = "reports.elements_file_name"
@@ -678,6 +683,31 @@ def _step_audit(job: _Job) -> str:
     return "done"
 
 
+def _step_review(job: _Job) -> str:
+    """
+    Purpose: Review each item, figure, table and equation, have the auditor confirm the problems and write the general text
+        (plan 44 Tasks 5 and 7). The state is saved after each unit in review.json, so a resume asks only what is left; a
+        unit the model could not answer blocks the line with its count.
+    """
+    write(job.ledger_path, add_step_line(read(job.ledger_path), job.report_id, "review", "assemble"))
+    state_path = job.loop_dir / review_step.STATE_NAME
+    report_dir = job.work_dir / job.report_id
+    elements_path = report_dir / load_config(default_config_path())[ELEMENTS_NAME_KEY]
+    calls = {"grader": job.call_for("review"), "vision": job.call_for("review_vision"), "auditor": job.call_for("review_audit")}
+    state = review_step.review_report(
+        job.services["rubric"], job.pages, json.loads((job.loop_dir / "grade.json").read_text(encoding="utf-8")), _ensure_sections(job),
+        _load_json(job.loop_dir / "figures.json"), json.loads(elements_path.read_text(encoding="utf-8")) if elements_path.exists() else None,
+        _load_json(report_dir / "equations.json"), report_dir, calls, job.ctx, job.language, ugs_review.load_settings(),
+        quote_match.read_quote_settings(default_config_path()), review_checks.load_checks(),
+        ugs_grade._credit("partial", ugs_grade.load_grade_scale()), review_step._step_value(),
+        _load_json(state_path), lambda current: job.save(state_path, current))
+    if state["counts"]["not_run"]:
+        job.mark("review", "!", "not_run=%d" % state["counts"]["not_run"])
+        return "blocked"
+    job.mark("review", "x", "problems=%d" % state["counts"]["confirmed"])
+    return "done"
+
+
 def _step_assemble(job: _Job) -> str:
     """Totals, annotations, the annotated copy and the annex; the line carries the annex page count."""
     result = assemble_report(job.src_pdf, job.loop_dir, job.report_id, job.loop, job.services["rubric"],
@@ -687,7 +717,7 @@ def _step_assemble(job: _Job) -> str:
 
 
 RUNNERS = (("grade", _step_grade), ("language", _step_language), ("figures", _step_figures),
-           ("audit", _step_audit), ("assemble", _step_assemble))
+           ("audit", _step_audit), ("review", _step_review), ("assemble", _step_assemble))
 
 
 def _failure_label(job: _Job, step: str) -> str:

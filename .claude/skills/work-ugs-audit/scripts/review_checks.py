@@ -146,7 +146,7 @@ def cut_chunks(section_pages: Sequence[int], headings: Sequence[Dict[str, Any]],
     starts = {h["page"] for h in headings if h["depth"] > start_depth and h["page"] in pages and h["page"] != pages[0]}
     units: List[List[int]] = []
     for page in pages:
-        if not units or page in starts:
+        if not units or page in starts or page != units[-1][-1] + 1:  # a gap between ranges also opens a unit
             units.append([page])
         else:
             units[-1].append(page)

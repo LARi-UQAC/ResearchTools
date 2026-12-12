@@ -1260,5 +1260,42 @@ class TestCitationModelVerdicts(unittest.TestCase):
         self.assertEqual(ugs_assemble.citation_model_verdicts(None), {})
 
 
+class ReviewIntegrationTests(unittest.TestCase):
+    """Plan 44 Tasks 5 and 8: the review beside the total, the confirmed problems as notes, report-only by default."""
+
+    STATE = {"deductions": {"I01": {"points": "1.000"}, "I03": {"points": "0.500"}},
+             "confirmation": {"I01": {"confirmed": [{"page": 3, "check": "equation", "place": "a = b", "note": "a sign is wrong"}],
+                                      "notes": [{"page": 4, "check": "theory", "place": "c = d", "note": "doubt"}]}}}
+
+    def test_report_only_shows_the_points_and_leaves_the_total_alone(self):
+        fields = ugs_assemble.review_fields(self.STATE, "20.58", False)
+        self.assertEqual(fields, {"review_deduction_points": "1.5", "review_applied": False, "total_after_review": "20.58"})
+
+    def test_applied_takes_the_points_and_never_goes_below_zero(self):
+        self.assertEqual(ugs_assemble.review_fields(self.STATE, "20.58", True)["total_after_review"], "19.08")
+        self.assertEqual(ugs_assemble.review_fields(self.STATE, "1", True)["total_after_review"], "0")
+
+    def test_no_review_or_no_total_gives_empty_fields(self):
+        empty = {"review_deduction_points": None, "review_applied": False, "total_after_review": None}
+        self.assertEqual(ugs_assemble.review_fields(None, "5", True), empty)
+        self.assertEqual(ugs_assemble.review_fields(self.STATE, None, True), empty)
+
+    def test_only_confirmed_problems_become_notes_on_their_place(self):
+        labels = {"review_comment": "Confirmed ({code}): {text}"}
+        notes = ugs_assemble.review_annotations(self.STATE, labels)
+        self.assertEqual(len(notes), 1)
+        self.assertEqual((notes[0]["page"], notes[0]["kind"], notes[0]["quote"]), (3, "review", "a = b"))
+        self.assertEqual(notes[0]["comment"], "Confirmed (equation): a sign is wrong")
+        self.assertEqual(ugs_assemble.review_annotations(None, labels), [])
+
+    def test_the_review_state_is_read_from_the_loop_folder_and_absent_means_none(self):
+        import tempfile
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        self.assertIsNone(ugs_assemble.review_state(folder))
+        (folder / "review.json").write_text(json.dumps(self.STATE), encoding="utf-8")
+        self.assertEqual(ugs_assemble.review_state(folder)["deductions"]["I01"]["points"], "1.000")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from ugs_ledger import (
+from ugs_ledger import (add_step_line,
     LedgerError,
     MARKS,
     new_ledger,
@@ -29,7 +29,7 @@ class TestUgsLedger(unittest.TestCase):
         text = add_report(text, "R01", ["I01", "I02"])
         parsed = parse(text)
         labels = [p["label"] for p in parsed]
-        expected = ["prepare", "grade I01", "grade I02", "language", "figures", "audit", "assemble"]
+        expected = ["prepare", "grade I01", "grade I02", "language", "figures", "audit", "review", "assemble"]
         self.assertEqual(labels, expected)
         self.assertTrue(all(p["mark"] == " " for p in parsed))
 
@@ -51,7 +51,7 @@ class TestUgsLedger(unittest.TestCase):
         text = add_figures(text, "R01", ["F01", "F02"])
         parsed = parse(text)
         labels = [p["label"] for p in parsed]
-        self.assertEqual(labels, ["prepare", "grade I01", "language", "figures", "figure F01", "figure F02", "audit", "assemble"])
+        self.assertEqual(labels, ["prepare", "grade I01", "language", "figures", "figure F01", "figure F02", "audit", "review", "assemble"])
         
         text2 = add_figures(text, "R01", ["F01"])
         self.assertEqual(text, text2)
@@ -107,6 +107,14 @@ class TestUgsLedger(unittest.TestCase):
             text = set_mark(text, "R01", line["label"], "x")
         self.assertIsNone(first_open(text))
 
+    def test_a_step_line_is_added_before_another_once_and_only_for_a_known_report(self):
+        text = add_report(new_ledger("Test Ledger"), "R01", ["I01"]).replace("- [ ] review\n", "")
+        added = add_step_line(text, "R01", "review", "assemble")
+        self.assertEqual([p["label"] for p in parse(added)][-3:], ["audit", "review", "assemble"])
+        self.assertEqual(add_step_line(added, "R01", "review", "assemble"), added)  # twice changes nothing
+        self.assertEqual(add_step_line(text, "R09", "review", "assemble"), text)  # unknown report
+        self.assertEqual(add_step_line(text, "R01", "review", "nothing"), text)  # unknown line to go before
+
     def test_counts(self):
         text = new_ledger("Test Ledger")
         text = add_report(text, "R01", ["I01"])
@@ -115,7 +123,7 @@ class TestUgsLedger(unittest.TestCase):
         c = counts(text)
         self.assertEqual(c["done"], 1)
         self.assertEqual(c["blocked"], 1)
-        self.assertEqual(c["open"], 4)
+        self.assertEqual(c["open"], 5)
 
     def test_reopen_all_keeps_the_named_labels(self):
         text = new_ledger("Test Ledger")

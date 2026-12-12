@@ -80,7 +80,8 @@ class TestRunReport(unittest.TestCase):
         grade = grade if grade is not None else grade_doc(grade_record())
         with patch("ugs_run.grade_report") as g, patch("ugs_run.language_report") as lang, \
                 patch("ugs_run.figures_report") as fig, patch("ugs_run.audit_report") as aud, \
-                patch("ugs_run.assemble_report") as asm, patch("ugs_run.locate_sections") as loc:
+                patch("ugs_run.assemble_report") as asm, patch("ugs_run.locate_sections") as loc, \
+                patch("ugs_run.review_step.review_report", return_value={"counts": {"not_run": 0, "confirmed": 0}}) as rev:
             loc.return_value = SECTIONS_DOC
             g.return_value = grade
             lang.return_value = language if language is not None else LANGUAGE_DOC
@@ -90,7 +91,7 @@ class TestRunReport(unittest.TestCase):
                                          for item in grade["items"]])
             aud.return_value = audit if audit is not None else audited
             asm.return_value = assemble if assemble is not None else ASSEMBLE_DOC
-            yield {"grade": g, "language": lang, "figures": fig, "audit": aud, "assemble": asm, "locate": loc}
+            yield {"grade": g, "language": lang, "figures": fig, "audit": aud, "assemble": asm, "locate": loc, "review": rev}
 
     def ledger(self):
         return read(self.ledger_path)
@@ -99,9 +100,9 @@ class TestRunReport(unittest.TestCase):
         with self.steps():
             result = self.run_it()
         self.assertEqual(result["status"], "done")
-        self.assertEqual(result["steps"], {s: "done" for s in ("grade", "language", "figures", "audit", "assemble")})
+        self.assertEqual(result["steps"], {s: "done" for s in ("grade", "language", "figures", "audit", "review", "assemble")})
         text = self.ledger()
-        for line in ("- [x] grade I01", "- [x] language", "- [x] figures", "- [x] audit", "- [x] assemble - pages=1"):
+        for line in ("- [x] grade I01", "- [x] language", "- [x] figures", "- [x] audit", "- [x] review - problems=0", "- [x] assemble - pages=1"):
             self.assertIn(line, text)
 
     def test_the_grade_step_locates_the_sections_saves_them_and_grades_on_them(self):
@@ -378,6 +379,22 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(second["status"], "done")
         self.assertEqual(order, ["audit", "assemble"])
         self.assertIn("- [x] audit", self.ledger())
+
+    def test_the_review_line_is_added_to_an_older_ledger_and_marked(self):
+        text = self.ledger().replace("- [ ] review\n", "")
+        self.ledger_path.write_text(text, encoding="utf-8")
+        self.assertNotIn("review", text)
+        with self.steps():
+            result = self.run_it()
+        self.assertEqual(result["status"], "done")
+        self.assertIn("- [x] review - problems=0", self.ledger())
+
+    def test_a_review_with_a_unit_not_run_blocks_its_line_and_is_not_asked_again_by_a_plain_resume(self):
+        with self.steps() as mocks:
+            mocks["review"].return_value = {"counts": {"not_run": 2, "confirmed": 1}}
+            first = self.run_it()
+        self.assertEqual(first["steps"]["review"], "blocked")
+        self.assertIn("- [!] review - not_run=2", self.ledger())
 
     def test_a_bad_language_stops_only_its_report(self):
         self.ledger_path.write_text(

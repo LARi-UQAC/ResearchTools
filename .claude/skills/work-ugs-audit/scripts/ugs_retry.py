@@ -32,7 +32,7 @@ def _empty() -> Dict[str, Any]:
         None.
     --------------------------------------------------------------------------
     """
-    return {"grade": [], "language": [], "figures": [], "audit": False, "assemble": False}
+    return {"grade": [], "language": [], "figures": [], "audit": False, "review": False, "assemble": False}
 
 
 def _save(path: Path, data: Any, dry_run: bool) -> None:
@@ -210,6 +210,9 @@ def reopen_blocked(work_dir: Path, loop: int, report_id: str, steps: Optional[Li
         to_open.append("audit")
     # An audit that runs can regrade an item, so the assemble follows it as it follows the grade, the language and
     # the figures (R01 acceptance, 2026-12-06: the totals and the annex of the first assembly were left stale).
+    if "review" in wanted and ("review" in blocked or result["audit"]):
+        result["review"] = True
+        to_open.append("review")
     if "assemble" in wanted and ("assemble" in blocked or to_open):
         result["assemble"] = True
         to_open.append("assemble")

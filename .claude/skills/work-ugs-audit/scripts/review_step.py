@@ -1,0 +1,259 @@
+"""
+review_step - the review of one whole report: the technical review of each item, of each figure, table and equation, the
+auditor's confirmation of the problems, the points they cost and the general text (Issue #126, plan 44 Tasks 5 and 7).
+
+It drives the unit functions of ugs_review in three phases (items and elements by the grader and vision roles, the
+confirmation by the auditor, the general text) and saves its state after every unit, so a resume asks only what is left.
+The first real run is report-only: the deductions are computed and shown and the totals change only when
+`review.apply_deductions` is true. A unit the model could not answer is `not_run` and named, never guessed (R8). The state
+holds the text of the report (places, notes), so it stays in the report folder and is never printed.
+Stage: review, between audit and assemble.
+"""
+
+import re
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+import figure_context
+import quote_match
+import review_checks
+import review_deductions
+import ugs_config
+import ugs_review
+from ugs_text import StepContext, page_blocks
+
+STATE_NAME = "review.json"
+STATUS_DONE, STATUS_NOT_RUN = ugs_review.STATUS_DONE, ugs_review.STATUS_NOT_RUN
+CODE_TOO_LARGE = "section_too_large"
+CAPTION_NUMBER_RE = re.compile(r"(\d+(?:\.\d+)*)")
+FIGURE_TYPES = ("figure", "table_image")
+GENERAL_KEY = "general"
+
+
+def _step_value(path: Path = None) -> Any:
+    """The rounding step of the points (grade.score_step), read from the configuration with its key named (R3)."""
+    config = ugs_config.load(path or ugs_config.default_path())
+    return config["grade.score_step"]
+
+
+def _decimals_to_text(value: Any) -> Any:
+    """Turn every Decimal of a nested result into its text, so the state is plain JSON and exact."""
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _decimals_to_text(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_decimals_to_text(item) for item in value]
+    return value
+
+
+def element_jobs(pages: List[str], figures_doc: Optional[dict], elements: Optional[list], equations_doc: Optional[dict],
+                 report_dir: Path, minimum_words: int, first_page: int) -> List[Dict[str, Any]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        List what the vision role reviews: each figure, table and equation of the report, with its label, page, content,
+        image and the passages of the report that cite it.
+
+    Inputs:
+        pages (List[str]): the page texts.
+        figures_doc (dict | None): loop-N/R01/figures.json (figures with printed number, kind, model image).
+        elements (list | None): elements.json (tables with their markdown and caption).
+        equations_doc (dict | None): R01/equations.json (the equation records written by the equation step).
+        report_dir (Path): the report folder, where `model_images/` holds the images sent to the model.
+        minimum_words (int): review.citation_min_words, the shortest citing paragraph kept alone.
+        first_page (int): the first page searched for a citation (the pages before are the contents).
+
+    Outputs:
+        List[dict]: per element `kind`, `label`, `number`, `page`, `title`, `figure_kind`, `content`, `status`, `image`
+        (a path or None) and `passages`, in document order.
+
+    Raises:
+        None. A missing document gives no element of its kind.
+    --------------------------------------------------------------------------
+    """
+    jobs: List[Dict[str, Any]] = []
+    ranks: Dict[tuple, int] = {}
+
+    def rank(kind: str, page: int) -> int:
+        ranks[(kind, page)] = ranks.get((kind, page), -1) + 1
+        return ranks[(kind, page)]
+
+    for figure in (figures_doc or {}).get("figures", []):
+        number = str(figure.get("printed_number") or "").strip()
+        label = f"Figure {number or figure.get('figure_id')}"
+        image = report_dir / "model_images" / figure["model_image"] if figure.get("model_image") else None
+        passages = figure_context.citing_passages(pages, "figure", number, first_page, figure["page"], rank("figure", figure["page"]),
+                                                  minimum_words) if number else []
+        jobs.append({"kind": ugs_review.KIND_FIGURE, "label": label, "number": number, "page": figure["page"],
+                     "title": figure.get("caption") or "", "figure_kind": figure.get("kind") or "figure", "content": "", "status": "",
+                     "image": str(image) if image and image.is_file() else None, "passages": passages})
+    for element in elements or []:
+        if element.get("element_type") != "table" or not element.get("markdown"):
+            continue
+        caption = element.get("caption") or ""
+        match = CAPTION_NUMBER_RE.search(caption)
+        number = match.group(1) if match else ""
+        passages = figure_context.citing_passages(pages, "table", number, first_page, element["page"], rank("table", element["page"]),
+                                                  minimum_words) if number else []
+        jobs.append({"kind": ugs_review.KIND_TABLE, "label": f"Table {number or element.get('element_id')}", "number": number,
+                     "page": element["page"], "title": caption, "figure_kind": "", "content": element["markdown"], "status": "",
+                     "image": None, "passages": passages})
+    for page_key, record in sorted(((int(k), v) for k, v in (equations_doc or {}).get("pages", {}).items()), key=lambda x: x[0]):
+        for equation in record.get("equations", []):
+            if not equation.get("after"):
+                continue
+            number = equation.get("number_layer") or equation.get("number_model") or ""
+            near = figure_context.equation_neighbours(pages, page_key, equation["index"])
+            text = "\n".join(part for part in (near["before"], near["line"], near["after"]) if part)
+            passages = [{"page": page_key, "lead_in": "", "text": text}] if text else []
+            if number:
+                passages += figure_context.citing_passages(pages, "equation", number, first_page, page_key, rank("equation", page_key),
+                                                           minimum_words)
+            jobs.append({"kind": ugs_review.KIND_EQUATION, "label": f"Equation p{page_key} #{equation['index']}", "number": number,
+                         "page": page_key, "title": "", "figure_kind": "", "content": equation["after"],
+                         "status": equation.get("status", ""), "image": None, "passages": passages})
+    return jobs
+
+
+def _item_of(page: int, sections: dict) -> Optional[str]:
+    """The id of the first item whose section holds the page, or None when no item holds it."""
+    for item_id, entry in sorted((sections.get("items") or {}).items()):
+        if entry.get("status") == "ok" and page in entry.get("pages", []):
+            return item_id
+    return None
+
+
+def _kinds_on(jobs: List[Dict[str, Any]], pages_of_chunk: List[int]) -> List[str]:
+    """The kinds of the elements on the pages of a chunk (figure, table, equation and the kind of a figure, for example chart)."""
+    kinds = set()
+    for job in jobs:
+        if job["page"] in pages_of_chunk:
+            kinds.add(job["kind"])
+            if job.get("figure_kind"):
+                kinds.add(job["figure_kind"])
+    return sorted(kinds)
+
+
+def _chunks(item: dict, entry: dict, headings: list, pages: List[str], ctx: StepContext, checks: list) -> List[List[int]]:
+    """Cut the pages of an item's section into chunks that fit the window (review_checks.cut_chunks)."""
+    overhead = ctx.count(ctx.prompts["review_chunk"]) + ctx.count(review_checks.instructions_text(checks, "en")) * 2
+    budget = ctx.window_tokens - ctx.reserve_tokens - overhead
+    depth = next((h["depth"] for h in headings if h.get("id") == entry.get("title_id")), 0)
+    return review_checks.cut_chunks(entry["pages"], headings, depth, lambda chunk: ctx.count(page_blocks(pages, chunk)) <= budget)
+
+
+def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, figures_doc: Optional[dict],
+                  elements: Optional[list], equations_doc: Optional[dict], report_dir: Path, calls: Dict[str, Callable],
+                  ctx: StepContext, language: str, settings: Dict[str, Any], quote_settings: Dict[str, Any],
+                  checks: list, partial_weight: Any, step: Any, state: Optional[dict],
+                  save: Callable[[dict], None]) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Review one report end to end and return its state: the item reviews, the element reviews, the confirmation, the
+        deductions and the general text.
+
+    Details:
+        Phases run in order and each unit is saved when done: A the items (grader), B the elements (vision), C the
+        confirmation of the `wrong` findings of each item with its elements (auditor), D the deductions by script, E the
+        general text (grader writes, auditor audits, grader reworks). A unit already `done` in `state` is not asked again.
+        A problem is charged to the element of the item it names; one that names `none` (an item with no element) is
+        confirmed and shown but takes no points.
+
+    Inputs:
+        rubric, pages, grade, sections: as the audit step has them (grade has `items` with `elements`, sections has `items`
+            with `pages` and `headings`).
+        figures_doc, elements, equations_doc (dict | list | None): figures.json, elements.json, equations.json.
+        report_dir (Path): the report folder (images of the figures).
+        calls (dict): `grader`, `vision`, `auditor`: call(prompt, schema, images=None) -> dict.
+        ctx (StepContext), language (str), settings (ugs_review.load_settings), quote_settings (quote_match), checks
+            (review_checks.load_checks), partial_weight (credit of a partial element), step (the rounding step of the
+            points).
+        state (dict | None): the saved state to resume from.
+        save (Callable): save(state) writes the state file; called after each unit.
+
+    Outputs:
+        dict: `items`, `elements`, `confirmation`, `deductions`, `summary`, `counts` and `complete`.
+
+    Raises:
+        NotRun: a model call could not run (unreachable): the state saved so far is kept and a resume goes on.
+        ugs_review.ReviewError: the general text stays out of its word range (code `summary_out_of_range`).
+    --------------------------------------------------------------------------
+    """
+    state = state or {}
+    for key in ("items", "elements", "confirmation", "deductions"):
+        state.setdefault(key, {})
+    state["complete"] = False
+    rubric_items = {item["id"]: item for item in rubric["items"]}
+    records = {record["item_id"]: record for record in grade["items"] if record.get("status") == "rated"}
+    headings = sections.get("headings") or []
+    item_elements = {iid: ugs_review.item_elements(rubric_items[iid], record, partial_weight) for iid, record in records.items()}
+    first_page = min((min(e["pages"]) for e in (sections.get("items") or {}).values() if e.get("status") == "ok" and e.get("pages")), default=1)
+    jobs = element_jobs(pages, figures_doc, elements, equations_doc, report_dir, settings["citation_min_words"], first_page)
+    for item_id, record in sorted(records.items()):  # phase A: the items
+        entry = (sections.get("items") or {}).get(item_id)
+        if (state["items"].get(item_id) or {}).get("status") == STATUS_DONE or not entry or entry.get("status") != "ok":
+            continue
+        try:
+            chunks = _chunks(rubric_items[item_id], entry, headings, pages, ctx, checks)
+        except review_checks.SectionTooLarge:
+            state["items"][item_id] = {"status": STATUS_NOT_RUN, "not_run": [CODE_TOO_LARGE], "pages": entry["pages"], "findings": []}
+            save(state)
+            continue
+        results = [ugs_review.review_chunk(rubric_items[item_id], record, chunk, pages, calls["grader"], ctx, language, quote_settings,
+                                           checks, _kinds_on(jobs, chunk), partial_weight) for chunk in chunks]
+        state["items"][item_id] = ugs_review.merge_chunks(results)
+        save(state)
+    for job in jobs:  # phase B: the elements
+        if (state["elements"].get(job["label"]) or {}).get("status") == STATUS_DONE:
+            continue
+        item_id = _item_of(job["page"], sections)
+        result = ugs_review.review_element(job["kind"], job, job["passages"], item_elements.get(item_id, []), job["image"],
+                                           calls["vision"], ctx, language, quote_settings, pages, checks)
+        state["elements"][job["label"]] = dict(result, item_id=item_id)
+        save(state)
+    pool: Dict[str, List[dict]] = {}  # phase C: the wrong findings of each item, with those of its elements
+    for item_id, review in state["items"].items():
+        pool.setdefault(item_id, []).extend(ugs_review.wrong_findings(review.get("findings", [])))
+    for label, review in state["elements"].items():
+        if review.get("item_id"):
+            pool.setdefault(review["item_id"], []).extend(dict(f, origin=label) for f in ugs_review.wrong_findings(review.get("findings", [])))
+    for item_id, findings in sorted(pool.items()):
+        if (state["confirmation"].get(item_id) or {}).get("status") == STATUS_DONE:
+            continue
+        state["confirmation"][item_id] = ugs_review.confirm_findings(findings, pages, calls["auditor"], ctx, language)
+        save(state)
+    state["deductions"] = {}  # phase D: by script, so it is recomputed from the saved confirmation every time
+    for item_id, confirmation in state["confirmation"].items():
+        if item_id not in records:
+            continue
+        elements_of = [{"id": e["id"], "credit": e["credit"]} for e in item_elements[item_id]]
+        charged = [f for f in confirmation.get("confirmed", []) if f.get("element") in {e["id"] for e in elements_of}]
+        if elements_of and charged:
+            state["deductions"][item_id] = _decimals_to_text(review_deductions.deduct(
+                rubric_items[item_id]["max_points"], elements_of, charged, settings["penalty_share"], step))
+            state["deductions"][item_id]["uncharged"] = len(confirmation.get("confirmed", [])) - len(charged)
+    reviews = [{"item_id": item_id, "cohesion": review.get("cohesion", []), "project_management": review.get("project_management"),
+                "findings": [f for f in review.get("findings", []) if f.get("verdict") != "sound"]}
+               for item_id, review in sorted(state["items"].items()) if review.get("status") == STATUS_DONE]
+    save(state)
+    if not (state.get("summary") or {}).get("text"):  # phase E: the general text
+        state["summary"] = ugs_review.write_summary(reviews, calls["grader"], calls["auditor"], ctx, language, settings)
+    state["counts"] = counts(state)
+    state["complete"] = state["counts"]["not_run"] == 0
+    save(state)
+    return state
+
+
+def counts(state: dict) -> Dict[str, int]:
+    """The numbers of a review state: units reviewed, not run, findings, confirmed and disagreed problems (ids only)."""
+    items, elements = state.get("items", {}), state.get("elements", {})
+    not_run = sum(1 for unit in list(items.values()) + list(elements.values()) if unit.get("status") != STATUS_DONE)
+    confirmations = list(state.get("confirmation", {}).values())
+    not_run += sum(1 for c in confirmations if c.get("status") != STATUS_DONE)
+    return {"items": len(items), "elements": len(elements), "not_run": not_run,
+            "confirmed": sum(len(c.get("confirmed", [])) for c in confirmations),
+            "disagreed": sum(len(c.get("notes", [])) for c in confirmations),
+            "dropped": sum(unit.get("dropped", 0) for unit in list(items.values()) + list(elements.values()))}

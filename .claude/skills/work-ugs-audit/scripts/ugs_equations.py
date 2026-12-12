@@ -170,12 +170,16 @@ def _validate_transcription(answer: Any, indexes: List[int]) -> Tuple[Optional[d
     for entry in answer["equations"]:
         if not isinstance(entry, dict) or not isinstance(entry.get("latex"), str) or entry.get("index") not in indexes:
             return None, "each equation needs an index of the list and a latex text"
+        if not isinstance(entry.get("number", ""), (str, type(None))):
+            return None, "number must be a text, empty when the equation has none"
         if entry["index"] in seen:
             return None, f"equation {entry['index']} is answered twice"
         seen.append(entry["index"])
     for entry in answer["extra"]:
         if not isinstance(entry, dict) or not isinstance(entry.get("latex"), str) or not isinstance(entry.get("after_text", ""), str):
             return None, "each extra equation needs a latex text and an after_text"
+        if not isinstance(entry.get("number", ""), (str, type(None))):
+            return None, "number must be a text, empty when the equation has none"
     return answer, None
 
 
@@ -376,7 +380,8 @@ def settle_report(work_dir: Path, report_id: str, src_pdf: Path, call: Callable,
     finally:
         pdf.close()
     document["report_id"] = report_id
-    document["complete"] = all(record.get("status") == PAGE_DONE for record in document["pages"].values())
+    # A run restricted to some pages (a measure) never settles the report: the pages it did not visit are still to do.
+    document["complete"] = only_pages is None and all(record.get("status") == PAGE_DONE for record in document["pages"].values())
     path.write_text(json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     return document
 

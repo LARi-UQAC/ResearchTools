@@ -128,7 +128,8 @@ class _RunFixture(unittest.TestCase):
                 patch("ugs_run.language_report", return_value=LANGUAGE_DOC), \
                 patch("ugs_run.figures_report", return_value=FIGURES_DOC), \
                 patch("ugs_run.audit_report", side_effect=lambda rubric, pages, grade, *a, **k: grade), \
-                patch("ugs_run.assemble_report", return_value=ASSEMBLE_DOC):
+                patch("ugs_run.assemble_report", return_value=ASSEMBLE_DOC), \
+                patch("ugs_run.review_step.review_report", return_value={"counts": {"not_run": 0, "confirmed": 0}}):
             return run_report(self.work_dir, "R01", 1, self.pdf, MagicMock(), ctx, self.services, "", None)
 
 
@@ -146,7 +147,7 @@ class TestRunEmission(_RunFixture):
         records = []
         self.run_once(make_ctx(recording_emitter(records)))
         marks = {(r["target"], r["detail"]) for r in records if r["action"] == "mark"}
-        for label in ("grade I01", "language", "figures", "audit", "assemble"):
+        for label in ("grade I01", "language", "figures", "audit", "review", "assemble"):
             self.assertIn((label, "done"), marks)
         ledger = read(self.work_dir / "ledger.md")
         self.assertIn("grade I01", ledger)

@@ -19,6 +19,7 @@ import ugs_grade
 import ugs_language
 import language_count
 import page_coverage
+import ugs_review
 from ugs_config import default_path
 
 
@@ -57,7 +58,7 @@ def check_scores(rubric: dict, grade: dict) -> None:
                                  + "; remedy: " + ScoreNotReproduced.REMEDY)
 from pdf_annotate import annotate
 from pdf_annex import render_language_count
-from pdf_annex import AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, render_citation_tables, item_comment
+from pdf_annex import render_review, AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, render_citation_tables, item_comment
 from ref_check import check_all, _default_resolver
 from ugs_text import REF_HEADING_RE, split_body_and_references
 from ugs_tables import load_elements
@@ -234,6 +235,53 @@ def language_annotations(language_data: dict, language: str) -> List[dict]:
         notes.append({"page": finding.get("page"), "kind": "language", "code": code, "quote": finding.get("quote"),
                       "rect": None, "comment": comment})
     return notes
+
+
+REVIEW_FILE_NAME = "review.json"
+
+
+def review_state(report_dir: Path) -> Optional[dict]:
+    """The saved state of the technical review of this loop, None when the step has not run (plan 44)."""
+    path = report_dir / REVIEW_FILE_NAME
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def review_annotations(state: Optional[dict], labels: dict) -> List[dict]:
+    """
+    Purpose: Turn the problems the auditor confirmed into PDF notes on their place (plan 44 Task 8). A problem the auditor
+        did not confirm is a note of the annex only and is never drawn on the report.
+    Inputs:
+        state (dict | None): review.json.
+        labels (dict): the labels of the report language, with review_comment.
+    Outputs:
+        List[dict] - one note per confirmed problem with page, kind `review`, the check as code, the place as quote.
+    """
+    notes = []
+    for confirmation in (state or {}).get("confirmation", {}).values():
+        for problem in confirmation.get("confirmed", []):
+            notes.append({"page": problem.get("page"), "kind": "review", "code": problem.get("check"), "quote": problem.get("place"),
+                          "rect": None, "comment": labels["review_comment"].format(code=problem.get("check"), text=problem.get("note"))})
+    return notes
+
+
+def review_fields(state: Optional[dict], total: str, apply_deductions: bool) -> dict:
+    """
+    Purpose: Give the three keys of totals.json that carry the technical review beside the total (plan 44 Task 5): the points
+        the confirmed problems take, whether they are taken, and the total after the review.
+    Details: In report-only mode (the first real run) the total after the review equals the total, so nothing downstream moves.
+    Inputs:
+        state (dict | None): review.json.
+        total (str): the total of the grade, None-safe through str.
+        apply_deductions (bool): review.apply_deductions.
+    Outputs:
+        dict - review_deduction_points, review_applied and total_after_review (None without a review or without a total).
+    """
+    if state is None or total is None:
+        return {"review_deduction_points": None, "review_applied": False, "total_after_review": None}
+    points = sum((Decimal(d["points"]) for d in (state.get("deductions") or {}).values()), Decimal(0))
+    after = max(Decimal(str(total)) - points, Decimal(0)) if apply_deductions else Decimal(str(total))
+    return {"review_deduction_points": format(points.normalize(), "f"), "review_applied": apply_deductions,
+            "total_after_review": format(after.normalize(), "f")}
 
 
 LANGUAGE_PENALTY_KEYS = ("language_penalty_percent", "language_penalty_points", "total_after_penalty")
@@ -1091,7 +1139,12 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
 
     # Compute totals; plan 42: the language penalty goes beside the total, which no item score follows.
     totals = compute(rubric, grade)
-    count_doc = with_pages_expected(language_count_document(language_data, rubric, totals), coverage)
+    review = review_state(report_dir)
+    apply_review = ugs_review.load_settings()["apply_deductions"]
+    totals.update(review_fields(review, totals.get("total"), apply_review))
+    # Plan 44: the language penalty is taken from the total after the review (the same total in report-only mode).
+    base = dict(totals, total=totals["total_after_review"]) if totals.get("total_after_review") is not None else totals
+    count_doc = with_pages_expected(language_count_document(language_data, rubric, base), coverage)
     totals.update(language_penalty_fields(count_doc))
     _atomic_write_text(report_dir / "totals.json", json.dumps(totals, indent=2))  # plan 30: atomic step write
     if count_doc is not None:
@@ -1108,6 +1161,7 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     sections_path = report_dir / "sections.json"  # plan 37: absent for a loop graded before the locate step
     sections = json.loads(sections_path.read_text(encoding="utf-8")) if sections_path.exists() else None
     annotations.extend(grade_annotations(rubric, grade, language, sections=sections))
+    annotations.extend(review_annotations(review, load_labels(DEFAULT_LABELS, language)))
     
     if language_data:
         annotations.extend(language_annotations(language_data, language))
@@ -1181,6 +1235,7 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     html_text = build_html(template, rows, report_id, loop, totals.get("total"), labels,
                            excluded_note=build_excluded_note(excluded, labels),
                            checks_html=render_checks(checks, labels) + "\n" + render_citation_tables(citations_doc, labels)
+                           + "\n" + render_review(review, apply_review, labels)
                            + "\n" + render_language_count(count_doc, {code: language_class_label(code, language) for code in (count_doc or {}).get("by_class", {})}, labels),
                            history=history)
     annex_pages = append_annex(dst_pdf, html_text)

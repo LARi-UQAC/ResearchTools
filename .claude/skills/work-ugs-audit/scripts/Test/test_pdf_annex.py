@@ -549,5 +549,37 @@ class TestPageCoverageRow(unittest.TestCase):
         self.assertIn("page_coverage", str(caught.exception))
 
 
+class RenderReviewTests(unittest.TestCase):
+    """Plan 44 Task 8: the deductions table, the counts and the general text at the end of the annex."""
+
+    STATE = {"deductions": {"I01": {"points": "1.000", "uncharged": 1, "deductions": [{"element": "E1", "problems": 1, "requested": "1", "points": "1.000"}]}},
+             "counts": {"disagreed": 2, "not_run": 0}, "summary": {"text": "A <general> text."}}
+
+    def setUp(self):
+        self.fr = pdf_annex.load_labels(LABELS_FILE, "fr")
+        self.en = pdf_annex.load_labels(LABELS_FILE, "en")
+
+    def test_a_review_with_deductions_shows_the_table_the_report_only_sentence_and_the_text_escaped(self):
+        out = pdf_annex.render_review(self.STATE, False, self.en)
+        self.assertIn("<td>I01</td><td>E1</td><td>1</td><td>1.000</td>", out)
+        self.assertIn(self.en["review_report_only"], out)
+        self.assertIn("A &lt;general&gt; text.", out)
+        self.assertIn("did not confirm (notes only): 2", out)
+        self.assertIn("no element to charge: 1", out)
+
+    def test_applied_says_so_and_a_french_review_uses_the_french_labels(self):
+        self.assertIn(self.fr["review_applied"], pdf_annex.render_review(self.STATE, True, self.fr))
+        self.assertNotIn(self.en["review_report_only"], pdf_annex.render_review(self.STATE, True, self.en))
+
+    def test_no_deduction_says_none_and_an_incomplete_review_names_its_count(self):
+        state = {"deductions": {}, "counts": {"disagreed": 0, "not_run": 3}}
+        out = pdf_annex.render_review(state, False, self.en)
+        self.assertIn(self.en["review_none"], out)
+        self.assertIn("3 units were not reviewed", out)
+
+    def test_no_state_renders_nothing(self):
+        self.assertEqual(pdf_annex.render_review(None, False, self.en), "")
+
+
 if __name__ == "__main__":
     unittest.main()

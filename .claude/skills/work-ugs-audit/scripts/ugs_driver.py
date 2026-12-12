@@ -64,9 +64,10 @@ WORK_FOLDER_NAME = "_correction"
 SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections",
                 "sections_similar", "sections_uncovered", "equation_transcribe", "equation_check", "review_chunk", "review_element",
                 "review_confirm", "review_summary", "review_audit"]
-STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor", "equations": "vision"}
+STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor", "equations": "vision",
+             "review": "grader", "review_vision": "vision", "review_audit": "auditor"}
 SECTIONS_MAP_NAME = "sections_map.md"
-SECTION_STEPS = ("grade", "audit", "assemble")  # the steps that read the sections of a report
+SECTION_STEPS = ("grade", "audit", "review", "assemble")  # the steps that read the sections of a report
 ASSIGN_RE = re.compile(r"^(R\d+):(I\d+)=(S\d+(?:,S\d+)*|none)$")
 TEXT_RUBRIC_SUFFIXES = (".md", ".txt", ".pdf")
 REQUIRED_CONFIG_KEYS = [
@@ -826,7 +827,7 @@ def _emit_retry(report_id: str, reopened: Dict[str, Any], dry_run: bool) -> None
         parts = ([f"grade {item}" for item in reopened.get("grade", [])]
                  + ([f"language pages {reopened['language']}"] if reopened.get("language") else [])
                  + ([f"figures {reopened['figures']}"] if reopened.get("figures") else [])
-                 + [step for step in ("audit", "assemble") if reopened.get(step)])
+                 + [step for step in ("audit", "review", "assemble") if reopened.get(step)])
         _say(f"{report_id}  reopened: " + ", ".join(parts) + (" (dry run, nothing written)" if dry_run else ""))
 
 

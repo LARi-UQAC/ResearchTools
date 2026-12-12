@@ -27,6 +27,9 @@ LANGUAGE_COUNT_KEYS = ("language_counts_title", "language_counts_class_column", 
                        "language_counts_total", "language_counts_pages", "language_counts_average",
                        "language_counts_penalty", "language_counts_penalty_value", "language_counts_after",
                        "language_counts_incomplete")
+REVIEW_KEYS = ("review_comment", "review_title", "review_general_title", "review_deductions_title", "review_item_column",
+               "review_element_column", "review_problems_column", "review_points_column", "review_none", "review_report_only",
+               "review_applied", "review_total", "review_uncharged", "review_disagreed", "review_incomplete")
 LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total", "excluded",
                    "corrector", "auditor", "revision", "max_points")
 # The two notes of an item in each loop, in column order: the corrector's, then the auditor's (plan 36).
@@ -270,7 +273,7 @@ def _load_check_labels(block: dict, path: Path, where: str) -> dict:
     labels["excluded_separator"] = separator
     labels["citation_comment"] = _require_text(block, "citation_comment", path, where)  # N5 annotation comment
     # Plan 42: the comment of a language note states its class; both formats are data.
-    for key in LANGUAGE_CLASS_KEYS + LANGUAGE_COUNT_KEYS:
+    for key in LANGUAGE_CLASS_KEYS + LANGUAGE_COUNT_KEYS + REVIEW_KEYS:
         labels[key] = _require_text(block, key, path, where)
     # 2026-12-08: the citation validation tables (reference, figure, table).
     for key in CITATION_TEXT_KEYS:
@@ -1101,6 +1104,52 @@ def render_language_count(doc: Optional[dict], class_labels: Dict[str, str], lab
     if not doc.get("complete", True):
         pages = ", ".join(str(number) for number in doc.get("pages_not_run", []))
         parts.append("<p>" + html.escape(labels["language_counts_incomplete"].replace("{pages}", pages)) + "</p>")
+    return "\n".join(parts)
+
+
+def render_review(state: Optional[dict], applied: bool, labels: dict) -> str:
+    """
+    Purpose: Render the technical review at the end of the annex: the deductions by item and element, the counts the
+        auditor did not confirm, and the general text (plan 44 Task 8).
+    Details: The deductions table holds item ids, element ids and numbers only. The general text is the grader's own
+        text written from the stored reviews and audited, so it is shown whole. Report-only deductions say so.
+    Inputs:
+        state (dict | None): review.json (deductions, confirmation, counts, summary); None gives an empty string.
+        applied (bool): True when the deductions are taken from the grade.
+        labels (dict): the labels of one language, from load_labels.
+    Outputs:
+        str - an HTML heading, the deductions, the counts and the general text; empty without a review.
+    Raises:
+        None.
+    """
+    if not state:
+        return ""
+    parts = [f"<h3>{html.escape(labels['review_title'])}</h3>"]
+    rows, total = [], 0
+    for item_id, deduction in sorted((state.get("deductions") or {}).items()):
+        for entry in deduction.get("deductions", []):
+            rows.append(f"<tr><td>{html.escape(item_id)}</td><td>{html.escape(str(entry['element']))}</td>"
+                        f"<td>{entry['problems']}</td><td>{html.escape(str(entry['points']))}</td></tr>")
+        total += float(deduction.get("points", 0))
+    if rows:
+        rows.append(f"<tr><td colspan=\"3\"><b>{html.escape(labels['review_total'])}</b></td><td><b>{total:g}</b></td></tr>")
+        parts.append(f"<h4>{html.escape(labels['review_deductions_title'])}</h4>"
+                     "<table style=\"width:100%; border-collapse:collapse;\" border=\"1\" cellpadding=\"4\">\n"
+                     f"<tr><th>{html.escape(labels['review_item_column'])}</th><th>{html.escape(labels['review_element_column'])}</th>"
+                     f"<th>{html.escape(labels['review_problems_column'])}</th><th>{html.escape(labels['review_points_column'])}</th></tr>\n"
+                     + "\n".join(rows) + "\n</table>")
+        parts.append("<p>" + html.escape(labels["review_applied" if applied else "review_report_only"]) + "</p>")
+    else:
+        parts.append("<p>" + html.escape(labels["review_none"]) + "</p>")
+    uncharged = sum(d.get("uncharged", 0) for d in (state.get("deductions") or {}).values())
+    disagreed = (state.get("counts") or {}).get("disagreed", 0)
+    not_run = (state.get("counts") or {}).get("not_run", 0)
+    for key, count in (("review_uncharged", uncharged), ("review_disagreed", disagreed), ("review_incomplete", not_run)):
+        if count:
+            parts.append("<p>" + html.escape(labels[key].replace("{count}", str(count))) + "</p>")
+    text = (state.get("summary") or {}).get("text")
+    if text:
+        parts.append(f"<h4>{html.escape(labels['review_general_title'])}</h4><p>{html.escape(text)}</p>")
     return "\n".join(parts)
 
 

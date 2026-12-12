@@ -165,8 +165,8 @@ class TestBatchStats(unittest.TestCase):
             batch_stats.write_grades_csv(totals, rubric, csv_path)
             content = csv_path.read_text()
             lines = content.strip().split("\n")
-            self.assertEqual(lines[0], "report_id,I01,I02,total,percent,complete,language_penalty_percent,total_after_penalty")
-            self.assertEqual(lines[1], "R01,4.4,4.4,8.8,88.0,True,,")
+            self.assertEqual(lines[0], "report_id,I01,I02,total,percent,complete,total_after_review,language_penalty_percent,total_after_penalty")
+            self.assertEqual(lines[1], "R01,4.4,4.4,8.8,88.0,True,,,")
 
     def test_grades_csv_carries_the_total_before_and_the_total_after_the_language_penalty(self):
         # Plan 42 part C: the sheet keeps both totals; a report with no penalty computed leaves the two columns empty.
@@ -179,8 +179,8 @@ class TestBatchStats(unittest.TestCase):
             csv_path = Path(tmpdir) / "grades.csv"
             batch_stats.write_grades_csv(totals, rubric, csv_path)
             lines = csv_path.read_text().strip().split("\n")
-        self.assertEqual(lines[1], "R01,20.58,20.58,84.0,True,5,19.35")
-        self.assertEqual(lines[2], "R02,18,18,73.5,True,,")
+        self.assertEqual(lines[1], "R01,20.58,20.58,84.0,True,,5,19.35")
+        self.assertEqual(lines[2], "R02,18,18,73.5,True,,,")
 
     def test_the_batch_statistics_judge_the_total_before_the_penalty(self):
         # Decision 4 of plan 42: the calibration judges the grader, the penalty is a fixed rule.

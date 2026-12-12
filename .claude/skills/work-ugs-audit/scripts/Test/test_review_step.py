@@ -1,0 +1,151 @@
+"""
+Offline tests of review_step.py (Issue #126, plan 44 Tasks 5 and 7): the review of one whole report drives the unit functions
+of ugs_review in phases, saves its state after each unit, charges a confirmed problem to the element it names and takes the
+points by script. The model calls are scripted and the report is fictitious (R34). Failure paths asserted beside the
+happy ones (R20).
+"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import quote_match
+import review_checks
+import review_step
+import ugs_config
+import ugs_review
+from ugs_bridge import NotRun
+from ugs_text import StepContext
+
+SKILL = Path(__file__).resolve().parent.parent.parent
+NAMES = ("review_chunk", "review_figure", "review_equation", "review_table", "review_confirm", "review_summary",
+         "review_audit", "review_rework")
+PROMPTS = {name: (SKILL / "prompts" / f"{name}.md").read_text(encoding="utf-8") for name in NAMES}
+SCHEMAS = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))
+QUOTE = quote_match.read_quote_settings(ugs_config.default_path())
+CHECKS = review_checks.load_checks()
+SETTINGS = dict(ugs_review.load_settings(), apply_deductions=False)
+PAGES = ["Introduction of the fictitious report.\n\nThe gain is given by the relation a equals b plus c in this section.",
+         "The simulation shows a stable response with an overshoot of ten percent at the step.\n\nFigure 3 shows the response of the loop."]
+RUBRIC = {"items": [{"id": "I01", "title": "Theory", "max_points": 10, "elements": [{"id": "E1", "text": "the model"}, {"id": "E2", "text": "the proof"}]},
+                    {"id": "I02", "title": "Results", "max_points": 6}]}
+GRADE = {"items": [{"item_id": "I01", "status": "rated", "elements": [{"id": "E1", "element": "the model", "effective": "present"},
+                                                                      {"id": "E2", "element": "the proof", "effective": "present"}]},
+                   {"item_id": "I02", "status": "rated", "elements": []}]}
+SECTIONS = {"headings": [], "items": {"I01": {"status": "ok", "pages": [1], "title_id": "S1"},
+                                      "I02": {"status": "ok", "pages": [2], "title_id": "S2"}}}
+FIGURES = {"figures": [{"figure_id": "F1", "page": 2, "caption": "Figure 3 Step response", "printed_number": "3", "kind": "chart",
+                        "model_image": "F1.jpg"}]}
+WRONG = {"check": "coherence", "verdict": "wrong", "element": "E1", "page": 1, "place": "the gain is given by the relation a equals b plus c",
+         "note": "a term is missing"}
+
+
+class Calls:
+    """One scripted call per role, answering by the schema it is given; the prompts are kept per role."""
+
+    def __init__(self, chunk=None, element=None, confirm=None, fail=None):
+        self.chunk, self.element, self.confirm, self.fail = chunk or [], element, confirm, fail
+        self.log = []
+
+    def role(self, name):
+        def call(prompt, schema, images=None):
+            self.log.append(name)
+            if self.fail == name:
+                raise NotRun("unreachable", "down")
+            props = set(schema.get("properties", {}))
+            if {"findings", "cohesion"} <= props:
+                findings = self.chunk.pop(0) if self.chunk else []
+                return {"findings": findings, "cohesion": "ok", "project_management": {"positive": [], "improve": []}}
+            if {"findings", "coherence"} <= props:
+                return self.element or {"findings": [], "coherence": "sound", "explained": True}
+            if props == {"verdicts"}:
+                return self.confirm or {"verdicts": [{"verdict": "agree", "reason": "r"}]}
+            if props == {"text"}:
+                return {"text": " ".join(["word"] * 220)}
+            return {"notes": "n"}
+        return call
+
+    @property
+    def map(self):
+        return {"grader": self.role("grader"), "vision": self.role("vision"), "auditor": self.role("auditor")}
+
+
+def make_ctx(window=100000):
+    return StepContext(prompts=dict(PROMPTS), schemas=SCHEMAS, levels={}, window_tokens=window, reserve_tokens=100,
+                       count=lambda text: len(text.split()), grade_retries=1, audit_retries=1, min_word_len=3)
+
+
+class ReviewStepTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.saved = []
+
+    def run_review(self, calls, state=None, sections=SECTIONS, figures=FIGURES, ctx=None):
+        return review_step.review_report(RUBRIC, PAGES, GRADE, sections, figures, None, None, self.tmp, calls.map, ctx or make_ctx(), "en",
+                                         SETTINGS, QUOTE, CHECKS, 0.5, "0.001", state, lambda current: self.saved.append(json.dumps(current)))
+
+    def test_a_confirmed_problem_takes_a_fifth_of_its_element_and_is_not_applied_in_report_only(self):
+        calls = Calls(chunk=[[WRONG]])
+        state = self.run_review(calls)
+        self.assertEqual(state["counts"]["confirmed"], 1)
+        # I01 is worth 10, two elements of 5, one problem takes 20 percent of 5
+        self.assertEqual(state["deductions"]["I01"]["points"], "1.000")
+        self.assertEqual(state["deductions"]["I01"]["score_after"], "9.000")
+        self.assertTrue(state["complete"])
+        self.assertEqual(len(state["summary"]["text"].split()), 220)
+
+    def test_a_problem_the_auditor_disagrees_with_costs_nothing_and_is_a_note(self):
+        calls = Calls(chunk=[[WRONG]], confirm={"verdicts": [{"verdict": "disagree", "reason": "fine"}]})
+        state = self.run_review(calls)
+        self.assertEqual((state["counts"]["confirmed"], state["counts"]["disagreed"]), (0, 1))
+        self.assertEqual(state["deductions"], {})
+
+    def test_an_item_with_no_element_confirms_a_problem_but_takes_no_points(self):
+        none = dict(WRONG, element="none", page=2, place="the simulation shows a stable response with an overshoot of ten percent")
+        calls = Calls(chunk=[[], [none]])
+        state = self.run_review(calls)
+        self.assertEqual(state["counts"]["confirmed"], 1)
+        self.assertNotIn("I02", state["deductions"])
+
+    def test_a_figure_is_reviewed_by_the_vision_role_with_its_citing_passage(self):
+        state = self.run_review(Calls())
+        self.assertEqual(state["elements"]["Figure 3"]["status"], "done")
+        self.assertEqual(state["elements"]["Figure 3"]["item_id"], "I02")
+        self.assertEqual(state["elements"]["Figure 3"]["cited"], 1)
+
+    def test_a_resume_asks_only_what_is_left(self):
+        first = Calls(fail="auditor")
+        with self.assertRaises(NotRun):
+            self.run_review(Calls(chunk=[[WRONG]], fail="auditor"))
+        saved = json.loads(self.saved[-1])
+        again = Calls(chunk=[[WRONG]])
+        state = self.run_review(again, state=saved)
+        self.assertEqual(again.log.count("grader"), 2)  # the two chunks were saved, only the general text asks the grader again
+        self.assertEqual(state["counts"]["confirmed"], 1)
+        del first
+
+    def test_a_section_too_large_for_the_window_is_not_run_with_its_code_and_blocks_the_count(self):
+        state = self.run_review(Calls(), ctx=make_ctx(window=60))
+        self.assertEqual(state["items"]["I01"]["status"], "not_run")
+        self.assertEqual(state["items"]["I01"]["not_run"], ["section_too_large"])
+        self.assertGreater(state["counts"]["not_run"], 0)
+        self.assertFalse(state["complete"])
+
+    def test_an_item_with_no_section_is_left_out_and_nothing_is_invented(self):
+        sections = {"headings": [], "items": {"I01": {"status": "ok", "pages": [1], "title_id": "S1"}, "I02": {"status": "missing", "pages": []}}}
+        state = self.run_review(Calls(), sections=sections, figures=None)
+        self.assertNotIn("I02", state["items"])
+
+    def test_a_model_that_cannot_be_reached_propagates_and_the_state_is_saved_before(self):
+        with self.assertRaises(NotRun):
+            self.run_review(Calls(fail="vision"))
+        self.assertTrue(self.saved)  # the items reviewed before the figure were saved
+
+
+if __name__ == "__main__":
+    unittest.main()

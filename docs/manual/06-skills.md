@@ -728,6 +728,14 @@ grade loses 2 percent, from 2 5 percent and from 2.5 10 percent of the maximum o
 `assets/language_penalty.json`). `totals.json` keeps the total and adds the penalty and the total after it, and the annex
 ends with the table of the six classes. A page that did not run gives no penalty.
 
+**Technical review (step `review`).** After the audit, the grader reviews the technical content of each item with only the
+checks that apply (equations, theory, numerical values, simulation, coherence, project management), the vision role
+reviews each figure, table and equation with the passages of the report that cite it, and the auditor agrees or disagrees
+with every problem found. Only a problem the auditor confirmed, with a place found on the pages, takes points: a fifth of
+the value of the element it is charged to. The first runs are report-only, so the deductions are shown in the annex and in
+`totals.json` and the total does not move until `review.apply_deductions` is set. The annex ends with a general text of
+200 to 250 words written from the reviews alone.
+
 Since 2026-12-11 (Issue 126, plan 43) a counter proves that every content page of a report is used in an evaluation.
 `page_coverage.py` gives, for one report and one loop, the pages by kind (excluded, front, blank, content), the content pages
 an item used (the grade record names the pages it sent) and the ones none used, and the pages the language step judged

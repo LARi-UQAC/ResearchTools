@@ -31,7 +31,7 @@ REVIEW_KEYS = ("review_comment", "review_comment_fault", "review_fault_variable"
                "review_fault_sign", "review_fault_term", "review_fault_definition", "review_fault_transcription", "review_fault_other",
                "review_title", "review_general_title", "review_deductions_title", "review_item_column",
                "review_element_column", "review_problems_column", "review_points_column", "review_none", "review_report_only",
-               "review_applied", "review_total", "review_uncharged", "review_disagreed", "review_incomplete", "review_skipped")
+               "review_applied", "review_total", "review_uncharged", "review_disagreed", "review_incomplete", "review_skipped", "review_unreadable")
 LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total", "excluded",
                    "corrector", "auditor", "revision", "max_points")
 # The two notes of an item in each loop, in column order: the corrector's, then the auditor's (plan 36).
@@ -1147,8 +1147,9 @@ def render_review(state: Optional[dict], applied: bool, labels: dict) -> str:
     disagreed = (state.get("counts") or {}).get("disagreed", 0)
     not_run = (state.get("counts") or {}).get("not_run", 0)
     skipped = (state.get("counts") or {}).get("skipped", 0)
+    unreadable = (state.get("counts") or {}).get("unreadable", 0)
     for key, count in (("review_uncharged", uncharged), ("review_disagreed", disagreed), ("review_incomplete", not_run),
-                       ("review_skipped", skipped)):
+                       ("review_skipped", skipped), ("review_unreadable", unreadable)):
         if count:
             parts.append("<p>" + html.escape(labels[key].replace("{count}", str(count))) + "</p>")
     text = (state.get("summary") or {}).get("text")

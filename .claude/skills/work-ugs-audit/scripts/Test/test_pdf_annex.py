@@ -615,6 +615,12 @@ class RenderReviewTests(unittest.TestCase):
         self.assertIn("2", pdf_annex.render_review(state, False, self.fr))
         self.assertNotIn("not reviewed", pdf_annex.render_review(state, False, self.en))
 
+    def test_elements_whose_reply_stayed_unreadable_are_named_in_both_languages(self):
+        state = {"deductions": {}, "counts": {"disagreed": 0, "not_run": 0, "skipped": 0, "unreadable": 1}}
+        self.assertIn("unreadable", pdf_annex.render_review(state, False, self.en))
+        self.assertIn("illisible", pdf_annex.render_review(state, False, self.fr))
+        self.assertNotIn("unreadable", pdf_annex.render_review({"deductions": {}, "counts": {"disagreed": 0, "not_run": 0}}, False, self.en))
+
     def test_no_state_renders_nothing(self):
         self.assertEqual(pdf_annex.render_review(None, False, self.en), "")
 

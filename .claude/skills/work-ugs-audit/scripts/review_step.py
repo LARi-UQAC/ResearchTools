@@ -28,6 +28,7 @@ from ugs_text import StepContext, page_blocks
 STATE_NAME = "review.json"
 STATUS_DONE, STATUS_NOT_RUN = ugs_review.STATUS_DONE, ugs_review.STATUS_NOT_RUN
 CODE_TOO_LARGE = "section_too_large"
+CODE_UNREADABLE = "unparsable"  # the code ugs_review gives a unit whose answer never became readable JSON
 CAPTION_NUMBER_RE = re.compile(r"(\d+(?:\.\d+)*)")
 FIGURE_TYPES = ("figure", "table_image")
 GENERAL_KEY = "general"
@@ -313,15 +314,29 @@ def _fingerprint(findings: List[dict]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def _is_unreadable(unit: dict) -> bool:
+    """
+    Purpose: Tell whether an element's answer stayed unreadable (the model's reply never became JSON on any attempt). The unit is
+        named with its code and asked again at every review run, but it does not hold the report back: measured 2026-12-12 on R01,
+        one equation made the vision model write 4096 tokens of a string that never ends on every retry.
+    Inputs:
+        unit (dict): a saved element or item unit.
+    Outputs:
+        bool
+    """
+    return unit.get("status") != STATUS_DONE and unit.get("code") == CODE_UNREADABLE
+
+
 def counts(state: dict) -> Dict[str, int]:
     """The numbers of a review state: units reviewed, not run, findings, confirmed and disagreed problems (ids only)."""
     items, elements = state.get("items", {}), state.get("elements", {})
     units = list(items.values()) + list(elements.values())
     skipped = sum(1 for unit in units if _is_skipped(unit))
-    not_run = sum(1 for unit in units if unit.get("status") != STATUS_DONE and not _is_skipped(unit))
+    unreadable = sum(1 for unit in units if _is_unreadable(unit))
+    not_run = sum(1 for unit in units if unit.get("status") != STATUS_DONE and not _is_skipped(unit) and not _is_unreadable(unit))
     confirmations = list(state.get("confirmation", {}).values())
     not_run += sum(1 for c in confirmations if c.get("status") != STATUS_DONE)
-    return {"items": len(items), "elements": len(elements), "not_run": not_run, "skipped": skipped,
+    return {"items": len(items), "elements": len(elements), "not_run": not_run, "skipped": skipped, "unreadable": unreadable,
             "confirmed": sum(len(c.get("confirmed", [])) for c in confirmations),
             "disagreed": sum(len(c.get("notes", [])) for c in confirmations),
             "dropped": sum(unit.get("dropped", 0) for unit in list(items.values()) + list(elements.values()))}

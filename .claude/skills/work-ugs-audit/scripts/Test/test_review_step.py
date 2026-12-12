@@ -46,8 +46,9 @@ WRONG = {"check": "coherence", "verdict": "wrong", "element": "E1", "page": 1, "
 class Calls:
     """One scripted call per role, answering by the schema it is given; the prompts are kept per role."""
 
-    def __init__(self, chunk=None, element=None, confirm=None, fail=None, refuse_chunks=False):
+    def __init__(self, chunk=None, element=None, confirm=None, fail=None, refuse_chunks=False, unreadable_elements=False):
         self.chunk, self.element, self.confirm, self.fail = chunk or [], element, confirm, fail
+        self.unreadable_elements = unreadable_elements  # the vision answer never becomes readable JSON (cut at the reply reserve)
         self.refuse_chunks = refuse_chunks  # the bridge refuses every item answer as invalid
         self.log = []
 
@@ -63,6 +64,8 @@ class Calls:
                 findings = self.chunk.pop(0) if self.chunk else []
                 return {"findings": findings, "cohesion": "ok", "project_management": {"positive": [], "improve": []}}
             if {"findings", "coherence"} <= props:
+                if self.unreadable_elements:
+                    raise NotRun("unparsable", "Failed to parse JSON")
                 return self.element or {"findings": [], "coherence": "sound", "explained": True}
             if props == {"verdicts"}:
                 return self.confirm or {"verdicts": [{"verdict": "agree", "reason": "r"}]}
@@ -173,6 +176,21 @@ class ReviewStepTests(unittest.TestCase):
                 state = self.equation_review(status, fault)
                 self.assertEqual(state["counts"]["confirmed"], 1)
                 self.assertEqual(state["overruled"], 0)
+
+    def test_an_element_whose_answer_never_becomes_readable_is_named_and_does_not_block_the_report(self):
+        # R01 2026-12-12: one equation made the vision model write 4096 tokens of a string that never ends, on every retry; the
+        # whole review stayed blocked and the general text was never written
+        state = self.run_review(Calls(unreadable_elements=True))
+        self.assertEqual((state["counts"]["not_run"], state["counts"]["unreadable"]), (0, 1))
+        self.assertTrue(state["complete"])
+        self.assertIn("summary", state)
+        self.assertEqual({u["code"] for u in state["elements"].values()}, {"unparsable"})  # named, never hidden
+
+    def test_an_element_the_model_refuses_as_invalid_still_blocks_the_review(self):
+        calls = Calls(element={"findings": [], "coherence": "weird"})
+        state = self.run_review(calls)
+        self.assertEqual((state["counts"]["not_run"], state["counts"]["unreadable"]), (1, 0))
+        self.assertFalse(state["complete"])
 
     def test_a_confirmation_made_before_new_findings_arrived_is_asked_again(self):
         # R01 2026-12-12: items rerun after a refusal kept a confirmation made on no findings

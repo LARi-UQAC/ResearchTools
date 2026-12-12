@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "f
 
 import report_prepare
 import text_quality
+import formula_ocr
 import ugs_driver
 import ugs_tables
 import ugs_ledger
@@ -1593,6 +1594,61 @@ class EquationsCommandTests(unittest.TestCase):
         self.prepare()
         code, lines, _ = self.equations("--check")
         self.assertEqual(code, 2)
+
+    class FakeOcrService:
+        """Stands in for formula_ocr.Service: records what the step asks and whether it was closed."""
+
+        def __init__(self):
+            self.readers, self.closed = [], False
+
+        def reader_for(self, pdf_path, report_dir):
+            self.readers.append((Path(pdf_path).name, Path(report_dir).name))
+            return lambda page, equations: {}
+
+        def close(self):
+            self.closed = True
+
+    def settled_document(self, with_ocr):
+        equation = {"index": 1, "rect": [1.0, 2.0, 3.0, 4.0], "before": "a", "after": "a", "status": "verified"}
+        if with_ocr:
+            equation["ocr_latex"] = "a"
+        return {"report_id": "R01", "complete": True, "pages": {"1": {"status": "done", "equations": [equation], "candidates": 0}}}
+
+    def test_every_equation_is_validated_by_the_ocr_service_which_is_closed_after_the_step(self):
+        # owner 2026-12-12: all the equations are validated by the OCR or a specialised local model
+        self.add_plain()
+        self.prepare()
+        service = self.FakeOcrService()
+        document = {"report_id": "R01", "complete": True, "pages": {}}
+        with patch("ugs_driver._ocr_service", return_value=service), patch("ugs_driver.ugs_equations.settle_report", return_value=document) as settle:
+            code, _, _ = self.equations()
+        self.assertEqual(code, 0)
+        self.assertEqual(service.readers, [("student1.pdf", "R01")])
+        self.assertIsNotNone(settle.call_args.kwargs["ocr_reader"])
+        self.assertTrue(service.closed)
+
+    def test_an_unavailable_ocr_stops_the_step_with_a_named_refusal_and_still_closes_the_service(self):
+        self.add_plain()
+        self.prepare()
+        service = self.FakeOcrService()
+        with patch("ugs_driver._ocr_service", return_value=service), \
+                patch("ugs_driver.ugs_equations.settle_report", side_effect=formula_ocr.OcrUnavailable("the pdf2md interpreter is missing")):
+            code, lines, _ = self.equations()
+        self.assertEqual(code, 2)
+        self.assertIn("equation OCR unavailable", json.dumps(lines))
+        self.assertTrue(service.closed)
+
+    def test_a_report_settled_before_the_ocr_existed_is_settled_again_and_one_read_by_it_is_not(self):
+        self.add_plain()
+        self.prepare()
+        path = self.work / "R01" / "equations.json"
+        for with_ocr, expected_calls in ((False, 1), (True, 0)):
+            with self.subTest(with_ocr=with_ocr):
+                path.write_text(json.dumps(self.settled_document(with_ocr)), encoding="utf-8")
+                with patch("ugs_driver._ocr_service", return_value=self.FakeOcrService()), \
+                        patch("ugs_driver.ugs_equations.settle_report", return_value=self.settled_document(True)) as settle:
+                    self.equations()
+                self.assertEqual(settle.call_count, expected_calls)
 
     def test_a_measure_on_other_pages_does_not_settle_the_report_for_the_full_run(self):
         # review round 2 of plan 44: `--pages 13` once marked the whole report complete and the next run skipped it

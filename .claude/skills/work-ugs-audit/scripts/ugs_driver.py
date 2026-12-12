@@ -34,6 +34,7 @@ from rubric_check import validate as validate_rubric, RubricError
 from ugs_grade import normalize_rubric
 import rubric_split
 from ugs_run import STEPS, DEFAULT_LANGUAGE, run_report, prepare_report_sections
+import formula_ocr
 import page_coverage
 import page_scope
 import ugs_equations
@@ -1165,6 +1166,26 @@ def _equation_inputs() -> tuple:
     return settings, symbols, fit
 
 
+def _ocr_service(settings: Dict[str, Any]) -> "formula_ocr.Service":
+    """
+    Purpose: Build the formula OCR service of a run: MinerU2.5 on the llama-server port of the pdf2md pipeline. Tests replace this
+        function. Nothing starts until the first equation is read.
+    Inputs:
+        settings (dict): the equation settings (ocr_dpi, ocr_pad_pt, ocr_timeout_s, ocr_start_timeout_s).
+    Outputs:
+        formula_ocr.Service
+    Raises:
+        DriverError: the pdf2md pipeline settings cannot be read.
+    """
+    sys.path.insert(0, str(formula_ocr.PDF2MD_SCRIPTS))
+    try:
+        import pdf2md_settings
+        port = int(pdf2md_settings.load_pipeline_config()["port"])
+    except Exception as error:  # noqa: BLE001 - named, never a silent default (R3)
+        raise DriverError(f"equation OCR: the pdf2md pipeline port cannot be read ({type(error).__name__})") from None
+    return formula_ocr.Service(settings, port)
+
+
 def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[str, str], call: Callable, ctx: StepContext,
                       only_pages: Optional[List[int]] = None) -> List[dict]:
     """
@@ -1196,21 +1217,30 @@ def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[st
     """
     settings, symbols, fit = _equation_inputs()
     summaries = []
-    for report_id in wanted:
-        saved = ugs_equations.load_document(work / report_id / ugs_equations.EQUATIONS_NAME)
-        if only_pages is None and saved.get("complete"):
-            summaries.append(dict(ugs_equations.counts(saved), report_id=report_id, status="done"))
-            continue
-        try:
-            language = page_coverage.report_kinds(work, report_id)["meta"].get("language", DEFAULT_LANGUAGE)
-            document = ugs_equations.settle_report(work, report_id, reports / ids[report_id], call, ctx, language, settings,
-                                                   symbols, fit, only_pages,
-                                                   lambda number, record: _say(f"{report_id}  equations  p{number}: "
-                                                                               f"{len(record.get('equations', []))} equations, {record['status']}"))
-        except page_coverage.CoverageError:
-            continue  # no report_meta.json: an old folder, nothing to read
-        summaries.append(dict(ugs_equations.counts(document), report_id=report_id,
-                              status="done" if document["complete"] else "not_run"))
+    service = None
+    try:
+        for report_id in wanted:
+            saved = ugs_equations.load_document(work / report_id / ugs_equations.EQUATIONS_NAME)
+            if only_pages is None and saved.get("complete") and not any(ugs_equations.lacks_ocr(r) for r in saved.get("pages", {}).values()):
+                summaries.append(dict(ugs_equations.counts(saved), report_id=report_id, status="done"))
+                continue
+            service = service or _ocr_service(settings)  # every equation is validated by the specialised model (owner, 2026-12-12)
+            try:
+                language = page_coverage.report_kinds(work, report_id)["meta"].get("language", DEFAULT_LANGUAGE)
+                document = ugs_equations.settle_report(work, report_id, reports / ids[report_id], call, ctx, language, settings,
+                                                       symbols, fit, only_pages,
+                                                       lambda number, record: _say(f"{report_id}  equations  p{number}: "
+                                                                                   f"{len(record.get('equations', []))} equations, {record['status']}"),
+                                                       ocr_reader=service.reader_for(reports / ids[report_id], work / report_id))
+            except page_coverage.CoverageError:
+                continue  # no report_meta.json: an old folder, nothing to read
+            except formula_ocr.OcrUnavailable as error:
+                raise DriverError(f"equation OCR unavailable: {error}") from None
+            summaries.append(dict(ugs_equations.counts(document), report_id=report_id,
+                                  status="done" if document["complete"] else "not_run"))
+    finally:
+        if service is not None:
+            service.close()
     return summaries
 
 

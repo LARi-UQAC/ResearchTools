@@ -18,7 +18,8 @@ from ugs_text import StepContext
 SKILL = Path(__file__).resolve().parent.parent.parent
 PROMPTS = {name: (SKILL / "prompts" / f"{name}.md").read_text(encoding="utf-8") for name in ("equation_transcribe", "equation_check")}
 SCHEMAS = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))
-SETTINGS = {"math_fonts": ["CambriaMath"], "symbol_fonts": ["Symbol"], "min_math_share": 0.5, "group_gap_pt": 2.0,
+OCR_AGREEMENT = 0.8
+SETTINGS = {"ocr_min_agreement": OCR_AGREEMENT, "math_fonts": ["CambriaMath"], "symbol_fonts": ["Symbol"], "min_math_share": 0.5, "group_gap_pt": 2.0,
             "mark_size_tolerance_pt": 4.0, "right_zone_ratio": 0.8, "max_number": 1000,
             "min_agreement": 0.8, "max_latex_chars": 3000, "max_length_ratio": 2.0, "dpi": 150}
 SYMBOLS = ugs_equations.load_symbols()
@@ -197,6 +198,48 @@ class PageTests(unittest.TestCase):
         _, record = self.settle(call)
         numbers = ugs_equations.counts({"pages": {"13": record}})
         self.assertEqual(numbers, {"pages": 1, "not_run": 0, "equations": 2, "verified": 1, "needs_review": 1, "vision_only": 0})
+
+
+class OcrValidationTests(unittest.TestCase):
+    """Owner 2026-12-12: every equation is validated by an independent specialised model (MinerU2.5), not by the model that
+    transcribed it. The OCR reading comes in as a dict index -> LaTeX."""
+
+    def settle(self, call, ocr, md=MD):
+        return ugs_equations.settle_page(PAGE, 13, md, "image.png", call, make_ctx(1), "en", SETTINGS, SYMBOLS, ocr=ocr)
+
+    def test_an_equation_the_ocr_reads_like_the_transcription_is_verified_with_the_ocr_latex_and_no_second_look(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")))
+        md, record = self.settle(call, {1: "a = b + c", 2: "y = k x"})
+        self.assertEqual([e["status"] for e in record["equations"]], ["verified", "verified"])
+        self.assertEqual(record["equations"][0]["ocr_latex"], "a = b + c")
+        self.assertIn("[equation p13 #2] y = k x", md)  # the specialised reading is what the page now says
+        self.assertEqual(len(call.prompts), 1)  # the same model is no longer asked to confirm itself
+
+    def test_an_ocr_that_agrees_with_the_text_layer_alone_verifies_an_equation_the_model_got_wrong(self):
+        call = Call(transcription((1, "totally different", ""), (2, "y = kx", "")))
+        _, record = self.settle(call, {1: "a = b + c", 2: "y = k x"})
+        self.assertEqual(record["equations"][0]["status"], "verified")
+        self.assertEqual(record["equations"][0]["after"], "a = b + c")
+
+    def test_an_ocr_that_agrees_with_neither_leaves_the_equation_for_review_with_the_text_layer_string(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")))
+        md, record = self.settle(call, {1: "q \\sim 7 z", 2: "y = k x"})
+        self.assertEqual(record["equations"][0]["status"], "needs_review")
+        self.assertIn("[equation p13 #1] a = b + c", md)
+        self.assertEqual(record["equations"][0]["ocr_latex"], "q \\sim 7 z")
+        self.assertLess(record["equations"][0]["ocr_agreement"], OCR_AGREEMENT)
+
+    def test_an_equation_the_ocr_could_not_read_is_for_review_and_says_so(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")))
+        _, record = self.settle(call, {2: "y = k x"})
+        self.assertEqual(record["equations"][0]["status"], "needs_review")
+        self.assertIsNone(record["equations"][0]["ocr_latex"])
+
+    def test_without_an_ocr_the_old_second_look_still_runs(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, True)))
+        _, record = ugs_equations.settle_page(PAGE, 13, MD, "image.png", call, make_ctx(1), "en", SETTINGS, SYMBOLS)
+        self.assertEqual(len(call.prompts), 2)
+        self.assertEqual([e["status"] for e in record["equations"]], ["verified", "verified"])
 
 
 class CheckMarkdownTests(unittest.TestCase):

@@ -532,6 +532,48 @@ class TestSectionPages(unittest.TestCase):
         self.assertIn("Gamma three", call.calls[0])
 
 
+class TestPagesSent(unittest.TestCase):
+    """Plan 43 task 1 (owner, 2026-12-07): a grade record names the pages shown to the model, so nothing has to be
+    guessed about what the model saw. Fictitious text (R34)."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.item = {"id": "I01", "title": "Intro", "max_points": 10}
+        self.pages = ["Alpha one text here.", "Beta two text here.", "Gamma three text here."]
+
+    def test_a_section_records_exactly_its_pages_sorted_and_inside_the_report(self):
+        call = FakeCall([_rated([_present(page=2, quote="Beta two text here")])])
+        result = grade_item(self.item, self.pages, call, self.ctx, "en", "", section_pages=[3, 2, 2, 9])
+        self.assertEqual(result["pages_sent"], [2, 3])
+
+    def test_the_whole_report_is_recorded_when_it_fits_and_no_section_is_given(self):
+        call = FakeCall([_rated([_present(page=1, quote="Alpha one text here")])])
+        result = grade_item(self.item, self.pages, call, self.ctx, "en", "")
+        self.assertEqual(result["pages_sent"], [1, 2, 3])
+
+    def test_the_pages_chosen_by_keyword_are_recorded_when_the_report_does_not_fit(self):
+        call = FakeCall([_rated([_present(page=2, quote="Beta two text here")])])
+        with mock.patch("ugs_grade.select_pages", return_value=[2]):
+            self.ctx.count = lambda text: len(text) * 100  # the three pages together do not fit, one page does
+            self.ctx.window_tokens = 20000
+            result = grade_item(self.item, self.pages, call, self.ctx, "en", "")
+        self.assertEqual(result["pages_sent"], [2])
+
+    def test_an_item_that_sent_nothing_records_no_page(self):
+        pages = ["word " * 2000, "word " * 2000]
+        result = grade_item(self.item, pages, FakeCall([_rated([_present()])]), self.ctx, "en", "", section_pages=[1, 2])
+        self.assertEqual((result["validation"], result["pages_sent"]), ("section_too_large", []))
+
+    def test_a_report_gives_every_graded_item_the_pages_of_its_section(self):
+        rubric = {"items": [{"id": "I01", "title": "A", "max_points": 5}, {"id": "I02", "title": "B", "max_points": 5}]}
+        sections = {"items": {"I01": {"status": "ok", "pages": [1]}, "I02": {"status": "section_not_found"}}}
+        call = FakeCall([_rated([_present(page=1, quote="Alpha one text here")])])
+        result = grade_report(rubric, self.pages, "R01", 1, call, self.ctx, "en", "", None, None, sections=sections)
+        by_id = {record["item_id"]: record for record in result["items"]}
+        self.assertEqual(by_id["I01"]["pages_sent"], [1])
+        self.assertNotIn("pages_sent", by_id["I02"])  # no model call, no page shown, nothing to record
+
+
 _MIN_ELEMENTS = mock.patch("ugs_grade.read_min_model_elements", return_value=1)
 
 

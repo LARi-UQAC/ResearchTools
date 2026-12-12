@@ -416,7 +416,7 @@ class TestMissingField(unittest.TestCase):
     def test_record_key_order_is_saved(self):
         record = self.grade(_rated([_present()]))
         self.assertEqual(list(record.keys()), ["item_id", "status", "score", "comment", "evidence", "missing", "audit",
-                                               "flag", "model_score", "validation", "attempts", "level", "elements_ignored", "losses", "elements"])
+                                               "flag", "model_score", "validation", "attempts", "level", "elements_ignored", "losses", "elements", "pages_sent"])
 
 
 class TestGradeScaleFile(unittest.TestCase):

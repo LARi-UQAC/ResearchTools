@@ -468,6 +468,18 @@ class TestUgsDriver(unittest.TestCase):
         self.assertTrue((self.work / "loop-1" / "R01" / "annotated.pdf").exists())
         self.assertTrue((self.work / "loop_state.json").exists())
 
+    def test_the_report_line_carries_the_page_counts_and_the_uncovered_ranges(self):
+        # Plan 43 task 4: counts and ranges only, no text of the report.
+        self.add_reports([9])
+        self.prepare()
+        code, lines, _ = self.run_loop()
+        self.assertEqual(code, 0)
+        line = next(l for l in lines if l.get("report_id") == "R01" and "done" in l)
+        for key in ("content_pages", "covered_pages", "uncovered_pages"):
+            self.assertIsInstance(line[key], int)
+        self.assertEqual(line["content_pages"], line["covered_pages"] + line["uncovered_pages"])
+        self.assertIn("uncovered_ranges", line)
+
     def test_the_role_of_each_step_is_chosen_by_the_driver(self):
         self.add_reports([9])
         self.prepare()
@@ -1413,6 +1425,157 @@ def _located_with_a_gap(rubric, pages, call, ctx):
                       for item in rubric["items"]}}
 
 
+class EquationModel(FakeModel):
+    """The fake model of the equation step: a page with a symbol-font line gets one equation only the model sees."""
+
+    def __call__(self, kind, prompt, schema, images=None):
+        if schema == SCHEMAS["equation_transcribe"]:
+            self.calls.append((kind, prompt))
+            if self.fail_with is not None:
+                raise self.fail_with
+            return {"equations": [], "extra": [{"latex": "z = 2", "number": "3", "after_text": ""}]}
+        return super().__call__(kind, prompt, schema, images)
+
+
+class EquationsCommandTests(unittest.TestCase):
+    """Plan 44 Task 0b: the equation step makes the equations exact in the page text before the sections are located."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        self.rubric_file = self.tmp / "rubric.json"
+        self.rubric_file.write_text(json.dumps(RUBRIC), encoding="utf-8")
+        self.model = EquationModel()
+        for patcher in (patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author"),
+                        patch("ugs_driver.time.sleep")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def add_plain(self, name="student1.pdf"):
+        make_report(self.reports / name, [{"text": f"Introduction text of the fictitious report. {MARKER}"}])
+
+    def add_symbol_page(self, name="student1.pdf"):
+        import fitz
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((72, 100), f"Introduction text of the fictitious report. {MARKER}", fontsize=11)
+        page.insert_text((72, 160), "\u03b1", fontname="symb", fontsize=11)
+        doc.save(str(self.reports / name))
+        doc.close()
+
+    def drv(self, argv, model=None):
+        model = model or self.model
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(argv, call=model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line.strip().startswith("{")], buffer.getvalue()
+
+    def prepare(self):
+        return self.drv(["prepare", "--reports", str(self.reports), "--rubric", str(self.rubric_file), "--type", "lab_report"])
+
+    def equations(self, *extra, model=None):
+        return self.drv(["equations", "--work", str(self.work), *extra], model)
+
+    def vision_calls(self):
+        return [call for call in self.model.calls if call[0] == "vision"]
+
+    def test_a_report_with_no_equation_is_settled_with_no_model_call(self):
+        self.add_plain()
+        self.prepare()
+        code, lines, _ = self.equations()
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"report_id": "R01", "step": "equations", "pages": 0, "not_run": 0, "equations": 0,
+                                    "verified": 0, "needs_review": 0, "vision_only": 0, "status": "done"})
+        self.assertEqual(self.vision_calls(), [])
+        saved = json.loads((self.work / "R01" / "equations.json").read_text(encoding="utf-8"))
+        self.assertTrue(saved["complete"])
+
+    def test_a_page_with_a_symbol_line_is_read_by_the_vision_role_and_the_page_file_gets_the_equation(self):
+        self.add_symbol_page()
+        self.prepare()
+        before = (self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8")
+        code, lines, text = self.equations()
+        self.assertEqual(code, 0)
+        self.assertEqual((lines[0]["equations"], lines[0]["vision_only"]), (1, 1))
+        self.assertEqual(len(self.vision_calls()), 1)
+        page = (self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8")
+        self.assertIn("[equation p1 #1] z = 2", page)
+        self.assertEqual((self.work / "R01" / "equations_backup" / "p001.md").read_text(encoding="utf-8"), before)
+        self.assertNotIn("z = 2", text)  # the JSON line holds numbers only
+
+    def test_a_second_run_makes_no_call_and_changes_nothing(self):
+        self.add_symbol_page()
+        self.prepare()
+        self.equations()
+        page = (self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8")
+        calls = len(self.model.calls)
+        code, _, _ = self.equations()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.model.calls), calls)
+        self.assertEqual((self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8"), page)
+
+    def test_run_settles_the_equations_before_the_sections_and_the_grading(self):
+        self.add_symbol_page()
+        self.prepare()
+        with patch("ugs_run.locate_sections", _located_with_a_gap):
+            code, _, _ = self.drv(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1"])
+        self.assertTrue((self.work / "R01" / "equations.json").is_file())
+        kinds = [kind for kind, _ in self.model.calls]
+        self.assertEqual(kinds[0], "vision")  # the first model call of the run is the equation step
+
+    def test_an_unreachable_vision_role_stops_the_step_with_exit_1_and_the_page_unchanged(self):
+        self.add_symbol_page()
+        self.prepare()
+        before = (self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8")
+        code, lines, _ = self.equations(model=EquationModel(fail_with=NotRun("unreachable", "down")))
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[-1], {"status": "not_run", "kind": "unreachable"})
+        self.assertEqual((self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8"), before)
+
+    def test_an_unparsable_vision_answer_marks_the_page_not_run_and_the_step_goes_on(self):
+        # Real R01 2026-12-11: a page of 13 equations came back unparsable, and the whole run stopped with exit 1.
+        self.add_symbol_page()
+        self.prepare()
+        before = (self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8")
+        code, lines, _ = self.equations(model=EquationModel(fail_with=NotRun("unparsable", "bad json")))
+        self.assertEqual(code, 1)  # the command reports a page that did not run; a `run` goes on past it
+        self.assertEqual((lines[0]["pages"], lines[0]["not_run"]), (1, 1))
+        saved = json.loads((self.work / "R01" / "equations.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["pages"]["1"]["status"], "not_run")
+        self.assertEqual(saved["pages"]["1"]["code"], "unparsable")
+        self.assertFalse(saved["complete"])
+        self.assertEqual((self.work / "R01" / "pages" / "p001.md").read_text(encoding="utf-8"), before)
+
+    def test_pages_restricts_the_step_and_a_bad_list_is_refused(self):
+        self.add_symbol_page()
+        self.prepare()
+        self.equations("--pages", "7")
+        self.assertEqual(self.vision_calls(), [])  # page 7 does not exist: nothing is read
+        code, lines, _ = self.equations("--pages", "x")
+        self.assertEqual(code, 2)
+        self.assertEqual(lines[-1]["status"], "refused")
+
+    def test_a_dry_run_writes_nothing(self):
+        self.add_symbol_page()
+        self.prepare()
+        before = snapshot(self.work)
+        code, lines, _ = self.equations("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertTrue(lines[0]["dry_run"])
+        self.assertEqual(snapshot(self.work), before)
+
+    def test_an_unknown_report_is_refused(self):
+        self.add_plain()
+        self.prepare()
+        code, lines, _ = self.equations("--only", "R09")
+        self.assertEqual(code, 2)
+
+
 class SectionsCommandTests(unittest.TestCase):
     """Plan 41 (owner, 2026-12-07): the owner sees the map of item to section and confirms it before any grading."""
 
@@ -1530,6 +1693,21 @@ class SectionsCommandTests(unittest.TestCase):
             self.assertEqual(code, 2, bad)
             self.assertEqual(lines[-1]["status"], "refused")
         self.assertEqual((self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8"), before)
+
+    def test_a_comma_list_of_headings_is_read_and_a_heading_held_by_another_item_in_it_is_refused(self):
+        # Plan 43 task 3: `--assign R01:I02=S02,S75` gives the item one range per heading; S01 belongs to I01.
+        self.sections()
+        code, lines, _ = self.sections("--assign", "R01:I02=S02,S01")
+        self.assertEqual(code, 2)
+        self.assertIn("I01", lines[-1]["error"])
+        for bad in ("R01:I02=S02,", "R01:I02=S02;S01", "R01:I02=none,S02", "R01:I02=,S02"):
+            code, lines, _ = self.sections("--assign", bad)
+            self.assertEqual(code, 2, bad)
+
+    def test_the_message_of_the_gate_names_the_uncovered_pages_as_numbers(self):
+        text = ugs_driver._waiting_text({"report_id": "R01", "unresolved": ["I02"], "uncovered": [90, 91, 92, 95]})
+        self.assertEqual(text, "R01 (items I02; pages 90-92, 95)")
+        self.assertEqual(ugs_driver._waiting_text({"report_id": "R02", "unresolved": [], "uncovered": [7]}), "R02 (pages 7)")
 
     def test_an_assignment_for_an_unknown_report_is_refused(self):
         code, lines, _ = self.sections("--assign", "R09:I02=S02")

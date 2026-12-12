@@ -196,7 +196,8 @@ def write_grades_csv(totals: list[dict], rubric: dict, path: Path) -> None:
     """
     item_ids = [item["id"] for item in rubric.get("items", [])]
     
-    header = ["report_id"] + item_ids + ["total", "percent", "complete"]
+    header = ["report_id"] + item_ids + ["total", "percent", "complete", "language_penalty_percent",
+                                                       "total_after_penalty"]
     
     lines = [",".join(header)]
     
@@ -220,6 +221,10 @@ def write_grades_csv(totals: list[dict], rubric: dict, path: Path) -> None:
         row.append(str(total_val))
         row.append(str(t.get("percent", "")))
         row.append(str(t.get("complete", "")))
+        # Plan 42: the total before the penalty stays in `total`; the penalty and the total after it are two more columns, empty when none.
+        for key in ("language_penalty_percent", "total_after_penalty"):
+            value = t.get(key)
+            row.append("" if value is None else str(value))
         
         lines.append(",".join(row))
     

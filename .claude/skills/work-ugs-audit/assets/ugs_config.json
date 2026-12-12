@@ -370,5 +370,20 @@
   "checks.max_number": {
     "value": 100000,
     "provenance": "proposal 2026-11-17, a figure, table or equation number above this is refused rather than read, so a report citing a very large number cannot build an unbounded list"
-  }
+  },
+  "equations.math_fonts": {"value": ["CambriaMath"], "provenance": "measured 2026-12-11 by the session on the real E1.pdf page 13 (Issue #126 plan 44 Task 0a): the 11 math lines of its 9 equations are all in CambriaMath, the font of a Word equation; the owner adds any other font a report uses"},
+  "equations.symbol_fonts": {"value": ["Symbol", "MT-Extra", "MathematicalPi"], "provenance": "chosen by the session 2026-12-11 (plan 44 Task 0a): fonts a word processor uses for isolated mathematical symbols; a weaker signal than a math font, so a line in one of them is only reported as a candidate"},
+  "equations.min_math_share": {"value": 0.5, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 0a): a line is a math line when at least this share of its non-space characters is in a math font, so a sentence with one symbol inside is not an equation"},
+  "equations.group_gap_pt": {"value": 2.0, "provenance": "measured 2026-12-11 on the real E1.pdf page 13 (plan 44 Task 0a): the lines of one equation (a fraction) overlap vertically, and the closest separate equations are 5.4 points apart, so lines closer than 2 points belong together"},
+  "equations.mark_size_tolerance_pt": {"value": 4.0, "provenance": "measured 2026-12-11 on the real E1.pdf page 13 (plan 44 Task 0a): the picture mark of the converter is 1 to 3 points narrower and 1 to 2 points lower than the rectangle of its equation in the text layer, for the 9 equations of the page"},
+  "equations.min_agreement": {"value": 0.8, "provenance": "PROVISIONAL, chosen by the session 2026-12-11 (plan 44 Task 0b) from the pdf2md rule that a LaTeX replaces the text layer only when both agree after normalising; to be MEASURED on the real E1.pdf page 13 before the first full run, and replaced here by the measured value"},
+  "equations.max_latex_chars": {"value": 3000, "provenance": "taken from the pdf2md skill (pdf2md-vlmfix.json max_latex_chars, set with the owner 2026-10-11): a transcription longer than this is refused as not sane"},
+  "equations.max_length_ratio": {"value": 2.0, "provenance": "taken from the pdf2md skill (pdf2md-vlmfix.json max_length_ratio, set with the owner 2026-10-11): a LaTeX more than this many times longer than the text-layer string is refused"},
+  "equations.dpi": {"value": 150, "provenance": "taken from the pdf2md skill (pdf2md-vlmcheck.json dpi, set with the owner 2026-10-11): the resolution of the page image the vision role reads"},
+  "review.summary_min_words": {"value": 200, "provenance": "specified by the owner 2026-12-07 (Issue #126 plan 44): the general text of the review has about 200 to 250 words"},
+  "review.summary_max_words": {"value": 250, "provenance": "specified by the owner 2026-12-07 (Issue #126 plan 44): the general text of the review has about 200 to 250 words"},
+  "review.max_rewrites": {"value": 2, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 6): how many times a text outside the word range is asked again before the step is blocked with a named code, never a text cut by hand"},
+  "review.penalty_share_per_problem": {"value": 0.2, "provenance": "specified by the owner 2026-12-07 (plan 44): each problem takes up to 20 percent of the value of the element it is charged to, the same for every problem until the owner asks for a scale by severity"},
+  "review.apply_deductions": {"value": false, "provenance": "specified by the owner 2026-12-07 (plan 44): the first real run on R01 is report-only, the deductions are listed and no score changes; the professor reads them and only then sets this to true"},
+  "review.citation_min_words": {"value": 10, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 2b): a paragraph that cites an element with fewer words is a lead-in and is sent with the paragraph before it"}
 }

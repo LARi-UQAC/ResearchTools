@@ -921,5 +921,46 @@ class TestAuditSectionPages(unittest.TestCase):
         self.assertEqual(call.prompts, [])
 
 
+class TestAuditPagesSent(unittest.TestCase):
+    """Plan 43 task 1: the audit names the pages it was shown, in its result and in the audited record, and the grade
+    record's own `pages_sent` never reaches the audit prompt."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.item = {"id": "I01", "title": "Intro", "max_points": 10}
+        self.record = {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+                       "evidence": [{"page": 2, "quote": "beta quote"}], "audit": "not_run", "flag": False,
+                       "pages_sent": [2]}
+        self.pages = ["alpha one page", "beta two page", "gamma three page"]
+
+    def test_the_audit_result_names_the_pages_shown_for_a_section(self):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_item(self.item, self.record, self.pages, call, self.ctx, section_pages=[3, 2])
+        self.assertEqual(result["pages_sent"], [2, 3])
+
+    def test_the_audit_result_names_every_page_when_the_report_fits_and_there_is_no_section(self):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_item(self.item, self.record, self.pages, call, self.ctx)
+        self.assertEqual(result["pages_sent"], [1, 2, 3])
+
+    def test_the_grade_pages_sent_never_reach_the_audit_prompt(self):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        audit_item(self.item, dict(self.record, audit_pages_sent=[1]), self.pages, call, self.ctx, section_pages=[2])
+        self.assertNotIn("pages_sent", call.prompts[0])
+
+    def test_an_audited_record_keeps_the_pages_the_auditor_was_shown(self):
+        rubric = {"items": [self.item]}
+        grade = {"report_id": "R01", "loop": 1, "items": [self.record]}
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        result = audit_report(rubric, self.pages, grade, call, self.ctx, "en", "", None,
+                              sections={"items": {"I01": {"status": "ok", "pages": [2]}}})
+        self.assertEqual(result["items"][0]["audit_pages_sent"], [2])
+        self.assertEqual(result["items"][0]["pages_sent"], [2])  # the grader's own record is kept
+
+    def test_an_audit_that_did_not_run_records_no_page(self):
+        result = audit_item(self.item, self.record, self.pages, FakeCall([]), self.ctx, section_pages=[7])
+        self.assertNotIn("pages_sent", result)
+
+
 if __name__ == '__main__':
     unittest.main()

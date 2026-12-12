@@ -25,6 +25,7 @@ COMMENT_MIN_WORDS_KEY = "language.comment_min_words"
 # The categories table is owned by language-review (R1.x and codes); the spelling code is read from it, never written here.
 CATEGORIES_PATH = Path(__file__).resolve().parent.parent.parent / "language-review" / "assets" / "language_categories.json"
 SPELLING_LABEL = "Spelling"
+UNDERGRADUATE_SCOPE = "undergraduate"
 
 
 class LanguageDataError(ValueError):
@@ -111,41 +112,96 @@ def spelling_code(path: Path = CATEGORIES_PATH) -> str:
 
 def load_table(path: Path) -> List[Dict]:
     """
-    Purpose: Load language table entries with scope 'both'.
+    Purpose: Load the language classes of a student report: the entries of the shared table with scope 'undergraduate'
+        (O, G, V, S, P, C, plan 42). The codes of the research auditors are never offered for a student report.
     Inputs:
         path: Path - Path to the JSON file.
     Outputs:
-        List[Dict] - The filtered entries.
+        List[Dict] - The filtered entries, in file order.
     Raises:
         ValueError - If file is missing or 'entries' key is absent.
     """
     if not path.exists():
         raise ValueError(f"File not found: {path}")
-        
+
     with open(path, 'r', encoding='utf-8') as f:
         data = json.load(f)
-        
+
     if "entries" not in data:
         raise ValueError(f"Missing key 'entries' in {path}")
-        
-    return [e for e in data["entries"] if e.get("scope") == "both"]
+
+    return [e for e in data["entries"] if e.get("scope") == UNDERGRADUATE_SCOPE]
 
 
-def table_text(entries: List[Dict], language: str) -> str:
+def load_levels(path: Path = CATEGORIES_PATH) -> Dict[str, Dict[str, str]]:
     """
-    Purpose: Generate text representation of the table.
+    Purpose: Read the heading of each level (word, sentence, text) in each language from the shared table.
+    Inputs:
+        path (Path): the language categories file.
+    Outputs:
+        Dict[str, Dict[str, str]]: level -> {"fr": heading, "en": heading}.
+    Raises:
+        LanguageDataError: the file is unreadable or holds no `levels` object (R3).
+    """
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise LanguageDataError(f"cannot read {Path(path).name}: {exc}") from exc
+    levels = raw.get("levels") if isinstance(raw, dict) else None
+    if not isinstance(levels, dict) or not levels:
+        raise LanguageDataError(f"no 'levels' object in {Path(path).name}")
+    return levels
+
+
+def spelling_codes(entries: List[Dict]) -> set:
+    """
+    Purpose: Give the codes of the spelling classes a front page judged in spelling only keeps (plan 42): the entries of
+        the table marked `spelling` (O and G). A table with none marked is an older table, whose one spelling code
+        is read by spelling_code.
+    Inputs:
+        entries (List[Dict]): the language entries given to the model.
+    Outputs:
+        set: the spelling codes.
+    Raises:
+        LanguageDataError: no entry is marked and the older spelling code is not found either (R3).
+    """
+    marked = {e["code"] for e in entries if e.get("spelling")}
+    return marked or {spelling_code()}
+
+
+def table_text(entries: List[Dict], language: str, levels: Optional[Dict[str, Dict[str, str]]] = None) -> str:
+    """
+    Purpose: Generate the text of the table the model is shown: the classes of a student report grouped by level (the
+        word, the sentence, the text) with their definition, or one line per entry for a table with no level.
     Inputs:
         entries: List[Dict] - The table entries.
         language: str - 'fr' or 'en'.
+        levels: Optional[Dict] - the level headings (load_levels); None reads them from the shared table when an entry has a level.
     Outputs:
         str - The formatted text.
+    Raises:
+        LanguageDataError: an entry names a level the headings do not hold (R3).
     """
-    lines = []
+    label_key = f"label_{language}"
+    if not any(e.get("level") for e in entries):
+        return "\n".join(f"{e['code']} - {e.get(label_key, e.get('label_en', ''))} - {e['severity']}" for e in entries)
+    headings = levels if levels is not None else load_levels()
+    order: List[str] = []
     for e in entries:
-        label_key = f"label_{language}"
-        label = e.get(label_key, e.get("label_en", ""))
-        lines.append(f"{e['code']} - {label} - {e['severity']}")
-    return "\n".join(lines)
+        if e["level"] not in order:
+            order.append(e["level"])
+    blocks = []
+    for level in order:
+        if level not in headings:
+            raise LanguageDataError(f"level '{level}' has no heading in the language table")
+        lines = [headings[level].get(language) or headings[level].get("en", level)]
+        for e in entries:
+            if e["level"] == level:
+                label = e.get(label_key) or e.get("label_en", "")
+                definition = e.get(f"definition_{language}") or e.get("definition_en", "")
+                lines.append(f"{e['code']} - {label} : {definition}" if language == "fr" else f"{e['code']} - {label}: {definition}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def _partial(records: Dict[int, dict]) -> Dict[str, Any]:
@@ -249,7 +305,7 @@ def language_report(
         if mode not in PAGE_MODES:
             raise ValueError(f"unknown language mode '{mode}' for page {page_number}")
     valid_codes = {e["code"] for e in entries}
-    spelling_value = spelling_code()
+    spelling_value = spelling_codes(entries)
     accepted = load_accepted(language)
     
     # Plan 42: a sentence cut by a page break is completed at the bottom of its page and dropped at the top of the next.
@@ -304,7 +360,7 @@ def language_report(
                                                report_language=language, labels=label_map, hints=hints,
                                                min_words=min_words, appended=appended, own_text=own_text)
             if mode == SPELLING_ONLY_PAGE_MODE:
-                kept = [a for a in records[page_num]["annotations"] if a["code"] == spelling_value]
+                kept = [a for a in records[page_num]["annotations"] if a["code"] in spelling_value]
                 # M1: the findings of another code are dropped by the page's scope, and the count is kept.
                 records[page_num]["dropped_scope"] = len(records[page_num]["annotations"]) - len(kept)
                 records[page_num]["annotations"] = kept
@@ -385,7 +441,7 @@ def _placed(page_num: int, quote: str, norm_quote: str, norm_own: str, norm_appe
 
 
 def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set,
-                   spelling_code_value: Optional[str] = None, accepted: Optional[set] = None,
+                   spelling_code_value: Any = None, accepted: Optional[set] = None,
                    report_language: Optional[str] = None, labels: Optional[Dict[str, str]] = None,
                    hints: Optional[Dict[str, List[str]]] = None, min_words: int = 0, appended: str = "",
                    own_text: Optional[str] = None) -> dict:
@@ -400,6 +456,7 @@ def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set
         page_text (str): the page text the quotes must be found in, as the model was shown it (a sentence cut by a
             page break completed, the fragment that opened the page removed)
         valid_codes (set): the codes of the language table
+        spelling_code_value (str | set | None): the code or codes of the spelling classes (see spelling_codes)
         appended (str): the words of the next page added at the end of this page's body, "" when none; a quote
             found only there is placed on the next page, a quote across the break is cut to its part on this page
         own_text (str or None): the page text without the appended words; None reads page_text
@@ -413,6 +470,13 @@ def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set
     --------------------------------------------------------------------------
     """
     findings = answer.get("findings", [])
+    # One code (an older table) or a set of codes (the classes O and G): a spelling finding is judged against the reform pairs.
+    if spelling_code_value is None:
+        spelling_codes_value = frozenset()
+    elif isinstance(spelling_code_value, str):
+        spelling_codes_value = frozenset({spelling_code_value})
+    else:
+        spelling_codes_value = frozenset(spelling_code_value)
     rejected = 0
     rejected_correct = 0
     replaced = 0
@@ -450,7 +514,7 @@ def _answer_record(answer: dict, page_num: int, page_text: str, valid_codes: set
         # pair) or when its proposal equals the quote: the word is correct, so a finding on it is never a fault.
         proposal = normalize(f.get("proposed", "")).casefold()
         same_word = proposal == norm_quote.casefold()
-        if code == spelling_code_value and (same_word or _variant_only(norm_quote.casefold(), proposal, partners)):
+        if code in spelling_codes_value and (same_word or _variant_only(norm_quote.casefold(), proposal, partners)):
             rejected_correct += 1
             continue
             

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "figure-review" / "scripts" / "Test"))
 
 import ugs_assemble
+import page_coverage as page_coverage_module
 from pdf_annex import DEFAULT_LABELS, load_labels, item_comment
 from _pdf_fixtures import make_report
 
@@ -199,7 +200,8 @@ class TestUgsAssemble(unittest.TestCase):
         
         # Create language.json and figures.json to test reading them
         with open(self.report_dir / "language.json", "w", encoding="utf-8") as f:
-            json.dump({"annotations": [{"page": 1, "code": "L01", "quote": "Hello", "comment": "Fix"}]}, f)
+            json.dump({"annotations": [{"page": 1, "code": "G", "quote": "Hello", "comment": "Fix"}], "rejected": 0, "not_run": [],
+                       "pages": {"1": {"annotations": [{"page": 1, "code": "G", "quote": "Hello", "comment": "Fix"}], "rejected": 0, "not_run": False}}}, f)
             
         with open(self.report_dir / "figures.json", "w", encoding="utf-8") as f:
             json.dump({"figures": [{"figure_id": "F01", "page": 1, "rect": [1,1,1,1], "criteria": {"c1": {"verdict": "fail", "reason": "Bad"}}}]}, f)
@@ -886,6 +888,213 @@ class TestNoteCarrier(unittest.TestCase):
         self.assertEqual(result["placed"], 1)
         self.assertEqual(len(contents), 1)
         self.assertIn("Note of I03.", contents[0])
+
+
+class TestLanguageClassInComment(unittest.TestCase):
+    """Plan 42 part B (owner, 2026-12-07): the comment of a language note in the PDF states the type of error, by its class
+    O, G, V, S, P or C and the label of the class in the report language. Written before the code."""
+
+    LABELS_FR = {"O": "Orthographe d'usage", "G": "Orthographe grammaticale", "V": "Vocabulaire",
+                 "S": "Syntaxe et construction", "P": "Ponctuation", "C": "Cohésion"}
+
+    def notes(self, findings, language="fr"):
+        return ugs_assemble.language_annotations({"annotations": findings}, language)
+
+    def finding(self, code, comment, page=3, quote="les chat"):
+        return {"page": page, "code": code, "quote": quote, "comment": comment}
+
+    def test_the_comment_starts_with_the_label_and_the_code_in_french_with_the_french_colon(self):
+        [note] = self.notes([self.finding("G", "les chats - Accord du nom.")])
+        self.assertEqual(note["comment"], "Orthographe grammaticale (G) : les chats - Accord du nom.")
+
+    def test_the_comment_in_english_has_the_english_label_and_no_space_before_the_colon(self):
+        [note] = self.notes([self.finding("G", "the cats - Noun agreement.")], "en")
+        label = ugs_assemble.language_class_label("G", "en")
+        self.assertEqual(note["comment"], f"{label} (G): the cats - Noun agreement.")
+
+    def test_each_of_the_six_classes_carries_its_own_label(self):
+        for code, label in self.LABELS_FR.items():
+            with self.subTest(code=code):
+                [note] = self.notes([self.finding(code, "texte")])
+                self.assertEqual(note["comment"], f"{label} ({code}) : texte")
+
+    def test_a_comment_that_is_only_the_label_is_not_repeated(self):
+        [note] = self.notes([self.finding("P", "Ponctuation")])
+        self.assertEqual(note["comment"], "Ponctuation (P)")
+
+    def test_an_empty_comment_gives_the_class_alone(self):
+        [note] = self.notes([self.finding("V", "")])
+        self.assertEqual(note["comment"], "Vocabulaire (V)")
+
+    def test_the_page_the_quote_and_the_kind_are_kept(self):
+        [note] = self.notes([self.finding("S", "x", page=7, quote="la phrase")])
+        self.assertEqual((note["page"], note["quote"], note["kind"], note["code"]), (7, "la phrase", "language", "S"))
+        self.assertIsNone(note["rect"])
+
+    def test_a_code_outside_the_six_is_refused_and_never_drawn_with_a_wrong_type(self):
+        with self.assertRaises(ValueError) as caught:
+            self.notes([self.finding("SP", "x")])
+        self.assertIn("SP", str(caught.exception))
+        self.assertIn("language step", str(caught.exception))
+
+    def test_the_comment_formats_exist_in_both_languages_of_the_annex_labels_file(self):
+        data = json.loads(DEFAULT_LABELS.read_text(encoding="utf-8"))
+        for language in ("fr", "en"):
+            self.assertIn("{label}", data[language]["language_class_comment"])
+            self.assertIn("{code}", data[language]["language_class_comment"])
+            self.assertIn("{text}", data[language]["language_class_comment"])
+            self.assertIn("{label}", data[language]["language_class_label_only"])
+
+    def test_assemble_report_draws_the_class_in_the_comment_of_the_pdf_note(self):
+        with tempfile.TemporaryDirectory() as folder:
+            report_dir = Path(folder)
+            (report_dir / "language.json").write_text(json.dumps(
+                {"annotations": [self.finding("G", "les chats - Accord du nom.")]}), encoding="utf-8")
+            found = ugs_assemble.language_annotations(
+                json.loads((report_dir / "language.json").read_text(encoding="utf-8")), "fr")
+            self.assertTrue(found[0]["comment"].startswith("Orthographe grammaticale (G) : "))
+
+
+class TestLanguagePenalty(unittest.TestCase):
+    """Plan 42 part C (owner, 2026-12-07): the language errors are counted by class, the average per page picks a band, and
+    the penalty is a share of the maximum of the grid, written beside the unchanged total. No item score changes."""
+
+    def setUp(self):
+        import shutil
+        self.tmp_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp_dir, True)
+        (self.tmp_dir / "R01").mkdir()
+        (self.tmp_dir / "R01" / "report_meta.json").write_text(
+            json.dumps({"language": "fr", "excluded_pages": [], "text_quality": {}}), encoding="utf-8")
+        self.report_dir = self.tmp_dir / "loop-1" / "R01"
+        self.report_dir.mkdir(parents=True)
+        self.src_pdf = self.report_dir / "source.pdf"
+        make_report(self.src_pdf, [{"text": "Bonjour"}])
+        self.rubric = {"assessment_type": "lab_report", "total_points": 24.5, "items": [
+            {"id": "I01", "title": "Intro", "max_points": 12.25, "criteria": [], "checklist": []},
+            {"id": "I02", "title": "Corps", "max_points": 12.25, "criteria": [], "checklist": []}]}
+        self.grade = {"report_id": "R01", "loop": 1, "items": [
+            {"item_id": "I01", "status": "rated", "score": 12.0, "comment": "Bien", "evidence": [{"page": 1, "quote": "Bonjour"}]},
+            {"item_id": "I02", "status": "rated", "score": 8.5, "comment": "Moyen", "evidence": [{"page": 1, "quote": "Bonjour"}]}]}
+        (self.report_dir / "grade.json").write_text(json.dumps(self.grade), encoding="utf-8")
+        self.settings = {"colors": {}, "author": "Prof. Test", "quote_chars": 10, "url_timeout_s": 5, "max_retries": 2,
+                         "patterns": [], "ref_comments": {}, "annex_template": "<html>{{ROWS}}</html>"}
+
+    def language(self, per_page, not_run=()):
+        pages = {str(n): {"annotations": [{"page": n, "kind": "language", "code": code, "quote": "Bonjour", "rect": None,
+                                           "comment": "x"} for code in codes], "rejected": 0, "not_run": False}
+                 for n, codes in per_page.items()}
+        for n in not_run:
+            pages[str(n)] = {"annotations": [], "rejected": 0, "not_run": True}
+        notes = [a for n in sorted(pages, key=int) for a in pages[n]["annotations"]]
+        (self.report_dir / "language.json").write_text(
+            json.dumps({"annotations": notes, "rejected": 0, "not_run": sorted(not_run), "pages": pages}), encoding="utf-8")
+
+    def assemble(self):
+        captured = {}
+
+        def build_html(*args, **kwargs):
+            captured["checks_html"] = kwargs.get("checks_html", "")
+            return "<html></html>"
+
+        def copy(src, items, dst, colors, author):
+            import shutil
+            shutil.copy(src, dst)
+            return {"placed": 0, "not_found": [], "duplicates": []}
+
+        with patch("ugs_assemble.annotate", side_effect=copy), patch("ugs_assemble.append_annex", return_value=1), \
+                patch("ugs_assemble.check_all", return_value=[]), patch("ugs_assemble.build_html", side_effect=build_html):
+            ugs_assemble.assemble_report(self.src_pdf, self.report_dir, "R01", 1, self.rubric, ["Bonjour"], "fr",
+                                         self.settings, fetch=None)
+        return json.loads((self.report_dir / "totals.json").read_text(encoding="utf-8")), captured["checks_html"]
+
+    def test_the_penalty_is_a_share_of_the_maximum_of_the_grid_beside_the_unchanged_total(self):
+        self.language({1: ["O"] * 5, 2: ["G"] * 5})  # an average of 5 errors per page: the top band, 10 percent of 24.5
+        totals, _ = self.assemble()
+        self.assertEqual((totals["language_penalty_percent"], totals["language_penalty_points"]), (10, "2.45"))
+        self.assertEqual((totals["total"], totals["total_after_penalty"]), ("20.5", "18.05"))
+        self.assertEqual(totals["by_item"]["I01"]["score"], "12")  # no item score changes
+        self.assertEqual(totals["by_item"]["I02"]["score"], "8.5")
+
+    def test_the_count_is_written_for_the_annex_and_the_totals_to_read(self):
+        self.language({1: ["O", "P"], 2: ["P"]})
+        self.assemble()
+        count = json.loads((self.report_dir / "language_count.json").read_text(encoding="utf-8"))
+        self.assertEqual((count["by_class"]["O"], count["by_class"]["P"], count["total"], count["pages_judged"]), (1, 2, 3, 2))
+        self.assertEqual(count["penalty_percent"], 2)  # 1.5 errors per page: the edge belongs to the higher band
+
+    def test_a_penalty_larger_than_the_total_leaves_zero_never_a_negative_total(self):
+        self.grade["items"][0]["score"] = 0.5
+        self.grade["items"][1]["score"] = 0.5
+        (self.report_dir / "grade.json").write_text(json.dumps(self.grade), encoding="utf-8")
+        self.language({1: ["O"] * 9})
+        totals, _ = self.assemble()
+        self.assertEqual((totals["total"], totals["total_after_penalty"]), ("1", "0"))
+
+    def test_a_page_that_did_not_run_gives_no_penalty_and_says_so_in_the_annex(self):
+        self.language({1: ["O"] * 9}, not_run=[2])
+        totals, checks_html = self.assemble()
+        self.assertIsNone(totals["language_penalty_percent"])
+        self.assertIsNone(totals["total_after_penalty"])
+        self.assertEqual(totals["total"], "20.5")
+        self.assertIn("aucune pénalité", checks_html)
+
+    def test_the_annex_ends_with_the_table_of_the_six_classes(self):
+        self.language({1: ["O", "G"], 2: ["S"]})
+        _, checks_html = self.assemble()
+        for label in ("Orthographe d&#x27;usage (O)", "Orthographe grammaticale (G)", "Syntaxe et construction (S)", "Cohésion (C)"):
+            self.assertIn(label, checks_html)
+
+    def test_without_a_language_file_there_is_no_penalty_and_no_table(self):
+        totals, checks_html = self.assemble()
+        self.assertIsNone(totals["language_penalty_percent"])
+        self.assertIsNone(totals["total_after_penalty"])
+        self.assertFalse((self.report_dir / "language_count.json").exists())
+        self.assertNotIn("Orthographe d&#x27;usage", checks_html)
+
+    def test_a_language_file_with_the_older_codes_is_refused_with_the_remedy(self):
+        self.language({1: ["SP"]})
+        with self.assertRaises(ValueError) as caught:
+            self.assemble()
+        self.assertIn("language step", str(caught.exception))
+
+
+class TestPageCoverageInTheChecks(unittest.TestCase):
+    """Plan 43 task 4: assembly adds the row of the page counter to the table of checks."""
+
+    def test_a_complete_document_is_ok_with_its_numbers(self):
+        doc = {"content_pages": 9, "covered_pages": 9, "uncovered": [], "language": None, "complete": True}
+        self.assertEqual(ugs_assemble.page_coverage_row(doc),
+                         {"id": "page_coverage", "status": "ok",
+                          "detail": {"content_pages": 9, "evaluated_pages": 9, "not_evaluated": []}})
+
+    def test_an_uncovered_page_is_named_and_the_row_is_not_ok(self):
+        doc = {"content_pages": 9, "covered_pages": 6, "uncovered": [10, 11, 12], "language": None, "complete": False}
+        row = ugs_assemble.page_coverage_row(doc)
+        self.assertEqual((row["status"], row["detail"]["not_evaluated"]), ("not_ok", [10, 11, 12]))
+
+    def test_a_page_the_language_step_missed_makes_the_row_not_ok_and_is_named(self):
+        doc = {"content_pages": 9, "covered_pages": 9, "uncovered": [],
+               "language": {"expected": 11, "judged": 9, "not_run": [4], "missing": [11]}, "complete": False}
+        row = ugs_assemble.page_coverage_row(doc)
+        self.assertEqual(row["status"], "not_ok")
+        self.assertEqual(row["detail"]["language_missing"], [4, 11])
+
+    def test_a_section_with_a_page_not_sent_is_a_not_ok_row_naming_the_item_and_the_pages_never_not_applicable(self):
+        error = page_coverage_module.PageNotSentError("I02", [7])
+        row = ugs_assemble.page_coverage_error_row(error)
+        self.assertEqual(row, {"id": "page_coverage", "status": "not_ok", "detail": {"ids": ["I02"], "not_evaluated": [7]}})
+
+    def test_no_document_is_not_applicable(self):
+        self.assertEqual(ugs_assemble.page_coverage_row(None),
+                         {"id": "page_coverage", "status": "not_applicable", "detail": {}})
+
+    def test_the_language_penalty_document_reports_the_pages_expected_from_the_counter(self):
+        count = {"pages_judged": 9, "complete": True}
+        merged = ugs_assemble.with_pages_expected(count, {"language": {"expected": 11}})
+        self.assertEqual(merged["pages_expected"], 11)
+        self.assertIsNone(ugs_assemble.with_pages_expected(None, {"language": {"expected": 11}}))
+        self.assertNotIn("pages_expected", ugs_assemble.with_pages_expected(count, None))
 
 
 class TestSectionTitleNotes(unittest.TestCase):

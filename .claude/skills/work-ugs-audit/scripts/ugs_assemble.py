@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 import re
 import os
 from pathlib import Path
@@ -15,6 +16,9 @@ sys.path.insert(0, str(_FIGURE_REVIEW_SCRIPTS))
 from figure_checks import failure_comment, load_criteria
 from grade_total import compute, recompute
 import ugs_grade
+import ugs_language
+import language_count
+import page_coverage
 from ugs_config import default_path
 
 
@@ -52,6 +56,7 @@ def check_scores(rubric: dict, grade: dict) -> None:
         raise ScoreNotReproduced("stored score not reproduced for items: " + ", ".join(differing)
                                  + "; remedy: " + ScoreNotReproduced.REMEDY)
 from pdf_annotate import annotate
+from pdf_annex import render_language_count
 from pdf_annex import AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, render_citation_tables, item_comment
 from ref_check import check_all, _default_resolver
 from ugs_text import REF_HEADING_RE, split_body_and_references
@@ -168,6 +173,160 @@ def title_kind_row(figures: Optional[dict]) -> dict:
     if not ids:
         return {"id": TITLE_KIND_CHECK_ID, "status": "ok", "detail": {}}
     return {"id": TITLE_KIND_CHECK_ID, "status": "not_ok", "detail": {"ids": ids}}
+
+
+def language_class_label(code: str, language: str) -> str:
+    """
+    Purpose: Give the label of a language class (O, G, V, S, P, C) in the report language, read from the shared table.
+    Inputs:
+        code: str - the class code of a finding of language.json.
+        language: str - "fr" or "en".
+    Outputs:
+        str - the label, for example "Orthographe grammaticale".
+    Raises:
+        ValueError: the code is none of the six classes, which means language.json was written by an older language
+            step with the codes of the research auditors; the message gives the remedy, never a guessed class.
+    """
+    labels = _class_labels(language)
+    if code not in labels:
+        raise ValueError(f"language class {code!r} is not one of {', '.join(labels)}: language.json was "
+                         f"written with the older codes, run the language step again for this report")
+    return labels[code]
+
+
+def _class_labels(language: str) -> Dict[str, str]:
+    """
+    Purpose: Read the label of each language class in one language from the shared table, in table order.
+    Inputs:
+        language: str - "fr" or "en".
+    Outputs:
+        Dict[str, str] - class code to its label.
+    """
+    return {entry["code"]: entry.get(f"label_{language}") or entry["label_en"]
+            for entry in ugs_language.load_table(ugs_language.CATEGORIES_PATH)}
+
+
+def language_annotations(language_data: dict, language: str) -> List[dict]:
+    """
+    Purpose: Turn the findings of language.json into PDF notes whose comment starts with the class of the error (plan 42).
+    Details: language.json keeps the raw comment and the code. The comment becomes "<label> (<code>) : <text>" (French) or
+        "<label> (<code>): <text>" (English), both formats being data of annex_labels.json; a comment that is only the
+        label of its class (a comment in the other language replaced by it) or an empty one gives "<label> (<code>)".
+    Inputs:
+        language_data: dict - the content of language.json (key annotations, or findings).
+        language: str - "fr" or "en".
+    Outputs:
+        List[dict] - one note per finding with page, kind "language", code, quote, rect None and the comment.
+    Raises:
+        ValueError: a code outside the six classes (see language_class_label).
+    """
+    labels = load_labels(DEFAULT_LABELS, language)
+    class_labels = _class_labels(language)
+    notes = []
+    for finding in language_data.get("annotations", language_data.get("findings", [])):
+        code = finding.get("code")
+        label = class_labels[code] if code in class_labels else language_class_label(code, language)
+        text = (finding.get("comment") or "").strip()
+        if not text or text.casefold() == label.casefold():
+            comment = labels["language_class_label_only"].format(label=label, code=code)
+        else:
+            comment = labels["language_class_comment"].format(label=label, code=code, text=text)
+        notes.append({"page": finding.get("page"), "kind": "language", "code": code, "quote": finding.get("quote"),
+                      "rect": None, "comment": comment})
+    return notes
+
+
+LANGUAGE_PENALTY_KEYS = ("language_penalty_percent", "language_penalty_points", "total_after_penalty")
+LANGUAGE_COUNT_FILE_NAME = "language_count.json"
+
+
+def language_count_document(language_data: Optional[dict], rubric: dict, totals: dict) -> Optional[dict]:
+    """
+    Purpose: Count the language errors of a report by class and give the penalty, from language.json alone (plan 42).
+    Details: The penalty is a share of the maximum of the grid, the sum of the maxima of the rubric items, read from this
+        report's rubric and never fixed. The total after the penalty is the total of the grade less the points, never
+        below zero; it is None when the count is incomplete, the grade has a not-run item or no language.json exists.
+    Inputs:
+        language_data: Optional[dict] - the content of language.json; None when the language step left none.
+        rubric: dict - the rubric of the report.
+        totals: dict - the totals of grade_total.compute.
+    Outputs:
+        Optional[dict] - the document of language_count.result_document plus `total_after_penalty`, None without language.json.
+    Raises:
+        language_count.LanguageCountError: language.json carries an older code or no per-page record (the remedy is named).
+    """
+    if not language_data:
+        return None
+    maximum = sum((Decimal(str(item["max_points"])) for item in rubric["items"]), Decimal(0))
+    document = language_count.result_document(language_data, maximum)
+    document["total_after_penalty"] = None
+    if document["penalty_points"] is not None and totals.get("total") is not None:
+        after = max(Decimal(0), Decimal(str(totals["total"])) - Decimal(document["penalty_points"]))
+        document["total_after_penalty"] = format(after.normalize(), "f")
+    return document
+
+
+def language_penalty_fields(document: Optional[dict]) -> dict:
+    """
+    Purpose: Give the three keys of totals.json that carry the language penalty beside the unchanged total.
+    Inputs:
+        document: Optional[dict] - language_count_document.
+    Outputs:
+        dict - language_penalty_percent, language_penalty_points and total_after_penalty, each None without a penalty.
+    """
+    if document is None:
+        return {key: None for key in LANGUAGE_PENALTY_KEYS}
+    return {"language_penalty_percent": document["penalty_percent"], "language_penalty_points": document["penalty_points"],
+            "total_after_penalty": document["total_after_penalty"]}
+
+
+def page_coverage_row(document: Optional[dict]) -> dict:
+    """
+    Purpose: Build the row of the table of checks that counts the content pages, the pages an item used and the pages
+        none used (plan 43 task 4), from the document of page_coverage.build_document.
+    Inputs:
+        document: Optional[dict] - the document, None when it could not be built (no sections or grade yet).
+    Outputs:
+        dict: id, status (ok when every content page is used and the language step missed no page, not_ok otherwise,
+        not_applicable without a document) and the numbers: content_pages, evaluated_pages, not_evaluated and, when the
+        language step missed pages, language_missing.
+    """
+    if document is None:
+        return {"id": page_coverage.PAGE_COVERAGE_CHECK_ID, "status": "not_applicable", "detail": {}}
+    detail = {"content_pages": document["content_pages"], "evaluated_pages": document["covered_pages"],
+              "not_evaluated": list(document["uncovered"])}
+    language = document.get("language")
+    if language and (language["not_run"] or language["missing"]):
+        detail["language_missing"] = sorted(set(language["not_run"]) | set(language["missing"]))
+    return {"id": page_coverage.PAGE_COVERAGE_CHECK_ID, "status": "ok" if document["complete"] else "not_ok", "detail": detail}
+
+
+def page_coverage_error_row(error: "page_coverage.PageNotSentError") -> dict:
+    """
+    Purpose: Build the check row of a report whose rated item has a section page the grade record says was not sent: a
+        fault of the run named in the annex, never hidden as not applicable (plan 43, review round 1).
+    Inputs:
+        error: PageNotSentError - the refusal of page_coverage, with the item id and the pages.
+    Outputs:
+        dict: id, status not_ok and the detail: the item id and the pages not evaluated.
+    """
+    return {"id": page_coverage.PAGE_COVERAGE_CHECK_ID, "status": "not_ok",
+            "detail": {"ids": [error.item_id], "not_evaluated": list(error.pages)}}
+
+
+def with_pages_expected(count_doc: Optional[dict], coverage: Optional[dict]) -> Optional[dict]:
+    """
+    Purpose: Add to the language count the number of pages the counter says the language step should judge, so the
+        count reads pages judged against pages expected (plan 43 task 4).
+    Inputs:
+        count_doc: Optional[dict] - the language count document, None without language.json.
+        coverage: Optional[dict] - the document of page_coverage, None when it could not be built.
+    Outputs:
+        Optional[dict]: the count document with `pages_expected` when both exist, else the count unchanged.
+    """
+    if count_doc is None or not coverage or not coverage.get("language"):
+        return count_doc
+    return dict(count_doc, pages_expected=coverage["language"]["expected"])
 
 
 def title_kind_annotations(figures: dict, language: str) -> List[dict]:
@@ -917,13 +1076,26 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     # Plan 29, Task 2: a stored score the elements do not give stops the run before any output is written.
     check_scores(rubric, grade)
 
-    # Compute totals
-    totals = compute(rubric, grade)
-    _atomic_write_text(report_dir / "totals.json", json.dumps(totals, indent=2))  # plan 30: atomic step write
-
     # Read optional files
     language_path = report_dir / "language.json"
     language_data = json.loads(language_path.read_text(encoding="utf-8")) if language_path.exists() else None
+
+    # Plan 43: the counter of the pages used by an item and by the language step, from the files of this loop.
+    coverage_error = None
+    try:
+        coverage = page_coverage.build_document(report_dir.parent.parent, report_id, loop)
+    except page_coverage.PageNotSentError as error:
+        coverage, coverage_error = None, error  # a fault of the run: the annex names it
+    except page_coverage.CoverageError:
+        coverage = None  # no sections or no grade file to read: the row says not applicable
+
+    # Compute totals; plan 42: the language penalty goes beside the total, which no item score follows.
+    totals = compute(rubric, grade)
+    count_doc = with_pages_expected(language_count_document(language_data, rubric, totals), coverage)
+    totals.update(language_penalty_fields(count_doc))
+    _atomic_write_text(report_dir / "totals.json", json.dumps(totals, indent=2))  # plan 30: atomic step write
+    if count_doc is not None:
+        _atomic_write_text(report_dir / LANGUAGE_COUNT_FILE_NAME, json.dumps(count_doc, indent=2, sort_keys=True))
 
     figures_path = report_dir / "figures.json"
     figures_data = json.loads(figures_path.read_text(encoding="utf-8")) if figures_path.exists() else None
@@ -938,17 +1110,7 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     annotations.extend(grade_annotations(rubric, grade, language, sections=sections))
     
     if language_data:
-        # ugs_language.py returns "annotations" key
-        findings = language_data.get("annotations", language_data.get("findings", []))
-        for finding in findings:
-            annotations.append({
-                "page": finding.get("page"),
-                "kind": "language",
-                "code": finding.get("code"),
-                "quote": finding.get("quote"),
-                "rect": None,
-                "comment": finding.get("comment", "")
-            })
+        annotations.extend(language_annotations(language_data, language))
 
     if figures_data:
         figure_criteria = criteria if criteria is not None else load_criteria(_SHIPPED_CRITERIA)["criteria"]
@@ -1002,6 +1164,7 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     checks.extend(count_rows(report_meta))
     checks.append(title_kind_row(figures_data))
     checks.append(title_placement_row(elements))  # plan 24 task 3
+    checks.append(page_coverage_error_row(coverage_error) if coverage_error else page_coverage_row(coverage))  # plan 43 task 4
     checks.append(appendix_row(pages, report_meta))
     _atomic_write_text(report_dir / CHECKS_FILE_NAME, json.dumps(checks, indent=2))
     body_start = ((report_meta.get("front_roles") or {}).get("body_start") or 1) if isinstance(report_meta, dict) else 1
@@ -1017,7 +1180,8 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     rows = render_rows(rubric, grade, totals, labels, history=history)
     html_text = build_html(template, rows, report_id, loop, totals.get("total"), labels,
                            excluded_note=build_excluded_note(excluded, labels),
-                           checks_html=render_checks(checks, labels) + "\n" + render_citation_tables(citations_doc, labels),
+                           checks_html=render_checks(checks, labels) + "\n" + render_citation_tables(citations_doc, labels)
+                           + "\n" + render_language_count(count_doc, {code: language_class_label(code, language) for code in (count_doc or {}).get("by_class", {})}, labels),
                            history=history)
     annex_pages = append_annex(dst_pdf, html_text)
 

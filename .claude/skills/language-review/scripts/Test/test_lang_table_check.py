@@ -28,6 +28,9 @@ AGENTS = ("paper-auditor", "thesis-auditor", "thesis-proposal-auditor", "scopus-
           "reviewer-response")
 CONTENT_CODES = {"SC", "M", "R", "D", "FT", "EQ", "REF", "Q", "MAJ"}
 
+SIX = ("O", "G", "V", "S", "P", "C")
+SIX_FR = ("Orthographe d'usage", "Orthographe grammaticale", "Vocabulaire", "Syntaxe et construction", "Ponctuation", "Cohésion")
+
 FIXTURE_AGENT = """# Fictitious agent
 
 ### Step 3 - Composition and register audit
@@ -145,6 +148,54 @@ class CliTests(unittest.TestCase):
         self.assertIn("DANGLING MODIFIER", out)
         code, _ = self._run(["--table", str(TABLE) + ".missing", "--agent", str(clean)])
         self.assertEqual(code, 2)
+
+
+class UndergraduateClassesTests(unittest.TestCase):
+    """Plan 42 part B (owner, 2026-12-07): the six classes O, G, V, S, P, C of the language errors of a student report are
+    entries of the shared table, in the undergraduate scope only, so the research auditors keep their own codes."""
+
+    def setUp(self):
+        self.data = json.loads(TABLE.read_text(encoding="utf-8"))
+        self.entries = [e for e in self.data["entries"] if e["scope"] == "undergraduate"]
+
+    def test_the_six_classes_are_there_in_the_owners_order_with_his_names_and_levels(self):
+        self.assertEqual(tuple(e["code"] for e in self.entries), SIX)
+        self.assertEqual(tuple(e["label_fr"] for e in self.entries), SIX_FR)
+        self.assertEqual([e["level"] for e in self.entries], ["word", "word", "word", "sentence", "sentence", "text"])
+        for entry in self.entries:
+            self.assertTrue(entry["definition_fr"].strip() and entry["definition_en"].strip(), entry["code"])
+
+    def test_the_shipped_table_still_validates_and_no_class_is_a_content_code_or_an_old_code(self):
+        ltc.load_table(TABLE)  # raises TableError when anything is malformed
+        old = {e["code"] for e in self.data["entries"] if e["scope"] != "undergraduate"}
+        self.assertFalse(set(SIX) & CONTENT_CODES)
+        self.assertFalse(set(SIX) & old)
+
+    def test_a_class_prints_no_flag_in_an_agent_and_has_no_rule_number(self):
+        for entry in self.entries:
+            self.assertIsNone(entry["flag"], entry["code"])
+            self.assertIsNone(entry["rule"], entry["code"])
+
+    def test_the_research_entries_are_unchanged_by_the_six(self):
+        others = [e["code"] for e in self.data["entries"] if e["scope"] != "undergraduate"]
+        self.assertEqual(others[:7], ["SP", "AG", "PN", "SST", "REG", "TERM", "TYPO"])
+        self.assertEqual(len(others), 16)
+
+    def test_a_class_without_a_level_or_a_definition_is_refused(self):
+        for missing in ("level", "definition_fr", "definition_en"):
+            with self.subTest(missing=missing):
+                broken = _shipped()
+                target = next(e for e in broken["entries"] if e["code"] == "G")
+                del target[missing]
+                with self.assertRaises(ltc.TableError) as caught:
+                    ltc.load_table(_write_table(broken))
+                self.assertIn(missing, str(caught.exception))
+
+    def test_a_level_outside_word_sentence_text_is_refused(self):
+        broken = _shipped()
+        next(e for e in broken["entries"] if e["code"] == "G")["level"] = "paragraph"
+        with self.assertRaises(ltc.TableError):
+            ltc.load_table(_write_table(broken))
 
 
 if __name__ == "__main__":

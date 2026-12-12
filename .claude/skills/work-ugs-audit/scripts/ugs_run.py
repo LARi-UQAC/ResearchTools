@@ -18,9 +18,11 @@ from ugs_ledger import read, write, set_mark, parse, add_figures
 from ugs_text import StepContext, read_pages, detect_language, LanguageUndecidable, PromptError
 from ugs_grade import grade_report
 from ugs_audit import audit_report
-from ugs_sections import locate_sections, apply_assignments, unresolved, needs_review
+from ugs_sections import (locate_sections, locate_uncovered, apply_assignments, unresolved, needs_review,
+                          uncovered_pages)
 from ugs_language import language_report
 import front_pages
+import page_coverage
 from ugs_figures import figures_report
 from ugs_assemble import assemble_report
 from ugs_bridge import NotRun
@@ -335,12 +337,17 @@ def _ensure_sections(job: _Job) -> dict:
 
 
 def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages: List[str], call: Callable,
-                            ctx: StepContext) -> dict:
+                            ctx: StepContext, content_pages: Optional[List[int]] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
         Give the sections of one report: the saved `sections.json` of its loop folder, else the answer of the locate
         calls, saved at once. The `sections` command, the gate of `run` and the grading steps all read the same file.
+
+    Details:
+        With the content pages (plan 43) the content pages no item holds are named and each heading that opens them is
+        asked about (ugs_sections.locate_uncovered), once: a saved file without the `uncovered` block gets it now, and
+        a confirmation of the owner given before that is dropped, since the pages are a new question for him.
 
     Inputs:
         loop_dir (Path): the loop folder of the report.
@@ -349,6 +356,7 @@ def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages:
         pages (List[str]): the page texts.
         call (Callable): the model call of the grader role, call(prompt, schema) -> dict.
         ctx (StepContext): the step context.
+        content_pages (List[int] | None): the content pages of the report; None skips the uncovered pages.
 
     Outputs:
         sections (dict): the result of ugs_sections.locate_sections, with `confirmed` when the owner confirmed it.
@@ -359,15 +367,20 @@ def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages:
     """
     path = loop_dir / SECTIONS_NAME
     saved = _load_json(path)
-    if saved and isinstance(saved.get("items"), dict):
-        return saved
-    earlier = _earlier_sections(loop_dir)
-    if earlier is not None:  # a calibration loop grades the same pages: the sections and the owner's choices carry over
-        _write_sections(path, earlier, ctx, report_id)
-        return earlier
-    result = locate_sections(rubric, pages, call, ctx)
-    _write_sections(path, result, ctx, report_id)
-    return result
+    found = saved if saved and isinstance(saved.get("items"), dict) else None
+    if found is None:
+        found = _earlier_sections(loop_dir)  # a calibration loop grades the same pages: the sections and the choices carry over
+    created = found is None
+    if created:
+        found = locate_sections(rubric, pages, call, ctx)
+    if content_pages is not None and "uncovered" not in found:
+        found = locate_uncovered(found, content_pages, rubric, call, ctx, len(pages))
+        if uncovered_pages(found):
+            found.pop("confirmed", None)
+    elif not created and found is saved:
+        return found
+    _write_sections(path, found, ctx, report_id)
+    return found
 
 
 def _earlier_sections(loop_dir: Path) -> Optional[dict]:
@@ -426,7 +439,8 @@ def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: d
     Outputs:
         summary (dict): report_id, status (`ok` when every item has a section, `confirmed` when some have none and
         the owner confirmed, `needs_review` otherwise, `failed` with a `reason` when the report has no pages),
-        unresolved (the item ids) and sections (the file content, absent when failed). No text of a page.
+        unresolved (the item ids), uncovered (the content pages no item holds, plan 43) and sections (the file
+        content, absent when failed). No text of a page.
 
     Raises:
         NotRun: a locate call could not run.
@@ -439,10 +453,14 @@ def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: d
     except PromptError:
         return {"report_id": report_id, "status": "failed", "unresolved": [], "reason": f"{report_id}: pages missing"}
     loop_dir.mkdir(parents=True, exist_ok=True)
-    result = load_or_locate_sections(loop_dir, report_id, rubric, pages, call, ctx)
+    try:
+        content_pages = page_coverage.report_kinds(work_dir, report_id)["content"]
+    except page_coverage.CoverageError:
+        content_pages = None  # a folder with no report_meta.json (an old one) has no page kinds: the pages are not counted
+    result = load_or_locate_sections(loop_dir, report_id, rubric, pages, call, ctx, content_pages)
     if assignments:
         confirmed = result.get("confirmed")
-        result = apply_assignments(result, assignments, len(pages))
+        result = apply_assignments(result, assignments, len(pages), content_pages)
         if confirmed:
             result["confirmed"] = True
         _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
@@ -450,8 +468,9 @@ def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: d
         result["confirmed"] = True
         _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
     left = unresolved(result)
-    status = "ok" if not left else ("needs_review" if needs_review(result) else "confirmed")
-    return {"report_id": report_id, "status": status, "unresolved": left, "sections": result}
+    unused = uncovered_pages(result)
+    status = "ok" if not left and not unused else ("needs_review" if needs_review(result) else "confirmed")
+    return {"report_id": report_id, "status": status, "unresolved": left, "uncovered": unused, "sections": result}
 
 
 def _step_grade(job: _Job) -> str:

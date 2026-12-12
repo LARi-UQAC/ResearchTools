@@ -1,3 +1,4 @@
+import json
 import shutil
 import sys
 import tempfile
@@ -55,17 +56,19 @@ class TestLoadTable(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
-    def test_load_table_keeps_both_scope_entries_only(self):
+    def test_load_table_keeps_the_undergraduate_scope_entries_only(self):
+        # Plan 42 part B: a student report is judged with the six classes O, G, V, S, P, C, never with the codes of the
+        # research auditors (scope both or research), which the shared table keeps for them.
         data = {
             "entries": [
                 {"code": "SP", "scope": "both", "label_fr": "Ortho", "label_en": "Spelling"},
-                {"code": "AV", "scope": "research", "label_fr": "Voix", "label_en": "Voice"}
+                {"code": "AV", "scope": "research", "label_fr": "Voix", "label_en": "Voice"},
+                {"code": "O", "scope": "undergraduate", "label_fr": "Orthographe d'usage", "label_en": "Usage spelling"},
             ]
         }
         self.table_path.write_text(__import__('json').dumps(data))
         entries = ugs_language.load_table(self.table_path)
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["code"], "SP")
+        self.assertEqual([e["code"] for e in entries], ["O"])
 
     def test_load_table_names_a_missing_key(self):
         data = {"wrong_key": []}
@@ -438,6 +441,64 @@ class TestCommentLanguage(unittest.TestCase):
         self.assertEqual(record["annotations"][0]["comment"],
                          "chats - The plural form is wrong in this sentence.")
         self.assertEqual(record["comment_language_replaced"], 0)
+
+
+SIX = ["O", "G", "V", "S", "P", "C"]
+OWNER_LABELS_FR = {"O": "Orthographe d'usage", "G": "Orthographe grammaticale", "V": "Vocabulaire",
+                   "S": "Syntaxe et construction", "P": "Ponctuation", "C": "Cohésion"}
+OWNER_LEVELS = {"O": "word", "G": "word", "V": "word", "S": "sentence", "P": "sentence", "C": "text"}
+SKILLS = Path(__file__).resolve().parent.parent.parent.parent
+
+
+class TestSixClasses(unittest.TestCase):
+    """Plan 42 part B (owner, 2026-12-07): the errors of a student report are classed O, G, V, S, P, C, forced on the
+    model by the table it receives and by the enum of its answer. Written before the code, so these fail until it exists."""
+
+    def setUp(self):
+        self.entries = ugs_language.load_table(ugs_language.CATEGORIES_PATH)
+
+    def test_the_shared_table_gives_the_six_classes_in_the_owners_order_with_his_names(self):
+        self.assertEqual([e["code"] for e in self.entries], SIX)
+        self.assertEqual({e["code"]: e["label_fr"] for e in self.entries}, OWNER_LABELS_FR)
+        self.assertEqual({e["code"]: e["level"] for e in self.entries}, OWNER_LEVELS)
+        for entry in self.entries:
+            self.assertTrue(entry["label_en"] and entry["definition_fr"] and entry["definition_en"], entry["code"])
+
+    def test_the_model_is_shown_the_six_classes_by_level_and_no_old_code(self):
+        text = ugs_language.table_text(self.entries, "fr")
+        for code, label in OWNER_LABELS_FR.items():
+            self.assertIn(f"{code} - {label}", text)
+        for old in ("SP", "AG", "PN", "SST", "TERM", "TYPO", "REG"):
+            self.assertNotIn(f"{old} - ", text)
+        self.assertLess(text.index("Orthographe d'usage"), text.index("Syntaxe et construction"))
+        self.assertLess(text.index("Syntaxe et construction"), text.index("Cohésion"))
+
+    def test_the_answer_schema_allows_only_the_six_codes_and_equals_the_table(self):
+        schemas = json.loads((SKILLS / "work-ugs-audit" / "prompts" / "schemas.json").read_text(encoding="utf-8"))
+        enum = schemas["language"]["properties"]["findings"]["items"]["properties"]["code"]["enum"]
+        self.assertEqual(enum, [e["code"] for e in self.entries])
+
+    def test_the_prompt_asks_for_one_class_per_finding(self):
+        prompt = (SKILLS / "work-ugs-audit" / "prompts" / "language.md").read_text(encoding="utf-8")
+        self.assertIn("exactly one class", prompt)
+        for code in SIX:
+            self.assertNotIn("{{" + code + "}}", prompt)  # no placeholder named after a class
+
+    def test_a_code_of_the_old_table_in_an_answer_is_rejected_and_counted(self):
+        ctx = make_ctx()
+        call = FakeCall([{"findings": [{"code": "SP", "quote": "chat", "proposed": "chats", "reason": "Raison."},
+                                       {"code": "G", "quote": "dort", "proposed": "dorment", "reason": "Accord."}]}])
+        result = ugs_language.language_report(["Le chat dort."], call, ctx, self.entries, "fr")
+        self.assertEqual([a["code"] for a in result["annotations"]], ["G"])
+        self.assertEqual(result["rejected"], 1)
+
+    def test_the_prompt_of_a_page_carries_the_six_classes_of_the_report_language(self):
+        ctx = make_ctx()
+        ctx.prompts["language"] = "{{LANGUAGE_TABLE}}|{{SECTION}}|{{LANGUAGE_OF_REPORT}}"
+        call = FakeCall([{"findings": []}])
+        ugs_language.language_report(["Le chat dort."], call, ctx, self.entries, "en")
+        for entry in self.entries:
+            self.assertIn(f"{entry['code']} - {entry['label_en']}", call.calls[0])
 
 
 CUT_FOOTER = "| Rapport fictif | Page %d |"

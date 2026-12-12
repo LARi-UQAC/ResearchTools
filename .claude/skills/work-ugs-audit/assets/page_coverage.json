@@ -1,0 +1,17 @@
+{
+  "front_roles": {
+    "value": [
+      "table_of_contents",
+      "list_of_figures",
+      "list_of_tables"
+    ],
+    "provenance": "Chosen by the owner 2026-12-07 (Issue #126, plan 43): the roles of report_meta.json front_roles whose pages are front matter and need no item. Every other page that is not excluded and not blank is content: the summary, the body, the references and the annexes."
+  },
+  "excluded_roles": {
+    "value": [
+      "cover",
+      "version_signature"
+    ],
+    "provenance": "Chosen by the owner 2026-12-07 (Issue #126, plan 43), after review round 1: the roles of report_meta.json front_roles whose pages are never read or judged (language mode none), counted as excluded even when excluded_pages does not list them."
+  }
+}

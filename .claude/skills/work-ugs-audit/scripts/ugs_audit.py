@@ -73,7 +73,7 @@ def audit_item(
             exactly the pages the grader saw, then the quotes. A prompt that does not fit is not run, never shown with
             fewer pages. None keeps the earlier choice of cited and keyword pages.
     Outputs:
-        dict - The audit result {verdict, reason}.
+        dict - The audit result {verdict, reason, pages_sent}: the pages the auditor was shown (plan 43), absent from a result that did not run.
     Raises:
         NotRun: If the model fails with an unretryable error.
         PromptError: If the audit prompt holds the language slot and no language is given.
@@ -82,7 +82,8 @@ def audit_item(
     # saved record, which audit_report copies, and never reach the prompt.
     record_for_prompt = {k: v for k, v in record.items()
                          if k not in ("audit", "flag", "validation", "attempts", "model_score", "audit_reason",
-                                      "audit_regrade_reason", "audit_score", "audit_level", "audit_elements")}
+                                      "audit_regrade_reason", "audit_score", "audit_level", "audit_elements",
+                                      "pages_sent", "audit_pages_sent")}
 
     prompt_template = ctx.prompts["audit_item"]
     schema = _schema_for(ctx.schemas["audit_item"], len(record.get("elements") or []))
@@ -157,7 +158,7 @@ def audit_item(
             verdict = answer.get("verdict")
             if verdict not in ("agree", "disagree"):
                 raise NotRun("invalid", f"Unknown verdict: {verdict}")
-            result = {"verdict": verdict, "reason": answer.get("reason", "")}
+            result = {"verdict": verdict, "reason": answer.get("reason", ""), "pages_sent": sorted(cited_kept + extra)}
             wanted = len(record.get("elements") or [])
             if wanted:
                 # Plan 35: one verdict of the auditor per element of the grade, in its order. A wrong number or an
@@ -455,6 +456,7 @@ def audit_report(
             new_record = _with_note(_unflagged(record), audit_result, item)
             new_record["audit"] = "agree"
             new_record["audit_fingerprint"] = audit_fingerprint(record)
+            new_record["audit_pages_sent"] = audit_result["pages_sent"]
             items.append(new_record)
             if on_item:
                 on_item(item_id, new_record)
@@ -501,6 +503,7 @@ def audit_report(
                 new_record = _with_note(dict(regraded_record), audit_result_2, item)
                 new_record["audit"] = "agree"
                 new_record["audit_fingerprint"] = audit_fingerprint(regraded_record)
+                new_record["audit_pages_sent"] = audit_result_2["pages_sent"]
                 items.append(new_record)
                 if on_item:
                     on_item(item_id, new_record)
@@ -517,6 +520,7 @@ def audit_report(
                 new_record = _with_note(_unflagged(record), audit_result, item)
                 new_record["audit"] = "disagree"
                 new_record["audit_fingerprint"] = audit_fingerprint(record)
+                new_record["audit_pages_sent"] = audit_result["pages_sent"]
                 new_record["flag"] = True
                 # The reasons of the auditor stay in the record (model text, grade.json only, never the ledger): the
                 # first is about the record kept, the second about the regrade that was dropped.

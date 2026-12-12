@@ -30,6 +30,7 @@ STATUS_INVALID = "section_invalid"
 MATCH_CLOSE = "close"
 MATCH_WEAK = "weak"
 HOW_TITLE, HOW_MODEL, HOW_SIMILAR, HOW_USER = "title", "model", "similar", "user"
+LIST_SEPARATOR = ","
 NONE_WORD = "none"
 EMPHASIS_RE = re.compile(r"[*_`]+")
 # A number part has one or two digits: a title that opens with a year or a quantity (2024 Rapport...) has no number.
@@ -648,6 +649,155 @@ def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepCon
     return {"headings": headings, "items": result}
 
 
+def uncovered_block(result: Dict[str, Any], content_pages: List[int], page_count: int) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The content pages no item section holds, and the headings that open them (plan 43): the owner decides what
+        becomes of them before the grading.
+
+    Details:
+        A heading opens uncovered content when it lies inside no item's section and its own section holds an uncovered
+        content page (it may sit mid-page on the last page of the item above). A heading inside the section of one
+        already listed is not listed apart, so an annex and its sub-sections are one question. The front pages
+        and the excluded pages are not content pages and are never listed.
+
+    Inputs:
+        result (dict): the result of locate_sections or apply_assignments.
+        content_pages (List[int]): the content pages of the report (page_coverage.report_kinds).
+        page_count (int): the number of pages of the report.
+
+    Outputs:
+        block (dict): `pages` (the uncovered content pages) and `headings` (their ids), both in document order, with
+        empty `suggestions` and `attached` lists.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    headings = result.get("headings", [])
+    order = {heading["id"]: index for index, heading in enumerate(headings)}
+    held = set()
+    inside = set()  # the positions of the headings that lie inside the section of an item
+    for entry in result.get("items", {}).values():
+        if entry.get("status") != STATUS_OK:
+            continue
+        held.update(entry.get("pages", []))
+        for found in entry.get("ranges", []):
+            last = len(headings) if found["stop"] == END else order[found["stop"]]
+            inside.update(range(order[found["start"]], last))
+    uncovered = sorted(set(content_pages) - held)
+    candidates: List[str] = []
+    skip_until = -1
+    for index, heading in enumerate(headings):
+        if index <= skip_until or index in inside:
+            continue
+        pages = pages_for_range(headings, heading["id"], section_stop(headings, index), page_count)
+        if not any(page in uncovered for page in pages):
+            continue
+        candidates.append(heading["id"])
+        stop = section_stop(headings, index)
+        skip_until = len(headings) - 1 if stop == END else order[stop] - 1
+    return {"pages": uncovered, "headings": candidates, "suggestions": [], "attached": []}
+
+
+def _ask_uncovered(heading_line: str, items_block: str, item_ids: List[str], call: Callable, ctx: StepContext,
+                   schema: dict) -> Optional[Dict[str, str]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The question about a heading that opens uncovered content: which item does it belong to, and how sure is the
+        model (plan 43, the second question of plan 41 turned round).
+
+    Inputs:
+        heading_line (str): the heading as the model reads it (id, pages of its section, title, start of its text).
+        items_block (str): the rubric items, one block each.
+        item_ids (List[str]): the item ids an answer may name, besides `none`.
+        call (Callable): the model call, call(prompt, schema) -> dict.
+        ctx (StepContext): the step context; prompts["sections_uncovered"] and grade_retries are read.
+        schema (dict): the schema of this report's question (the item ids fixed).
+
+    Outputs:
+        answer (dict | None): {"item": an id or none, "match": close or weak}, None when no valid answer came.
+
+    Raises:
+        NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
+    --------------------------------------------------------------------------
+    """
+    allowed = set(item_ids) | {NONE_WORD}
+
+    def prompt_for(note: str) -> str:
+        return fill(ctx.prompts["sections_uncovered"], {"FEEDBACK": note, "HEADING": heading_line, "ITEMS": items_block})
+
+    def validate(answer: Any) -> Tuple[Any, Optional[str]]:
+        item = answer.get("item") if isinstance(answer, dict) else None
+        match = answer.get("match") if isinstance(answer, dict) else None
+        if item not in allowed:
+            return None, "`item` must be one of the item ids or none"
+        if match not in (MATCH_CLOSE, MATCH_WEAK):
+            return None, f"`match` must be {MATCH_CLOSE} or {MATCH_WEAK}"
+        return {"item": item, "match": match}, None
+
+    return _ask_validated(prompt_for, validate, call, schema, ctx, "")
+
+
+def locate_uncovered(result: Dict[str, Any], content_pages: List[int], rubric: dict, call: Callable, ctx: StepContext,
+                     page_count: int) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Name the content pages no item holds and ask, for each heading that opens them, which item it belongs to
+        (plan 43). A `close` answer adds the heading to that item as one more range, so an annex is graded with its
+        item; a `weak` one is only a suggestion for the owner. What stays uncovered needs the owner (needs_review).
+
+    Details:
+        The title the note of the item sits on does not move: the new range is added after the existing ones. An item
+        that had no section takes the heading as its section. An item the owner chose (`how` is user) is never changed
+        by a model answer: the answer is a suggestion for him. The input is not changed.
+
+    Inputs:
+        result (dict): the result of locate_sections.
+        content_pages (List[int]): the content pages of the report.
+        rubric (dict): the rubric, with items carrying id, title and text.
+        call (Callable): the model call, call(prompt, schema) -> dict.
+        ctx (StepContext): the step context.
+        page_count (int): the number of pages of the report.
+
+    Outputs:
+        new (dict): a copy of the result with `uncovered` (pages, headings, suggestions, attached).
+
+    Raises:
+        NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
+    --------------------------------------------------------------------------
+    """
+    new = json.loads(json.dumps(result))
+    block = uncovered_block(new, content_pages, page_count)
+    if block["headings"]:
+        settings = read_settings()
+        headings = new["headings"]
+        order = {heading["id"]: index for index, heading in enumerate(headings)}
+        item_ids = [item["id"] for item in rubric["items"]]
+        items_block = "\n\n".join(_item_block(item, settings["item_text_chars"]) for item in rubric["items"])
+        schema = json.loads(json.dumps(ctx.schemas["sections_uncovered"]))
+        schema["properties"]["item"]["enum"] = item_ids + [NONE_WORD]
+        for heading_id in block["headings"]:
+            line = _heading_block(headings, page_count, {heading_id})
+            answer = _ask_uncovered(line, items_block, item_ids, call, ctx, schema)
+            if answer is None or answer["item"] == NONE_WORD:
+                continue
+            if answer["match"] == MATCH_CLOSE and new["items"][answer["item"]].get("how") != HOW_USER:
+                entry = new["items"][answer["item"]]
+                starts = [r["start"] for r in entry["ranges"]] if entry.get("status") == STATUS_OK else []
+                new["items"][answer["item"]] = _ok_entry(headings, order, starts + [heading_id], page_count,
+                                                         entry.get("how", HOW_SIMILAR) if starts else HOW_SIMILAR)
+                block["attached"].append({"heading": heading_id, "item": answer["item"]})
+            else:
+                block["suggestions"].append({"heading": heading_id, "item": answer["item"]})
+    new["uncovered"] = block
+    _refresh_uncovered(new, content_pages, page_count)
+    return new
+
+
 def unresolved(result: Dict[str, Any]) -> List[str]:
     """
     --------------------------------------------------------------------------
@@ -667,62 +817,99 @@ def unresolved(result: Dict[str, Any]) -> List[str]:
     return [item_id for item_id, entry in result.get("items", {}).items() if entry.get("status") != STATUS_OK]
 
 
+def uncovered_pages(result: Dict[str, Any]) -> List[int]:
+    """The content pages no item section holds (plan 43), [] when the report was settled before the counter existed."""
+    return list((result.get("uncovered") or {}).get("pages", []))
+
+
 def needs_review(result: Dict[str, Any]) -> bool:
-    """True when an item has no section and the owner has not yet confirmed that (`confirmed` is set by the driver)."""
-    return bool(unresolved(result)) and not result.get("confirmed")
+    """True when an item has no section or a content page is held by no item, and the owner has not yet confirmed
+    that (`confirmed` is set by the driver)."""
+    return bool(unresolved(result) or uncovered_pages(result)) and not result.get("confirmed")
 
 
-def apply_assignments(result: Dict[str, Any], assignments: Dict[str, str], page_count: int) -> Dict[str, Any]:
+def _targets(target: Any) -> List[str]:
+    """The heading ids of an assignment: one id, `none`, or a comma list (the first gives the title of the note)."""
+    if isinstance(target, str):
+        return [part.strip() for part in target.split(LIST_SEPARATOR) if part.strip()]
+    return list(target)
+
+
+def apply_assignments(result: Dict[str, Any], assignments: Dict[str, Any], page_count: int,
+                      content_pages: Optional[List[int]] = None) -> Dict[str, Any]:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Apply the owner's choices: an item is given a heading, or none, and the section is computed again by the code,
-        so the owner names a heading and never types a page.
+        Apply the owner's choices: an item is given a heading or several, or none, and the section is computed again by
+        the code, so the owner names headings and never types a page.
 
     Details:
         The assignments are applied together: two items may swap headings, but a heading cannot end up opening the
         section of two items. A heading given to an item replaces its section (`how` is user, no reason and no
-        suggestion left). `none` leaves the item without a section, marked as chosen by the owner.
+        suggestion left). A list of headings, `S12,S75` (plan 43), gives the item one range each: the first gives the
+        title the note sits on, the others are further ranges, for example an annex that belongs to it. `none` leaves
+        the item without a section, marked as chosen by the owner. With the content pages, the uncovered pages are
+        counted again and the suggestions of headings still uncovered are kept.
 
     Inputs:
         result (dict): the result of locate_sections; never changed.
-        assignments (Dict[str, str]): item id to a heading id of the map, or to `none`.
+        assignments (Dict[str, str | list]): item id to a heading id, a comma list of heading ids, or `none`.
         page_count (int): the number of pages of the report.
+        content_pages (List[int] | None): the content pages of the report; None leaves `uncovered` as it is.
 
     Outputs:
         new (dict): a copy of the result with the assigned items rewritten.
 
     Raises:
-        ValueError: an unknown item or heading id, or a heading that would open the section of two items.
+        ValueError: an unknown item or heading id, a `none` mixed with a heading, or a heading that would open the
+            section of two items.
     --------------------------------------------------------------------------
     """
     new = json.loads(json.dumps(result))
     headings = new["headings"]
     order = {heading["id"]: index for index, heading in enumerate(headings)}
+    wanted: Dict[str, List[str]] = {}
     for item_id, target in assignments.items():
         if item_id not in new["items"]:
             raise ValueError(f"unknown item {item_id}")
-        if target != NONE_WORD and target not in order:
-            raise ValueError(f"unknown heading {target}")
+        parts = _targets(target)
+        if not parts or (NONE_WORD in parts and len(parts) > 1):
+            raise ValueError(f"item {item_id}: give one or several headings, or none")
+        for part in parts:
+            if part != NONE_WORD and part not in order:
+                raise ValueError(f"unknown heading {part}")
+        wanted[item_id] = parts
     holders: Dict[str, str] = {}
     for item_id, entry in new["items"].items():
-        if item_id in assignments:
+        if item_id in wanted:
             continue
         for found in entry.get("ranges", []):
             holders[found["start"]] = item_id
-    for item_id, target in assignments.items():
-        if target == NONE_WORD:
-            continue
-        if target in holders:
-            raise ValueError(f"heading {target} already opens the section of item {holders[target]}")
-        holders[target] = item_id
-    for item_id, target in assignments.items():
-        if target == NONE_WORD:
+    for item_id, parts in wanted.items():
+        for part in parts:
+            if part == NONE_WORD:
+                continue
+            if part in holders:
+                raise ValueError(f"heading {part} already opens the section of item {holders[part]}")
+            holders[part] = item_id
+    for item_id, parts in wanted.items():
+        if parts == [NONE_WORD]:
             new["items"][item_id] = {"status": STATUS_NOT_FOUND, "how": HOW_USER,
                                      "reason": "no section, as chosen by the owner"}
         else:
-            new["items"][item_id] = _ok_entry(headings, order, [target], page_count, HOW_USER)
+            new["items"][item_id] = _ok_entry(headings, order, parts, page_count, HOW_USER)
+    if content_pages is not None:
+        _refresh_uncovered(new, content_pages, page_count)
     return new
+
+
+def _refresh_uncovered(result: Dict[str, Any], content_pages: List[int], page_count: int) -> None:
+    """Count the uncovered pages again after the sections changed, keeping the suggestions of headings still uncovered."""
+    old = result.get("uncovered") or {}
+    block = uncovered_block(result, content_pages, page_count)
+    block["suggestions"] = [s for s in old.get("suggestions", []) if s["heading"] in block["headings"]]
+    block["attached"] = list(old.get("attached", []))
+    result["uncovered"] = block
 
 
 def _page_span(pages: List[int]) -> str:
@@ -790,4 +977,10 @@ def render_map(result: Dict[str, Any], rubric: dict) -> str:
         if guess:
             line += f"; guess: {guess['title']} ({guess['title_id']}, p{guess['page']})"
         lines.append(line)
+    block = result.get("uncovered") or {}
+    if block.get("pages"):
+        # Plan 43: the content pages no item holds, the headings that open them and the model's guess.
+        lines.append(f"NOT USED by any item: {_page_span(block['pages'])}; opened by {', '.join(block['headings']) or 'no heading'}")
+        for guess in block.get("suggestions", []):
+            lines.append(f"  guess: {guess['heading']} belongs to {guess['item']}")
     return "\n".join(lines)

@@ -14,6 +14,7 @@ import fitz
 # The validation codes are owned by ugs_grade (R2): the annex only labels them.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ugs_grade import GRADE_CODES, element_losses, load_grade_scale
+from page_coverage import PAGE_COVERAGE_CHECK_ID
 from crossref_checks import (CHECK_IDS, CITATION_CHECK_ID, COUNT_CHECK_IDS, APPENDIX_CHECK_ID, UNTITLED_CHECK_ID, TITLE_KIND_CHECK_ID,
                          STATUS_OK, STATUS_NOT_OK, STATUS_NOT_APPLICABLE)
 
@@ -21,6 +22,11 @@ DEFAULT_TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "annex.te
 DEFAULT_LABELS = Path(__file__).resolve().parent.parent / "assets" / "annex_labels.json"
 
 LABEL_LANGUAGES = ("fr", "en")
+LANGUAGE_CLASS_KEYS = ("language_class_comment", "language_class_label_only")
+LANGUAGE_COUNT_KEYS = ("language_counts_title", "language_counts_class_column", "language_counts_errors_column",
+                       "language_counts_total", "language_counts_pages", "language_counts_average",
+                       "language_counts_penalty", "language_counts_penalty_value", "language_counts_after",
+                       "language_counts_incomplete")
 LABEL_TEXT_KEYS = ("title", "loop", "item", "score", "status", "comment", "total", "excluded",
                    "corrector", "auditor", "revision", "max_points")
 # The two notes of an item in each loop, in column order: the corrector's, then the auditor's (plan 36).
@@ -32,7 +38,8 @@ STATUS_KEYS = ("rated", "not_applicable", "not_run")
 COLUMN_KEYS = ("item", "score", "status")
 PERCENT_TOTAL = 100
 # The detail keys crossref_checks writes (missing, out_of_order, repeated, skipped); the annex labels each one.
-CHECK_DETAIL_KEYS = ("missing", "out_of_order", "repeated", "skipped", "count", "declared", "extracted", "extra", "ids")
+CHECK_DETAIL_KEYS = ("missing", "out_of_order", "repeated", "skipped", "count", "declared", "extracted", "extra", "ids",
+                     "content_pages", "evaluated_pages", "not_evaluated", "language_missing")
 # N7 (plan 20): the two wrong-title codes, each with its comment in annex_labels.json (title_kind_comments).
 TITLE_KIND_CODES = ("table_titled_figure", "figure_titled_table")
 # Plan 24 Task 3: the title placement check id and its three codes (title_placement_comments in annex_labels.json).
@@ -41,7 +48,7 @@ TITLE_PLACEMENT_CODES = ("figure_misplaced", "table_misplaced", "in_image")
 # N5: the count of a check is one whole number, not a list; it is printed as "<label> : <n>".
 COUNT_DETAIL_KEY = "count"
 # Plan 6 E2: the declared and extracted counts of a figure or table row are whole numbers too.
-WHOLE_COUNT_DETAIL_KEYS = (COUNT_DETAIL_KEY, "declared", "extracted")
+WHOLE_COUNT_DETAIL_KEYS = (COUNT_DETAIL_KEY, "declared", "extracted", "content_pages", "evaluated_pages")
 CHECK_STATUS_KEYS = (STATUS_OK, STATUS_NOT_OK, STATUS_NOT_APPLICABLE)
 
 # One placeholder: an upper-case name between double braces. Filled in a single pass (see build_html).
@@ -249,7 +256,7 @@ def _load_check_labels(block: dict, path: Path, where: str) -> dict:
         "checks_title": _require_text(block, "checks_title", path, where),
         "check_column": _require_text(block, "check_column", path, where),
         "numbers_column": _require_text(block, "numbers_column", path, where),
-        "check_values": _text_map(block, "check_values", path, where, tuple(CHECK_IDS) + (CITATION_CHECK_ID,) + tuple(COUNT_CHECK_IDS) + (APPENDIX_CHECK_ID, UNTITLED_CHECK_ID, TITLE_KIND_CHECK_ID, TITLE_PLACEMENT_CHECK_ID)),
+        "check_values": _text_map(block, "check_values", path, where, tuple(CHECK_IDS) + (CITATION_CHECK_ID,) + tuple(COUNT_CHECK_IDS) + (APPENDIX_CHECK_ID, UNTITLED_CHECK_ID, TITLE_KIND_CHECK_ID, TITLE_PLACEMENT_CHECK_ID, PAGE_COVERAGE_CHECK_ID)),
         "check_status_values": _text_map(block, "check_status_values", path, where, CHECK_STATUS_KEYS),
         "check_detail_values": _text_map(block, "check_detail_values", path, where, CHECK_DETAIL_KEYS),
         "excluded_reason_values": _text_map(block, "excluded_reason_values", path, where, None),
@@ -262,6 +269,9 @@ def _load_check_labels(block: dict, path: Path, where: str) -> dict:
         raise AnnexError(f"key {where}.excluded_separator must be a non-empty text in {path}")
     labels["excluded_separator"] = separator
     labels["citation_comment"] = _require_text(block, "citation_comment", path, where)  # N5 annotation comment
+    # Plan 42: the comment of a language note states its class; both formats are data.
+    for key in LANGUAGE_CLASS_KEYS + LANGUAGE_COUNT_KEYS:
+        labels[key] = _require_text(block, key, path, where)
     # 2026-12-08: the citation validation tables (reference, figure, table).
     for key in CITATION_TEXT_KEYS:
         labels[key] = _require_text(block, key, path, where)
@@ -893,7 +903,8 @@ def _number_text(number: object) -> str:
     """
     Purpose: Format one number of a check the way the report writes it, its parts joined by dots.
     Inputs:
-        number: object - A non-empty list or tuple of whole numbers, for example (2, 1) for 2.1.
+        number: object - A non-empty list or tuple of whole numbers, for example (2, 1) for 2.1, or a whole number
+            (a page number).
     Outputs:
         str - The dotted number, for example "2.1".
     Raises:
@@ -902,6 +913,8 @@ def _number_text(number: object) -> str:
     if isinstance(number, str) and number.strip():
         # An appendix id is a letter (A, B) and is printed as it is (plan 15).
         return number.strip()
+    if _is_whole_number(number):
+        return str(number)  # a page number (plan 43)
     if not isinstance(number, (list, tuple)) or not number or not all(_is_whole_number(p) for p in number):
         raise AnnexError("a check number must be a list of whole numbers or a non-empty text id")
     return ".".join(str(part) for part in number)
@@ -1045,6 +1058,49 @@ def render_citation_tables(doc: Optional[dict], labels: dict) -> str:
     if summary is not None:
         answer = _citation_answer_text(summary, labels)
         parts.append("<p><b>" + html.escape(labels["citations_all_adequate"].replace("{answer}", answer)) + "</b></p>")
+    return "\n".join(parts)
+
+
+def render_language_count(doc: Optional[dict], class_labels: Dict[str, str], labels: dict) -> str:
+    """
+    Purpose: Render the table that ends the annex: the language errors of the report by class (O, G, V, S, P, C), their
+        total, the pages judged, the average per page and the penalty (plan 42, owner 2026-12-07).
+    Details: Numbers only, so no text of the report reaches the annex through it. When a page did not run the table says
+        so, with the pages, and shows no penalty and no total after the penalty, never a silent zero (R8).
+    Inputs:
+        doc: Optional[dict] - the document of language_count (by_class, total, pages_judged, pages_not_run, average,
+            complete, penalty_percent, penalty_points, total_after_penalty); None when there is none.
+        class_labels: Dict[str, str] - the label of each class code in the report language.
+        labels: dict - the labels of one language, from load_labels.
+    Outputs:
+        str - an HTML heading, the table and the incomplete sentence when needed, empty when doc is None.
+    Raises:
+        AnnexError: a class of the document has no label.
+    """
+    if doc is None:
+        return ""
+    rows = []
+    for code, count in doc["by_class"].items():
+        if code not in class_labels:
+            raise AnnexError(f"no label for the language class {code!r}")
+        rows.append(f"<tr><td>{html.escape(class_labels[code])} ({html.escape(code)})</td><td>{count}</td></tr>")
+    rows.append(f"<tr><td><b>{html.escape(labels['language_counts_total'])}</b></td><td><b>{doc['total']}</b></td></tr>")
+    rows.append(f"<tr><td>{html.escape(labels['language_counts_pages'])}</td><td>{doc['pages_judged']}</td></tr>")
+    rows.append(f"<tr><td>{html.escape(labels['language_counts_average'])}</td><td>{'-' if doc['average'] is None else doc['average']}</td></tr>")
+    parts = [f"<h3>{html.escape(labels['language_counts_title'])}</h3>"]
+    if doc.get("penalty_percent") is not None:
+        value = labels["language_counts_penalty_value"].replace("{percent}", f"{doc['penalty_percent']:g}").replace(
+            "{points}", str(doc["penalty_points"]))
+        rows.append(f"<tr><td>{html.escape(labels['language_counts_penalty'])}</td><td>{html.escape(value)}</td></tr>")
+        if doc.get("total_after_penalty") is not None:
+            rows.append(f"<tr><td>{html.escape(labels['language_counts_after'])}</td>"
+                        f"<td>{html.escape(str(doc['total_after_penalty']))}</td></tr>")
+    parts.append("<table style=\"width:100%; border-collapse:collapse;\" border=\"1\" cellpadding=\"4\">\n"
+                 f"<tr><th>{html.escape(labels['language_counts_class_column'])}</th>"
+                 f"<th>{html.escape(labels['language_counts_errors_column'])}</th></tr>\n" + "\n".join(rows) + "\n</table>")
+    if not doc.get("complete", True):
+        pages = ", ".join(str(number) for number in doc.get("pages_not_run", []))
+        parts.append("<p>" + html.escape(labels["language_counts_incomplete"].replace("{pages}", pages)) + "</p>")
     return "\n".join(parts)
 
 

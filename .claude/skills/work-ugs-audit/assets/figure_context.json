@@ -1,0 +1,9 @@
+{
+  "provenance": "Written by the session 2026-12-11 (Issue #126, plan 44 Task 2b to 2d) from the owner's words of 2026-12-07 to 2026-12-10: the words with which a report cites a figure, a table or an equation, the forms that cite several, and the words that point to the element below. The figure and table words are read from figure-review's element_markers.json; the lists here are starting values to be extended by the owner after a real run.",
+  "equation_prefixes": ["Équation", "Equation", "Éq.", "Eq.", "Éq", "Eq"],
+  "plural_suffixes": ["s", "x"],
+  "and_words": ["et", "and", "&", ","],
+  "range_words": ["à", "a", "to", "-", "–", "through"],
+  "below_words": ["ci-dessous", "ci dessous", "suivant", "suivante", "qui suit", "ci-après", "below", "following", "that follows", "shown next"],
+  "above_words": ["ci-dessus", "ci dessus", "précédent", "précédente", "above", "previous"]
+}

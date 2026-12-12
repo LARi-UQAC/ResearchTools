@@ -181,7 +181,15 @@
               "minimum": 1
             },
             "code": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "O",
+                "G",
+                "V",
+                "S",
+                "P",
+                "C"
+              ]
             },
             "quote": {
               "type": "string"
@@ -344,6 +352,305 @@
           "close",
           "weak"
         ]
+      }
+    }
+  },
+  "sections_uncovered": {
+    "type": "object",
+    "required": [
+      "item",
+      "match"
+    ],
+    "properties": {
+      "item": {
+        "type": "string"
+      },
+      "match": {
+        "type": "string",
+        "enum": [
+          "close",
+          "weak"
+        ]
+      }
+    }
+  },
+  "equation_transcribe": {
+    "type": "object",
+    "required": [
+      "equations",
+      "extra"
+    ],
+    "properties": {
+      "equations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "latex",
+            "number"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "latex": {
+              "type": "string"
+            },
+            "number": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "extra": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "latex",
+            "number",
+            "after_text"
+          ],
+          "properties": {
+            "latex": {
+              "type": "string"
+            },
+            "number": {
+              "type": "string"
+            },
+            "after_text": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "equation_check": {
+    "type": "object",
+    "required": [
+      "checks"
+    ],
+    "properties": {
+      "checks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "matches"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "matches": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "review_chunk": {
+    "type": "object",
+    "required": [
+      "findings",
+      "cohesion",
+      "project_management"
+    ],
+    "properties": {
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "check",
+            "verdict",
+            "element",
+            "page",
+            "place",
+            "note"
+          ],
+          "properties": {
+            "check": {
+              "type": "string"
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "sound",
+                "doubtful",
+                "wrong",
+                "unclear"
+              ]
+            },
+            "element": {
+              "type": "string"
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "place": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "cohesion": {
+        "type": "string"
+      },
+      "project_management": {
+        "type": "object",
+        "required": [
+          "positive",
+          "improve"
+        ],
+        "properties": {
+          "positive": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "improve": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "review_element": {
+    "type": "object",
+    "required": [
+      "findings",
+      "coherence"
+    ],
+    "properties": {
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "check",
+            "verdict",
+            "element",
+            "page",
+            "place",
+            "note"
+          ],
+          "properties": {
+            "check": {
+              "type": "string"
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "sound",
+                "doubtful",
+                "wrong",
+                "unclear"
+              ]
+            },
+            "element": {
+              "type": "string"
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "place": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "coherence": {
+        "type": "string",
+        "enum": [
+          "sound",
+          "doubtful",
+          "wrong",
+          "unclear"
+        ]
+      },
+      "explained": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no",
+          "unclear"
+        ]
+      }
+    }
+  },
+  "review_confirm": {
+    "type": "object",
+    "required": [
+      "verdicts"
+    ],
+    "properties": {
+      "verdicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "verdict",
+            "reason"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "agree",
+                "disagree"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "review_summary": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    }
+  },
+  "review_audit": {
+    "type": "object",
+    "required": [
+      "notes"
+    ],
+    "properties": {
+      "notes": {
+        "type": "string"
       }
     }
   }

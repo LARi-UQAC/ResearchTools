@@ -33,7 +33,9 @@ import report_prepare
 from rubric_check import validate as validate_rubric, RubricError
 from ugs_grade import normalize_rubric
 import rubric_split
-from ugs_run import STEPS, run_report, prepare_report_sections
+from ugs_run import STEPS, DEFAULT_LANGUAGE, run_report, prepare_report_sections
+import page_coverage
+import ugs_equations
 import ugs_sections
 from ugs_blocked import blocked_lines, format_entry
 import ugs_preflight
@@ -60,11 +62,12 @@ CRITERIA_FILE = _SKILLS / "figure-review" / "assets" / "figure_criteria.json"
 LANGUAGE_TABLE = _SKILLS / "language-review" / "assets" / "language_categories.json"
 WORK_FOLDER_NAME = "_correction"
 SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections",
-                "sections_similar"]
-STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor"}
+                "sections_similar", "sections_uncovered", "equation_transcribe", "equation_check", "review_chunk", "review_element",
+                "review_confirm", "review_summary", "review_audit"]
+STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor", "equations": "vision"}
 SECTIONS_MAP_NAME = "sections_map.md"
 SECTION_STEPS = ("grade", "audit", "assemble")  # the steps that read the sections of a report
-ASSIGN_RE = re.compile(r"^(R\d+):(I\d+)=(S\d+|none)$")
+ASSIGN_RE = re.compile(r"^(R\d+):(I\d+)=(S\d+(?:,S\d+)*|none)$")
 TEXT_RUBRIC_SUFFIXES = (".md", ".txt", ".pdf")
 REQUIRED_CONFIG_KEYS = [
     "driver.unreachable_retries", "driver.unreachable_pause_s",
@@ -1007,6 +1010,9 @@ def cmd_run(args, call, fetch, window, count) -> int:
               "continued_from": getattr(args, "continued_from", None), **record_probe}
     try:
         if only_steps is None or set(only_steps) & set(SECTION_STEPS):
+            # Plan 44 Task 0b: the equations are made exact in the page text before the sections are located and graded.
+            # a report with no page to settle prints nothing, so the lines of a run keep their exact form
+            _show_equations([s for s in _settle_equations(work, reports, wanted, ids, calls["equations"], ctx) if s["pages"]])
             # Plan 41 (owner, 2026-12-07): before any grading the owner sees the section of every item, and an item with
             # no section is confirmed or assigned first. Nothing is graded while a report waits for that.
             summaries = _settle_sections(work, wanted, current, rubric, calls["grade"], ctx)
@@ -1015,8 +1021,8 @@ def cmd_run(args, call, fetch, window, count) -> int:
             if waiting:
                 record["stopped_at"] = {"report": waiting[0]["report_id"], "step": "sections", "kind": "needs_review"}
                 raise DriverError(
-                    "sections-review: " + "; ".join(f"{s['report_id']} ({', '.join(s['unresolved'])})" for s in waiting)
-                    + f" have no section. Read loop-{current}/{SECTIONS_MAP_NAME} in the work folder, then run "
+                    "sections-review: " + "; ".join(_waiting_text(s) for s in waiting)
+                    + f" need the owner. Read loop-{current}/{SECTIONS_MAP_NAME} in the work folder, then run "
                       "`sections --assign R01:I05=S12` to give an item a heading and `sections --confirm` to accept "
                       "the rest, and run the same command again")
         for position, report_id in enumerate(wanted, start=1):
@@ -1054,6 +1060,7 @@ def cmd_run(args, call, fetch, window, count) -> int:
             states = list(result["steps"].values())
             line = {"report_id": report_id, "status": result["status"], "done": states.count("done"),
                     "blocked": states.count("blocked")}
+            line.update(_coverage_fields(work, report_id, current))
             if "reason" in result:  # a report refused by its own pages or language: named, the batch goes on
                 line["reason"] = result["reason"]
             _emit(line)
@@ -1100,7 +1107,7 @@ def _parse_assignments(values: Optional[List[str]], ids: Dict[str, str], wanted:
     for value in values or []:
         match = ASSIGN_RE.match(value)
         if not match:
-            raise DriverError("an assignment must look like R01:I05=S12, or R01:I05=none")
+            raise DriverError("an assignment must look like R01:I05=S12, R01:I05=S12,S75 (several headings) or R01:I05=none")
         report_id, item_id, target = match.groups()
         if report_id not in ids:
             raise DriverError(f"unknown report id {report_id}")
@@ -1109,6 +1116,158 @@ def _parse_assignments(values: Optional[List[str]], ids: Dict[str, str], wanted:
         if found.setdefault(report_id, {}).setdefault(item_id, target) != target:
             raise DriverError(f"two different headings for {report_id}:{item_id}")
     return found
+
+
+def _coverage_fields(work: Path, report_id: str, loop: int) -> dict:
+    """
+    Purpose: The page counts of the line of a report (plan 43 task 4): content pages, pages an item used, pages none used
+        and their ranges. Page numbers only, so the line holds no text of the report.
+    Inputs:
+        work (Path): the work folder.
+        report_id (str): the report.
+        loop (int): the loop.
+    Outputs:
+        dict: content_pages, covered_pages, uncovered_pages, uncovered_ranges; or `coverage_error` naming the item and
+        pages of a section that was not sent; empty when the files to read do not exist yet (the report stopped early).
+    """
+    try:
+        document = page_coverage.build_document(work, report_id, loop)
+    except page_coverage.PageNotSentError as error:
+        return {"coverage_error": str(error)}
+    except page_coverage.CoverageError:
+        return {}
+    return {"content_pages": document["content_pages"], "covered_pages": document["covered_pages"],
+            "uncovered_pages": document["uncovered_pages"], "uncovered_ranges": document["uncovered_ranges"]}
+
+
+FIT_KEYS = ("max_long_edge", "photo_colors", "jpeg_quality")
+
+
+def _equation_inputs() -> tuple:
+    """
+    Purpose: Read the settings, the symbol map and the image settings the equation step needs (data, R0 and R6).
+    Inputs:
+        None.
+    Outputs:
+        tuple: (settings of ugs_equations.load_settings, the symbol map, the image settings of the figure criteria).
+    Raises:
+        DriverError: a setting or a data file is missing (named).
+    """
+    try:
+        settings = ugs_equations.load_settings()
+        symbols = ugs_equations.load_symbols()
+        extraction = load_criteria(CRITERIA_FILE)["extraction"]
+        fit = {key: extraction[key]["value"] for key in FIT_KEYS}
+    except (ugs_equations.EquationsError, KeyError) as error:
+        raise DriverError(f"equation step: {error}") from None
+    return settings, symbols, fit
+
+
+def _settle_equations(work: Path, reports: Path, wanted: List[str], ids: Dict[str, str], call: Callable, ctx: StepContext,
+                      only_pages: Optional[List[int]] = None) -> List[dict]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Make the equations of every wanted report exact in its page text (plan 44 Task 0b) before the sections are located:
+        the vision role reads each page that has an equation, and the page files are rewritten (the originals kept once).
+
+    Details:
+        A report already settled (equations.json complete) is skipped with no model call, and so is a report whose
+        pages have no equation. A report with no metadata is skipped, as the step has no page kinds to read.
+
+    Inputs:
+        work (Path): the work folder.
+        reports (Path): the reports folder, where the PDFs are.
+        wanted (list): the report ids.
+        ids (dict): report id to its PDF file name.
+        call (Callable): the vision call, call(prompt, schema, images=None) -> dict.
+        ctx (StepContext): the step context.
+        only_pages (list or None): restrict the step to these pages (a measure on one page).
+
+    Outputs:
+        summaries (list): per report the counts of ugs_equations.counts and `status` (done or not_run).
+
+    Raises:
+        NotRun: a vision call could not run (the step stays open, a resume asks again).
+        DriverError: a setting or a data file is missing.
+    --------------------------------------------------------------------------
+    """
+    settings, symbols, fit = _equation_inputs()
+    summaries = []
+    for report_id in wanted:
+        saved = ugs_equations.load_document(work / report_id / ugs_equations.EQUATIONS_NAME)
+        if only_pages is None and saved.get("complete"):
+            summaries.append(dict(ugs_equations.counts(saved), report_id=report_id, status="done"))
+            continue
+        try:
+            language = page_coverage.report_kinds(work, report_id)["meta"].get("language", DEFAULT_LANGUAGE)
+            document = ugs_equations.settle_report(work, report_id, reports / ids[report_id], call, ctx, language, settings,
+                                                   symbols, fit, only_pages,
+                                                   lambda number, record: _say(f"{report_id}  equations  p{number}: "
+                                                                               f"{len(record.get('equations', []))} equations, {record['status']}"))
+        except page_coverage.CoverageError:
+            continue  # no report_meta.json: an old folder, nothing to read
+        summaries.append(dict(ugs_equations.counts(document), report_id=report_id,
+                              status="done" if document["complete"] else "not_run"))
+    return summaries
+
+
+def _show_equations(summaries: List[dict]) -> None:
+    """Print one JSON line per report: the counts of the equation step, ids and numbers only."""
+    for summary in summaries:
+        _emit({"report_id": summary["report_id"], "step": "equations", **{k: v for k, v in summary.items() if k != "report_id"}})
+
+
+def cmd_equations(args, call, window, count) -> int:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Run the equation step alone (plan 44 Task 0b): the vision role makes the equations of the reports exact in their
+        page text, and `--pages 13` restricts it to some pages, to measure one page before a full run.
+
+    Inputs:
+        args (Namespace): `work`, `reports` (default the folder that holds the work folder), `only`, `pages` (a comma list),
+            `dry_run`.
+        call, window, count: injected (tests), or None.
+
+    Outputs:
+        code (int): 0 when every page asked was answered, 1 when a page did not run.
+
+    Raises:
+        DriverError: a refusal (not a prepared folder, an unknown report, a bad page list).
+        NotRun: a vision call could not run.
+    --------------------------------------------------------------------------
+    """
+    config = _load_config()
+    work = _work_dir(Path(args.work))
+    reports = Path(args.reports) if args.reports else work.parent
+    ids = _read_json(work / report_prepare.IDS_FILE_NAME, "id map")
+    wanted = sorted(ids) if not args.only else [args.only]
+    if any(report_id not in ids for report_id in wanted):
+        raise DriverError("unknown report id")
+    try:
+        only_pages = [int(part) for part in args.pages.split(",")] if args.pages else None
+    except ValueError:
+        raise DriverError("--pages must be a comma list of page numbers, for example 13,14") from None
+    if args.dry_run:
+        _emit({"dry_run": True, "step": "equations", "reports": len(wanted), "only": args.only, "pages": only_pages})
+        return EXIT_OK
+    model_call, model_window, model_count = _inputs(call, window, count, config, work)
+    ctx = _context(config, model_window, model_count, None)
+    vision_call = lambda prompt, schema, images=None: model_call("vision", prompt, schema, images)  # noqa: E731
+    summaries = _settle_equations(work, reports, wanted, ids, vision_call, ctx, only_pages)
+    _show_equations(summaries)
+    return EXIT_OK if all(summary["status"] == "done" for summary in summaries) else EXIT_NOT_RUN
+
+
+def _waiting_text(summary: dict) -> str:
+    """One report of the sections-review message: its items with no section and its pages no item holds, as ids and numbers."""
+    parts = []
+    if summary["unresolved"]:
+        parts.append("items " + ", ".join(summary["unresolved"]))
+    if summary.get("uncovered"):
+        parts.append("pages " + page_coverage.page_ranges(summary["uncovered"]))
+    return f"{summary['report_id']} ({'; '.join(parts)})"
 
 
 def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, call: Callable, ctx: StepContext,
@@ -1175,10 +1334,14 @@ def _sections_map_text(work: Path, loop: int, rubric: dict, ids: Dict[str, str])
         except (OSError, ValueError):
             continue
         left = ugs_sections.unresolved(result)
-        state = "ok" if not left else ("needs review" if ugs_sections.needs_review(result) else "confirmed")
+        unused = ugs_sections.uncovered_pages(result)
+        state = "ok" if not left and not unused else ("needs review" if ugs_sections.needs_review(result) else "confirmed")
         if left and example is None and ugs_sections.needs_review(result):
             guess = result["items"][left[0]].get("suggestion")
             example = f"{report_id}:{left[0]}={guess['title_id'] if guess else 'none'}"
+        elif unused and example is None and ugs_sections.needs_review(result):
+            block = result["uncovered"]
+            example = f"{report_id}:<item>=<its heading>,{block['headings'][0] if block['headings'] else '<heading>'}"
         blocks.append(f"## {report_id} ({state})\n\n{ugs_sections.render_map(result, rubric)}\n\n"
                       f"Headings\n\n{ugs_sections.render_headings(result)}\n")
     head = [f"# Sections of each report, loop {loop}", "",
@@ -1223,6 +1386,8 @@ def _show_sections(work: Path, loop: int, rubric: dict, ids: Dict[str, str], sum
             continue
         line = {"report_id": summary["report_id"], "step": "sections", "status": summary["status"],
                 "unresolved": summary["unresolved"]}
+        if summary.get("uncovered"):
+            line["uncovered_pages"] = page_coverage.page_ranges(summary["uncovered"])  # page numbers only (plan 43)
         if summary["status"] == "failed":
             line["reason"] = summary["reason"]
         else:
@@ -1532,6 +1697,12 @@ def _parser() -> argparse.ArgumentParser:
     sec.add_argument("--confirm", action="store_true",
                      help="accept the items that have no section as they are: they stay blocked by name")
     sec.add_argument("--plain", action="store_true", help="print the map for a person instead of only the JSON lines")
+    equations = sub.add_parser("equations", help="make the equations of each report exact in its page text with the vision "
+                                                 "role; --pages 13 measures one page first")
+    equations.add_argument("--work", required=True)
+    equations.add_argument("--reports", default=None, help="the reports folder; default the folder that holds the work folder")
+    equations.add_argument("--only", default=None)
+    equations.add_argument("--pages", default=None, help="a comma list of page numbers, for example 13,14")
     batch = sub.add_parser("batch")
     batch.add_argument("--work", required=True)
     batch.add_argument("--loop", type=int, required=True)
@@ -1548,7 +1719,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument("--type", default=None, help="required for a new work folder")
     auto.add_argument("--work", default=None)
     auto.add_argument("--ignore-gpu", action="store_true", help="go on when another program holds the graphics card")
-    for command in (prep, run, sec, batch, status, auto, pre):
+    for command in (prep, run, sec, equations, batch, status, auto, pre):
         command.add_argument("--dry-run", action="store_true")
         command.add_argument("--json", action="store_true", help="the output is always JSON lines")
     return parser
@@ -1622,6 +1793,8 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
             return cmd_run(args, call, fetch, window, count)
         if args.command == "sections":
             return cmd_sections(args, call, window, count)
+        if args.command == "equations":
+            return cmd_equations(args, call, window, count)
         if args.command == "preflight":
             return cmd_preflight(args, call, window, count)
         if args.command == "auto":

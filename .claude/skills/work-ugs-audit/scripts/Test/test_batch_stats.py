@@ -165,8 +165,29 @@ class TestBatchStats(unittest.TestCase):
             batch_stats.write_grades_csv(totals, rubric, csv_path)
             content = csv_path.read_text()
             lines = content.strip().split("\n")
-            self.assertEqual(lines[0], "report_id,I01,I02,total,percent,complete")
-            self.assertEqual(lines[1], "R01,4.4,4.4,8.8,88.0,True")
+            self.assertEqual(lines[0], "report_id,I01,I02,total,percent,complete,language_penalty_percent,total_after_penalty")
+            self.assertEqual(lines[1], "R01,4.4,4.4,8.8,88.0,True,,")
+
+    def test_grades_csv_carries_the_total_before_and_the_total_after_the_language_penalty(self):
+        # Plan 42 part C: the sheet keeps both totals; a report with no penalty computed leaves the two columns empty.
+        rubric = {"items": [{"id": "I01", "title": "Item 1"}]}
+        totals = [{"report_id": "R01", "total": "20.58", "percent": 84.0, "complete": True, "by_item": {"I01": "20.58"},
+                   "language_penalty_percent": 5, "language_penalty_points": "1.23", "total_after_penalty": "19.35"},
+                  {"report_id": "R02", "total": "18", "percent": 73.5, "complete": True, "by_item": {"I01": "18"},
+                   "language_penalty_percent": None, "language_penalty_points": None, "total_after_penalty": None}]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = Path(tmpdir) / "grades.csv"
+            batch_stats.write_grades_csv(totals, rubric, csv_path)
+            lines = csv_path.read_text().strip().split("\n")
+        self.assertEqual(lines[1], "R01,20.58,20.58,84.0,True,5,19.35")
+        self.assertEqual(lines[2], "R02,18,18,73.5,True,,")
+
+    def test_the_batch_statistics_judge_the_total_before_the_penalty(self):
+        # Decision 4 of plan 42: the calibration judges the grader, the penalty is a fixed rule.
+        targets = {"target_mean": 70, "target_sd": 10, "mean_tolerance": 5, "sd_tolerance": 3, "max_loops": 2}
+        plain = [{"report_id": "R01", "percent": 80.0, "complete": True}, {"report_id": "R02", "percent": 60.0, "complete": True}]
+        penalised = [dict(t, language_penalty_percent=10, total_after_penalty="1", language_penalty_points="2.45") for t in plain]
+        self.assertEqual(batch_stats.analyze(plain, targets, 2.0), batch_stats.analyze(penalised, targets, 2.0))
 
     def test_render_report_raises_on_a_missing_key(self):
         values = {"loop": 1}

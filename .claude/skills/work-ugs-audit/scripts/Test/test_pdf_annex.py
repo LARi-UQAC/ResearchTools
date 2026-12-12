@@ -1,4 +1,5 @@
 import contextlib
+import html
 import io
 import json
 import sys
@@ -424,6 +425,128 @@ class TestEveryGradeCodeHasALabel(unittest.TestCase):
         labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "en")
         with self.assertRaises(pdf_annex.AnnexError):
             pdf_annex._validation_text("no_such_code", labels)
+
+
+class TestLanguageCountTable(unittest.TestCase):
+    """Plan 42 part C (owner, 2026-12-07): the annex ends with the table of the language errors by class, their total,
+    the pages judged, the average per page and the penalty. Numbers only, fictitious (R34)."""
+
+    CLASS_LABELS = {"fr": {"O": "Orthographe d'usage", "G": "Orthographe grammaticale", "V": "Vocabulaire",
+                           "S": "Syntaxe et construction", "P": "Ponctuation", "C": "Cohésion"},
+                    "en": {"O": "Usage spelling", "G": "Grammatical spelling", "V": "Vocabulary",
+                           "S": "Syntax and construction", "P": "Punctuation", "C": "Cohesion"}}
+
+    def doc(self, **over):
+        base = {"by_class": {"O": 2, "G": 3, "V": 0, "S": 1, "P": 4, "C": 0}, "total": 10, "pages_judged": 5,
+                "pages_not_run": [], "average": 2.0, "complete": True, "penalty_percent": 5, "penalty_points": "1.23",
+                "total_after_penalty": "19.35", "maximum": "24.5"}
+        base.update(over)
+        return base
+
+    def render(self, doc, language="fr"):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, language)
+        return pdf_annex.render_language_count(doc, self.CLASS_LABELS[language], labels)
+
+    def test_the_six_classes_are_rows_in_the_order_of_the_table_with_their_counts(self):
+        text = self.render(self.doc())
+        positions = [text.index(html.escape(label) + " (") for label in self.CLASS_LABELS["fr"].values()]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("Orthographe d&#x27;usage (O)</td><td>2</td>", text)
+        self.assertIn("Ponctuation (P)</td><td>4</td>", text)
+        self.assertIn("Vocabulaire (V)</td><td>0</td>", text)
+
+    def test_the_total_the_pages_the_average_and_the_penalty_are_shown_in_french(self):
+        text = self.render(self.doc())
+        for expected in ("Total des erreurs", ">10<", "Pages jugées", ">5<", "Moyenne par page", "2.0",
+                         "5 % de la grille (1.23 points)", "Total après pénalité", "19.35"):
+            self.assertIn(expected, text)
+
+    def test_the_english_table_has_the_english_labels_and_the_english_penalty_sentence(self):
+        text = self.render(self.doc(), "en")
+        for expected in ("Language errors by class", "Usage spelling (O)", "Pages judged", "Average per page",
+                         "5 percent of the grid (1.23 points)", "Total after penalty"):
+            self.assertIn(expected, text)
+        self.assertNotIn("Orthographe", text)
+
+    def test_an_incomplete_count_names_the_pages_not_run_and_shows_no_penalty(self):
+        text = self.render(self.doc(complete=False, pages_not_run=[3, 4], penalty_percent=None, penalty_points=None,
+                                    total_after_penalty=None))
+        self.assertIn("3, 4", text)
+        self.assertIn("aucune pénalité", text)
+        self.assertNotIn("de la grille", text)
+        self.assertNotIn("Total après pénalité", text)
+
+    def test_a_count_with_no_page_judged_shows_a_dash_for_the_average(self):
+        text = self.render(self.doc(complete=False, pages_judged=0, pages_not_run=[1, 2], average=None, total=0,
+                                    by_class={"O": 0, "G": 0, "V": 0, "S": 0, "P": 0, "C": 0}, penalty_percent=None,
+                                    penalty_points=None, total_after_penalty=None))
+        self.assertIn("<td>-</td>", text)
+        self.assertIn("1, 2", text)
+
+    def test_no_document_gives_nothing(self):
+        self.assertEqual(self.render(None), "")
+
+    def test_a_zero_penalty_is_shown_as_zero_not_as_missing(self):
+        text = self.render(self.doc(penalty_percent=0, penalty_points="0.00", total_after_penalty="20.58"))
+        self.assertIn("0 % de la grille (0.00 points)", text)
+
+    def test_a_class_without_a_label_is_refused_by_name(self):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "fr")
+        broken = dict(self.CLASS_LABELS["fr"])
+        del broken["V"]
+        with self.assertRaises(pdf_annex.AnnexError) as caught:
+            pdf_annex.render_language_count(self.doc(), broken, labels)
+        self.assertIn("V", str(caught.exception))
+
+    def test_every_label_of_the_table_exists_in_both_languages_of_the_labels_file(self):
+        data = json.loads(pdf_annex.DEFAULT_LABELS.read_text(encoding="utf-8"))
+        for language in ("fr", "en"):
+            for key in pdf_annex.LANGUAGE_COUNT_KEYS:
+                self.assertTrue(data[language][key].strip(), f"{language}.{key}")
+        broken = json.loads(json.dumps(data))
+        del broken["fr"]["language_counts_title"]
+        path = Path(tempfile.mkdtemp()) / "labels.json"
+        path.write_text(json.dumps(broken), encoding="utf-8")
+        with self.assertRaises(pdf_annex.AnnexError) as caught:
+            pdf_annex.load_labels(path, "fr")
+        self.assertIn("language_counts_title", str(caught.exception))
+
+
+class TestPageCoverageRow(unittest.TestCase):
+    """Plan 43 task 4 (owner, 2026-12-07): one more row of the checks table: content pages, pages evaluated, pages not
+    evaluated, numbers only, in both languages."""
+
+    ROW = {"id": "page_coverage", "status": "not_ok",
+           "detail": {"content_pages": 89, "evaluated_pages": 83, "not_evaluated": [90, 91, 92, 93, 94, 95]}}
+
+    def test_the_row_prints_the_three_numbers_in_french_and_in_english(self):
+        for language, words in (("fr", ("Pages de contenu", "Pages évaluées", "Pages non évaluées")),
+                                ("en", ("Content pages", "Pages evaluated", "Pages not evaluated"))):
+            with self.subTest(language=language):
+                labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, language)
+                text = html.unescape(pdf_annex.render_checks([self.ROW], labels))
+                for word in words:
+                    self.assertIn(word, text)
+                self.assertIn("89", text)
+                self.assertIn("83", text)
+                self.assertIn("90, 91, 92, 93, 94, 95", text)
+
+    def test_a_complete_row_names_no_page(self):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "en")
+        row = {"id": "page_coverage", "status": "ok",
+               "detail": {"content_pages": 89, "evaluated_pages": 89, "not_evaluated": []}}
+        text = pdf_annex.render_checks([row], labels)
+        self.assertNotIn("Pages not evaluated", text)
+
+    def test_the_label_of_the_row_is_required_in_both_languages(self):
+        data = json.loads(pdf_annex.DEFAULT_LABELS.read_text(encoding="utf-8"))
+        broken = json.loads(json.dumps(data))
+        del broken["en"]["check_values"]["page_coverage"]
+        path = Path(tempfile.mkdtemp()) / "labels.json"
+        path.write_text(json.dumps(broken), encoding="utf-8")
+        with self.assertRaises(pdf_annex.AnnexError) as caught:
+            pdf_annex.load_labels(path, "en")
+        self.assertIn("page_coverage", str(caught.exception))
 
 
 if __name__ == "__main__":

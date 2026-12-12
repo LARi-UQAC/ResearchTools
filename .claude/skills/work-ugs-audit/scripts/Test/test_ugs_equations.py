@@ -1,0 +1,194 @@
+"""
+Offline tests of ugs_equations.py (Issue #126, plan 44 Task 0b, owner 2026-12-09): the vision role transcribes the
+equations of a page, a LaTeX replaces the text-layer string only when it is sane, agrees with it and a second look agrees.
+The model call is injected and the page structure is fictitious, so no model and no PDF are needed. Fictitious text (R34).
+Written before the module, so every test fails until it exists (R20).
+"""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import ugs_equations
+from ugs_bridge import NotRun
+from ugs_text import StepContext
+
+SKILL = Path(__file__).resolve().parent.parent.parent
+PROMPTS = {name: (SKILL / "prompts" / f"{name}.md").read_text(encoding="utf-8") for name in ("equation_transcribe", "equation_check")}
+SCHEMAS = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))
+SETTINGS = {"math_fonts": ["CambriaMath"], "symbol_fonts": ["Symbol"], "min_math_share": 0.5, "group_gap_pt": 2.0,
+            "mark_size_tolerance_pt": 4.0, "right_zone_ratio": 0.8, "max_number": 1000,
+            "min_agreement": 0.8, "max_latex_chars": 3000, "max_length_ratio": 2.0, "dpi": 150}
+SYMBOLS = ugs_equations.load_symbols()
+MARK = "**==> picture [{w} x {h}] intentionally omitted <==**"
+
+
+def math_line(text, y0, y1, x0=200.0, x1=400.0, font="CambriaMath"):
+    return {"bbox": [x0, y0, x1, y1], "spans": [{"text": text, "font": font, "bbox": [x0, y0, x1, y1]}]}
+
+
+def text_line(text, y0):
+    return {"bbox": [90.0, y0, 520.0, y0 + 12], "spans": [{"text": text, "font": "TimesNewRoman", "bbox": [90.0, y0, 520.0, y0 + 12]}]}
+
+
+def page(lines):
+    return {"width": 612.0, "height": 792.0, "blocks": [{"type": 0, "lines": lines}]}
+
+
+class Call:
+    """A scripted vision call: the answers are queued, the prompts and images kept."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.prompts, self.images = [], []
+
+    def __call__(self, prompt, schema, images=None):
+        self.prompts.append(prompt)
+        self.images.append(images)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def make_ctx(retries=1):
+    return StepContext(prompts=dict(PROMPTS), schemas={k: SCHEMAS[k] for k in ("equation_transcribe", "equation_check")}, levels={},
+                       window_tokens=1000, reserve_tokens=100, count=lambda s: 10, grade_retries=retries, audit_retries=retries,
+                       min_word_len=3)
+
+
+def transcription(*equations, extra=()):
+    return {"equations": [{"index": i, "latex": latex, "number": number} for i, latex, number in equations], "extra": list(extra)}
+
+
+def checks(*pairs):
+    return {"checks": [{"index": i, "matches": m} for i, m in pairs]}
+
+
+PAGE = page([text_line("The model is given below.", 60), math_line("a = b + c", 100, 113, 200, 288),
+             text_line("where a is the gain.", 130), math_line("y = k x", 160, 173, 200, 270)])
+MD = ("The model is given below.\n\n" + MARK.format(w=86, h=11) + "\n\nwhere a is the gain.\n\n" + MARK.format(w=68, h=11))
+
+
+class MeasureTests(unittest.TestCase):
+
+    def test_the_same_equation_agrees_fully_and_a_fraction_agrees_with_its_text_layer_order(self):
+        self.assertEqual(ugs_equations.agreement("a = b + c", "a = b + c", SYMBOLS), 1.0)
+        self.assertGreater(ugs_equations.agreement("a b", r"\frac{a}{b}", SYMBOLS), 0.9)
+        self.assertGreater(ugs_equations.agreement("\u03b1 = \u03b2", r"\alpha = \beta", SYMBOLS), 0.9)
+
+    def test_a_transcription_that_keeps_only_the_last_term_of_a_three_part_equality_disagrees(self):
+        self.assertLess(ugs_equations.agreement("a = b + c = d + e", "= d + e", SYMBOLS), 0.8)
+
+    def test_an_empty_or_too_long_or_inflated_transcription_is_not_sane(self):
+        self.assertFalse(ugs_equations.sane("a = b", "  ", SETTINGS, SYMBOLS))
+        self.assertFalse(ugs_equations.sane("a = b", "x" * 4000, SETTINGS, SYMBOLS))
+        self.assertFalse(ugs_equations.sane("a = b", "a = b + c + d + e + f + g", SETTINGS, SYMBOLS))
+        self.assertTrue(ugs_equations.sane("a b", r"\frac{a}{b}", SETTINGS, SYMBOLS))
+
+    def test_the_symbol_map_and_settings_ship_with_their_keys(self):
+        self.assertEqual(SYMBOLS["alpha"], "\u03b1")
+        settings = ugs_equations.load_settings()
+        for key in ("min_agreement", "max_latex_chars", "max_length_ratio", "dpi", "math_fonts"):
+            self.assertIn(key, settings)
+
+
+class PageTests(unittest.TestCase):
+
+    def settle(self, call, md=MD, retries=1, dict_page=PAGE):
+        return ugs_equations.settle_page(dict_page, 13, md, "image.png", call, make_ctx(retries), "en", SETTINGS, SYMBOLS)
+
+    def test_a_transcription_that_agrees_and_is_confirmed_replaces_the_text_layer_string(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, True)))
+        md, record = self.settle(call)
+        self.assertIn("[equation p13 #1] a = b + c", md)
+        self.assertEqual([e["status"] for e in record["equations"]], ["verified", "verified"])
+        self.assertEqual(record["equations"][1]["before"], "y = k x")
+        self.assertEqual(record["equations"][1]["after"], "y = kx")
+        self.assertEqual(len(call.prompts), 2)
+
+    def test_a_transcription_that_disagrees_keeps_the_text_layer_string_and_is_flagged(self):
+        call = Call(transcription((1, "= b + c", ""), (2, "y = kx", "")), checks((2, True)))
+        md, record = self.settle(call)
+        self.assertIn("[equation p13 #1] a = b + c", md)  # the text layer string
+        self.assertEqual(record["equations"][0]["status"], "needs_review")
+        self.assertEqual(record["equations"][0]["latex"], "= b + c")
+        self.assertEqual(record["equations"][1]["status"], "verified")
+
+    def test_a_second_look_that_disagrees_reverts_the_equation_to_the_text_layer_string(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, False)))
+        md, record = self.settle(call)
+        self.assertIn("[equation p13 #2] y = k x", md)
+        self.assertEqual(record["equations"][1]["status"], "needs_review")
+
+    def test_no_second_look_is_asked_when_nothing_passed_the_first_checks(self):
+        call = Call(transcription((1, "zzz", ""), (2, "qqq", "")))
+        md, record = self.settle(call)
+        self.assertEqual(len(call.prompts), 1)
+        self.assertEqual({e["status"] for e in record["equations"]}, {"needs_review"})
+
+    def test_an_equation_seen_only_by_the_model_is_added_after_its_line_and_marked_vision_only(self):
+        extra = {"latex": "z = 2", "number": "4", "after_text": "where a is the gain."}
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", ""), extra=[extra]), checks((1, True), (2, True)))
+        md, record = self.settle(call)
+        self.assertIn("where a is the gain.\n[equation p13 #3] z = 2", md)
+        self.assertEqual(record["equations"][2]["status"], "vision_only")
+        self.assertEqual(record["equations"][2]["number_model"], "4")
+
+    def test_a_number_the_model_reads_and_the_text_layer_lacks_is_reported_apart(self):
+        call = Call(transcription((1, "a = b + c", "(2)"), (2, "y = kx", "")), checks((1, True), (2, True)))
+        _, record = self.settle(call)
+        self.assertEqual((record["equations"][0]["number_layer"], record["equations"][0]["number_model"]), (None, "(2)"))
+
+    def test_the_prompt_lists_the_equations_and_the_page_image_is_sent(self):
+        call = Call(transcription((1, "a", ""), (2, "b", "")))
+        self.settle(call)
+        self.assertIn("1: a = b + c", call.prompts[0])
+        self.assertEqual(call.images[0], ["image.png"])
+
+    def test_an_invalid_answer_is_asked_again_with_the_fault_then_the_page_is_not_run_and_unchanged(self):
+        call = Call({"equations": "x", "extra": []}, {"equations": [], "extra": 3})
+        md, record = self.settle(call)
+        self.assertEqual(md, MD)
+        self.assertEqual((record["status"], record["code"]), ("not_run", "invalid_answer"))
+        self.assertIn("refused", call.prompts[1])
+
+    def test_an_unknown_index_in_the_answer_is_refused(self):
+        call = Call(transcription((9, "a", "")), transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, True)))
+        _, record = self.settle(call)
+        self.assertEqual(record["status"], "done")
+
+    def test_a_retryable_refusal_is_asked_again_and_an_unretryable_one_propagates(self):
+        call = Call(NotRun("timeout", "slow"), transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, True)))
+        _, record = self.settle(call)
+        self.assertEqual(record["status"], "done")
+        with self.assertRaises(NotRun):
+            self.settle(Call(NotRun("unreachable", "down")))
+
+    def test_a_retryable_refusal_that_never_ends_raises_it(self):
+        with self.assertRaises(NotRun):
+            self.settle(Call(NotRun("timeout", "slow"), NotRun("timeout", "slow")))
+
+    def test_a_page_with_no_equation_and_no_candidate_asks_nothing_and_is_unchanged(self):
+        call = Call()
+        md, record = self.settle(call, md="Only text.", dict_page=page([text_line("Plain.", 10)]))
+        self.assertEqual((md, record, call.prompts), ("Only text.", {"status": "done", "equations": [], "candidates": 0}, []))
+
+    def test_a_second_pass_over_the_written_page_changes_nothing(self):
+        call = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, True)))
+        once, _ = self.settle(call)
+        again = Call(transcription((1, "a = b + c", ""), (2, "y = kx", "")), checks((1, True), (2, True)))
+        twice, _ = self.settle(again, md=once)
+        self.assertEqual(once, twice)
+
+    def test_the_counts_hold_numbers_only(self):
+        call = Call(transcription((1, "= b", ""), (2, "y = kx", "")), checks((2, True)))
+        _, record = self.settle(call)
+        numbers = ugs_equations.counts({"pages": {"13": record}})
+        self.assertEqual(numbers, {"pages": 1, "not_run": 0, "equations": 2, "verified": 1, "needs_review": 1, "vision_only": 0})
+
+
+if __name__ == "__main__":
+    unittest.main()

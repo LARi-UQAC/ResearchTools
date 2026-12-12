@@ -75,6 +75,25 @@ the count is `rejected_correct`. Findings dropped by a `spelling_only` page are 
 A comment written in another language than the report's is replaced by its label in the report language, counted as
 `comment_language_replaced` (`ugs_language.py`, Issue #126 plan 22).
 
+Language classes and penalty (owner, 2026-12-07, plan 42). Every language finding is classed by one of six codes of the
+shared table of `language-review` (scope `undergraduate`): O orthographe d'usage, G orthographe grammaticale, V
+vocabulaire (the word), S syntaxe et construction, P ponctuation (the sentence), C cohesion (the text). The model is shown
+them by level with a definition, the schema of its answer makes `code` an enum of the six, and a finding with another code
+is rejected. The old codes (SP, AG, PN, SST and the others) stay in the table for the research auditors and are never
+offered for a student report. A `spelling_only` page keeps the classes marked `spelling` (O and G). A sentence cut by a
+page break is completed at the bottom of its page with the start of the next page and the fragment at the top of the next
+page is dropped, so it is judged once and whole (`page_cut.py`, `assets/page_cut.json`, `language.cut_*` keys).
+The PDF note starts with the class, `<label> (<code>) : <text>` (`ugs_assemble.language_annotations`, formats in
+`annex_labels.json`). `language_count.py` counts the errors by class, the pages judged (the pages with a record), the
+average per page and chooses the band on the exact average (`assets/language_penalty.json`: under 1.5 none, from 1.5 2
+percent, from 2 5 percent, from 2.5 10 percent, an edge belongs to the higher band). The penalty is that percent of the
+maximum of the grid, read from the rubric of the report (10 percent of 24.5 is 2.45 points). `totals.json` keeps `total`
+and adds `language_penalty_percent`, `language_penalty_points` and `total_after_penalty` (never below 0); no item score
+changes, the batch statistics keep the total before the penalty, and `grades.csv` carries both. A page that did not run
+makes the count incomplete: no penalty, and the annex table says so. A `language.json` written with the old codes is
+refused with the remedy to run the language step again. The same count is written to `language_count.json` and printed
+as the last table of the annex.
+
 Grades. Each item of `grade.json` keeps every field the model gave, above all the score. The `validation` field holds
 `ok` or the code of the refusal (`quote_not_found`, `evidence_missing`, `score_above_max`, `unknown_status`, and the
 others of `GRADE_CODES` in `ugs_grade.py`). A refused proof keeps its score and counts in the totals, with its label in
@@ -118,6 +137,24 @@ assignments, and reopens the item, which is then graded on the section the profe
 this change has no `sections.json`: its audit locates then, and its annotations stay on the quotes. Measured 2026-12-07 on three
 real reports with the local grader: 9 to 12 of the 12 items got a section, the others were named blocks (`section_conflict`,
 `section_not_found`) for the professor.
+
+Page counter (owner, 2026-12-07, plan 43). A grade record names the pages shown to the model, `pages_sent`, and an
+audited record the pages the auditor was shown, `audit_pages_sent`; neither reaches the audit prompt. `page_coverage.py
+--work W --report R01 [--loop N] [--json]` reads `report_meta.json`, `sections.json`, `grade.json` and `language.json` and
+gives the same numbers on every run, with no model and no clock. Pages are sorted into excluded (the cover and the
+signature pages), front (the roles of `assets/page_coverage.json`: the contents and the lists), blank and content. A
+content page is covered when an item whose section is ok holds it and the record lists it in `pages_sent`; a record
+written before `pages_sent` existed has none, so its section pages are read and the item is listed under
+`records_without_pages_sent`. A page of a rated item's section that was not sent is a refusal (exit 2) naming the item and
+the pages. The language step is read against the pages it should have judged. Exit 0 every content page is covered and the
+language step missed none, 1 pages are listed, 2 refusal. When the sections are located, each heading that opens content no
+item holds gets one more question (`prompts/sections_uncovered.md`: which item does it belong to, `close` or `weak`): a
+`close` answer adds the heading to that item as one more range, a `weak` one is a suggestion in the map, and what stays
+uncovered makes the report `needs_review` like an item with no section. `sections --assign R01:I05=S12,S75` takes a list of
+headings, the first one gives the title the note sits on and the others are further ranges, and `sections --confirm` accepts
+the uncovered pages as they are. The run line of each report carries `content_pages`, `covered_pages`, `uncovered_pages` and
+`uncovered_ranges`, and the annex table of checks has a row `page_coverage` with the same numbers. Measured 2026-12-11 on
+the real R01: 95 pages, 1 excluded, 5 front, 89 content, pages 90 to 95 (the annexes after the references) held by no item.
 
 Confirmation before grading (owner, 2026-12-07, plan 41). `ugs_driver.py sections --work W [--only R] [--assign R01:I05=S12 ...]
 [--confirm] [--plain]` settles the sections of every report before any grading. It locates the reports that have no `sections.json`
@@ -209,6 +246,7 @@ text is recorded. `rt-observe` shows them as the steps of the role's lane.
 | `run --work DIR --continue` | after a crash or a reboot: restarts the stopped run at its most recent state, with the arguments saved in `run_state.json` (plan 30). Refused with `--loop`, `--only`, `--steps` or `--reports`, and without that file; the audit resumes at the first item not audited, and an unreachable model is retried by the driver itself (`driver.unreachable_retries`, `driver.unreachable_pause_s`) |
 | `batch --work DIR --loop N [--allow-third]` | spread of the totals against the calibration targets, opens the next loop when out of band |
 | `status --work DIR` | ledger counts and the first open step |
+| `equations --work DIR [--only R01] [--pages 13] [--dry-run]` | (owner, 2026-12-09, plan 44) makes the equations exact in the page text before the sections are located: they are listed from the math fonts of the PDF text layer (no model), the vision role transcribes each page's equations to LaTeX, and a transcription replaces the text-layer string only when it is sane, agrees with it and a second look agrees; otherwise the text-layer string stays and the equation is flagged `needs_review`. State in `R01/equations.json`, the original pages in `R01/equations_backup/`. `run` does this first; a page the model answers unusably is `not_run` and unchanged and the run goes on. Exit 1 when a page did not run |
 | `auto --reports DIR [--work DIR] [--type T] [--rubric FILE] [--ignore-gpu]` | the whole folder in one command (owner, 2026-11-28): checks the graphics card (another program than the model server is a refusal unless `--ignore-gpu`), prepares a new work folder (`--type` required then; the rubric defaults to `auto.rubric_name` in the reports folder), runs every report of the current loop, runs `batch`, then prints one `summary` line per report (total, maximum, percent, items not run). Without `--json` it prints plain progress lines for a person, stamped with the time: the card check, the preparation, each report, each step and each item, figure or page judged, every model-server retry, the calibration and the summary; with `--json` it prints the JSON lines instead. The same command resumes after a crash or a reboot. A batch out of band opens the next loop and stops; run the command again for that loop |
 
 From `cmd`, the launcher `scripts/report-ugs-correction.bat` (help: `report-ugs-correction ?`) holds no logic: it finds the interpreter (this clone's `.venv-skills`, else the main clone's, never PATH) and calls `auto`:
@@ -270,7 +308,7 @@ or an error text.
 `ugs_bridge.py` (the model call, reusing the bridge helpers of `loop-engineer`), `ugs_text.py`, `ugs_config.py`,
 `report_prepare.py`, `rubric_check.py`, `grade_total.py`, `batch_stats.py`, `ref_check.py`, `pdf_annotate.py`,
 `pdf_annex.py`, `vision_probe.py`, `crossref_checks.py`, `front_pages.py`, `front_matter.py`, `count_check.py`,
-`count_loop.py`, `table_image.py`, `reference_table.py`, `citation_table.py`, `sentence_split.py`. Each has an offline test in `scripts/Test/`.
+`count_loop.py`, `table_image.py`, `reference_table.py`, `citation_table.py`, `sentence_split.py`, `page_cut.py`, `language_count.py`, `page_coverage.py`. Each has an offline test in `scripts/Test/`.
 
 ## Recomputing a score (plan 29)
 

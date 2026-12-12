@@ -92,7 +92,8 @@
       "appendices": "Appendices listées et présentes",
       "untitled_elements": "Éléments sans titre (figures ou tableaux non légendés)",
       "title_kind": "Titre conforme au type d'élément (figure ou tableau)",
-      "title_placement": "Titres placés selon la règle (figure : centré dessous ; tableau : à gauche dessus)"
+      "title_placement": "Titres placés selon la règle (figure : centré dessous ; tableau : à gauche dessus)",
+      "page_coverage": "Pages utilisées dans l'évaluation"
     },
     "check_status_values": {
       "ok": "Conforme",
@@ -108,7 +109,11 @@
       "declared": "Déclaré",
       "extracted": "Extrait",
       "extra": "Non listées",
-      "ids": "Éléments"
+      "ids": "Éléments",
+      "content_pages": "Pages de contenu",
+      "evaluated_pages": "Pages évaluées",
+      "not_evaluated": "Pages non évaluées",
+      "language_missing": "Pages sans correction de langue"
     },
     "excluded_reason_values": {
       "cover": "page couverture",
@@ -117,6 +122,18 @@
     },
     "excluded_item": "page {page} : {reason}",
     "citation_comment": "Appel numérique placé après le point de la phrase : placer la citation avant le point.",
+    "language_class_comment": "{label} ({code}) : {text}",
+    "language_class_label_only": "{label} ({code})",
+    "language_counts_title": "Erreurs de langue par classe",
+    "language_counts_class_column": "Classe",
+    "language_counts_errors_column": "Erreurs",
+    "language_counts_total": "Total des erreurs",
+    "language_counts_pages": "Pages jugées",
+    "language_counts_average": "Moyenne par page",
+    "language_counts_penalty": "Pénalité de langue",
+    "language_counts_penalty_value": "{percent} % de la grille ({points} points)",
+    "language_counts_after": "Total après pénalité",
+    "language_counts_incomplete": "Comptage incomplet : les pages {pages} n'ont pas été jugées, aucune pénalité n'est calculée.",
     "excluded_separator": " ; ",
     "title_placement_comments": {
       "figure_misplaced": "Titre de figure mal placé : le centrer sous la figure.",
@@ -206,7 +223,8 @@
       "appendices": "Appendices listed and present",
       "untitled_elements": "Elements without a title (unlabelled figures or tables)",
       "title_kind": "Title matches the element type (figure or table)",
-      "title_placement": "Titles placed by the rule (figure: centered below; table: left-aligned above)"
+      "title_placement": "Titles placed by the rule (figure: centered below; table: left-aligned above)",
+      "page_coverage": "Pages used in the evaluation"
     },
     "check_status_values": {
       "ok": "Passed",
@@ -222,7 +240,11 @@
       "declared": "Declared",
       "extracted": "Extracted",
       "extra": "Not listed",
-      "ids": "Elements"
+      "ids": "Elements",
+      "content_pages": "Content pages",
+      "evaluated_pages": "Pages evaluated",
+      "not_evaluated": "Pages not evaluated",
+      "language_missing": "Pages with no language check"
     },
     "excluded_reason_values": {
       "cover": "cover page",
@@ -231,6 +253,18 @@
     },
     "excluded_item": "page {page}: {reason}",
     "citation_comment": "Numeric citation placed after the period of the sentence: place the citation before the period.",
+    "language_class_comment": "{label} ({code}): {text}",
+    "language_class_label_only": "{label} ({code})",
+    "language_counts_title": "Language errors by class",
+    "language_counts_class_column": "Class",
+    "language_counts_errors_column": "Errors",
+    "language_counts_total": "Total errors",
+    "language_counts_pages": "Pages judged",
+    "language_counts_average": "Average per page",
+    "language_counts_penalty": "Language penalty",
+    "language_counts_penalty_value": "{percent} percent of the grid ({points} points)",
+    "language_counts_after": "Total after penalty",
+    "language_counts_incomplete": "Incomplete count: pages {pages} were not judged, no penalty is computed.",
     "excluded_separator": "; ",
     "title_placement_comments": {
       "figure_misplaced": "Figure title misplaced: center it below the figure.",

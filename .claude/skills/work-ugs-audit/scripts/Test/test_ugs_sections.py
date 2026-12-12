@@ -551,6 +551,175 @@ class AssignmentTests(unittest.TestCase):
         self.assertFalse(ugs_sections.needs_review(fixed))
 
 
+REAL_UNCOVERED_PROMPT = (SKILL / "prompts" / "sections_uncovered.md").read_text(encoding="utf-8")
+REAL_UNCOVERED_SCHEMA = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))["sections_uncovered"]
+
+
+def make_uncovered_ctx(retries=1):
+    ctx = make_ctx(retries)
+    ctx.prompts["sections_uncovered"] = REAL_UNCOVERED_PROMPT
+    ctx.schemas["sections_uncovered"] = REAL_UNCOVERED_SCHEMA
+    return ctx
+
+
+class UncoveredTests(unittest.TestCase):
+    """Plan 43 task 3 (owner, 2026-12-07): the content pages no item section holds are named before the grading, the
+    heading that opens them is asked about, and the owner decides what stays. Fictitious text (R34)."""
+
+    # PAGES: page 2 is the table of contents (front), pages 7 and 8 (the conclusion and the annex) are held by no item.
+    CONTENT = [1, 3, 4, 5, 6, 7, 8]
+
+    def setUp(self):
+        self.headings = ugs_sections.build_headings(PAGES)
+        self.by_title = {h["title"]: h for h in self.headings}
+        self.conclusion = self.by_title["4 Conclusion"]["id"]
+        self.annex = self.by_title["Annexe A : Tableau des charges"]["id"]
+        model = ScriptedModel({"I01": [starts(self.by_title["1 Résumé exécutif"]["id"])],
+                               "I02": [starts(self.by_title["2 Introduction"]["id"])],
+                               "I03": [starts(self.by_title["3 Solution"]["id"])]})
+        self.result = ugs_sections.locate_sections(RUBRIC, PAGES, model, make_ctx())
+
+    def answers(self, *replies):
+        queue = list(replies)
+        prompts = []
+
+        def call(prompt, schema):
+            prompts.append((prompt, schema))
+            return queue.pop(0)
+        call.prompts = prompts
+        return call
+
+    def test_the_uncovered_pages_and_the_headings_that_open_them_are_named_never_the_front_pages(self):
+        block = ugs_sections.uncovered_block(self.result, self.CONTENT, len(PAGES))
+        self.assertEqual(block["pages"], [7, 8])
+        self.assertEqual(block["headings"], [self.conclusion, self.annex])
+        self.assertNotIn(2, block["pages"])
+
+    def test_a_heading_inside_the_section_of_an_uncovered_heading_is_not_asked_apart(self):
+        pages = PAGES[:7] + ["## Annexe A : Tableau des charges\n\nTexte.\n\n### A.1 Détail\n\nTexte."]
+        headings = ugs_sections.build_headings(pages)
+        result = {"headings": headings, "items": {"I01": {"status": "section_not_found"}}}
+        block = ugs_sections.uncovered_block(result, list(range(1, 9)), 8)
+        titles = [h["title"] for h in headings if h["id"] in block["headings"]]
+        self.assertNotIn("A.1 Détail", titles)
+
+    def test_a_close_answer_adds_the_annex_to_the_item_as_one_more_range(self):
+        call = self.answers({"item": "I03", "match": "close"}, {"item": "none", "match": "weak"})
+        new = ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC, call, make_uncovered_ctx(), len(PAGES))
+        entry = new["items"]["I03"]
+        self.assertEqual(entry["status"], "ok")
+        self.assertIn(7, entry["pages"])
+        self.assertEqual(entry["title_id"], self.by_title["3 Solution"]["id"])  # the title of the note does not move
+        self.assertEqual([r["start"] for r in entry["ranges"]][-1], self.conclusion)
+        self.assertEqual(new["uncovered"]["pages"], [8])
+        self.assertEqual(new["uncovered"]["attached"], [{"heading": self.conclusion, "item": "I03"}])
+
+    def test_a_weak_answer_is_only_a_suggestion_and_changes_no_section(self):
+        call = self.answers({"item": "I03", "match": "weak"}, {"item": "I02", "match": "weak"})
+        new = ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC, call, make_uncovered_ctx(), len(PAGES))
+        self.assertEqual(new["items"], self.result["items"])
+        self.assertEqual(new["uncovered"]["pages"], [7, 8])
+        self.assertEqual(new["uncovered"]["suggestions"], [{"heading": self.conclusion, "item": "I03"},
+                                                          {"heading": self.annex, "item": "I02"}])
+
+    def test_the_question_names_the_heading_the_items_and_no_page_text_and_fixes_the_ids(self):
+        call = self.answers({"item": "none", "match": "weak"}, {"item": "none", "match": "weak"})
+        ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC, call, make_uncovered_ctx(), len(PAGES))
+        prompt, schema = call.prompts[0]
+        self.assertIn("4 Conclusion", prompt)
+        for item in RUBRIC["items"]:
+            self.assertIn(item["id"], prompt)
+        self.assertNotIn("Texte final", prompt.split("Items")[0].replace("4 Conclusion :: Texte final.", ""))
+        self.assertEqual(sorted(schema["properties"]["item"]["enum"]), ["I01", "I02", "I03", "none"])
+
+    def test_an_unknown_item_in_an_answer_is_asked_again_then_ignored(self):
+        call = self.answers({"item": "I99", "match": "close"}, {"item": "I99", "match": "close"},
+                            {"item": "none", "match": "weak"}, {"item": "none", "match": "weak"})
+        new = ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC, call, make_uncovered_ctx(), len(PAGES))
+        self.assertEqual(new["uncovered"]["pages"], [7, 8])
+
+    def test_an_annex_heading_that_sits_mid_page_on_the_last_page_of_an_item_is_still_offered(self):
+        # Review round 1 of plan 43: the heading is on a page an item holds, the pages that follow it are held by none.
+        pages = ["## 1 Intro\n\nTexte.", "## 2 Corps\n\nTexte.\n\n## Annexe A\n\nContenu.", "Suite de l'annexe.", "Fin de l'annexe."]
+        headings = ugs_sections.build_headings(pages)
+        by_title = {h["title"]: h["id"] for h in headings}
+        result = {"headings": headings, "items": {
+            "I01": ugs_sections._ok_entry(headings, {h["id"]: i for i, h in enumerate(headings)}, [by_title["1 Intro"]], 4, "title"),
+            "I02": ugs_sections._ok_entry(headings, {h["id"]: i for i, h in enumerate(headings)}, [by_title["2 Corps"]], 4, "title")}}
+        # I02 ends at Annexe A, which is of the same depth, so page 2 is held and pages 3 and 4 are held by none
+        block = ugs_sections.uncovered_block(result, [1, 2, 3, 4], 4)
+        self.assertEqual(block["pages"], [3, 4])
+        self.assertEqual(block["headings"], [by_title["Annexe A"]])
+
+    def test_an_item_the_owner_chose_is_never_changed_by_a_close_answer_it_only_gets_a_suggestion(self):
+        owner = ugs_sections.apply_assignments(self.result, {"I03": self.by_title["3 Solution"]["id"]}, len(PAGES))
+        call = self.answers({"item": "I03", "match": "close"}, {"item": "none", "match": "weak"})
+        new = ugs_sections.locate_uncovered(owner, self.CONTENT, RUBRIC, call, make_uncovered_ctx(), len(PAGES))
+        self.assertEqual(new["items"]["I03"], owner["items"]["I03"])
+        self.assertEqual(new["uncovered"]["suggestions"][0], {"heading": self.conclusion, "item": "I03"})
+        self.assertEqual(new["uncovered"]["attached"], [])
+
+    def test_nothing_uncovered_means_no_question(self):
+        call = self.answers()
+        new = ugs_sections.locate_uncovered(self.result, [1, 3, 4, 5, 6], RUBRIC, call, make_uncovered_ctx(), len(PAGES))
+        self.assertEqual(call.prompts, [])
+        self.assertEqual(new["uncovered"], {"pages": [], "headings": [], "suggestions": [], "attached": []})
+
+    def test_uncovered_pages_need_the_owner_until_he_confirms(self):
+        new = ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC,
+                                            self.answers({"item": "none", "match": "weak"}, {"item": "none", "match": "weak"}),
+                                            make_uncovered_ctx(), len(PAGES))
+        self.assertEqual(ugs_sections.unresolved(new), [])
+        self.assertTrue(ugs_sections.needs_review(new))
+        new["confirmed"] = True
+        self.assertFalse(ugs_sections.needs_review(new))
+
+    def test_the_input_of_locate_uncovered_is_not_changed(self):
+        before = json.dumps(self.result, sort_keys=True)
+        ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC,
+                                      self.answers({"item": "I03", "match": "close"}, {"item": "none", "match": "weak"}),
+                                      make_uncovered_ctx(), len(PAGES))
+        self.assertEqual(before, json.dumps(self.result, sort_keys=True))
+
+    def test_a_list_of_headings_is_assigned_the_first_gives_the_title_the_others_are_ranges(self):
+        new = ugs_sections.apply_assignments(self.result, {"I03": f"{self.by_title['3 Solution']['id']},{self.annex}"},
+                                             len(PAGES), self.CONTENT)
+        entry = new["items"]["I03"]
+        self.assertEqual(entry["title_id"], self.by_title["3 Solution"]["id"])
+        self.assertEqual([r["start"] for r in entry["ranges"]], [self.by_title["3 Solution"]["id"], self.annex])
+        self.assertIn(8, entry["pages"])
+        self.assertEqual(new["uncovered"]["pages"], [7])
+
+    def test_the_first_of_the_list_gives_the_title_even_when_the_annex_comes_later_in_the_document(self):
+        new = ugs_sections.apply_assignments(self.result, {"I01": f"{self.annex},{self.by_title['1 Résumé exécutif']['id']}"},
+                                             len(PAGES), self.CONTENT)
+        self.assertEqual(new["items"]["I01"]["title_id"], self.annex)
+
+    def test_a_heading_of_the_list_held_by_another_item_is_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            ugs_sections.apply_assignments(self.result, {"I01": f"{self.by_title['2 Introduction']['id']},{self.annex}"},
+                                           len(PAGES), self.CONTENT)
+        self.assertIn("I02", str(caught.exception))
+
+    def test_an_unknown_heading_in_the_list_is_refused(self):
+        with self.assertRaises(ValueError):
+            ugs_sections.apply_assignments(self.result, {"I01": f"{self.annex},S99"}, len(PAGES), self.CONTENT)
+
+    def test_assignments_without_the_content_pages_keep_the_older_behaviour(self):
+        new = ugs_sections.apply_assignments(self.result, {"I01": self.annex}, len(PAGES))
+        self.assertNotIn("uncovered", new)
+
+    def test_the_map_names_the_uncovered_pages_the_headings_and_the_suggestions(self):
+        new = ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC,
+                                            self.answers({"item": "I03", "match": "weak"}, {"item": "none", "match": "weak"}),
+                                            make_uncovered_ctx(), len(PAGES))
+        text = ugs_sections.render_map(new, RUBRIC)
+        self.assertIn("NOT USED", text)
+        self.assertIn("p7-8", text)
+        self.assertIn(self.conclusion, text)
+        self.assertIn("I03", text.split("NOT USED")[1])
+
+
 class MapTests(unittest.TestCase):
     """Plan 41: the map the owner reads before the grading: ids, titles and pages, never page text."""
 

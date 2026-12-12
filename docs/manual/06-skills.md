@@ -720,6 +720,22 @@ question over the free headings. Before any grading the professor reads the item
 and `auto` stop with `sections-review` until that is done. An item that stays without a section, a section that does not fit the
 window or two items on one title are named blocks, never a grade on fewer pages.
 
+Since 2026-12-07 (Issue 126, plan 42) the language step judges whole sentences and names each error by one of six classes:
+O orthographe d'usage, G orthographe grammaticale, V vocabulaire, S syntaxe et construction, P ponctuation and C cohesion.
+A sentence cut by a page break is completed at the bottom of its page and ignored at the top of the next. The PDF note
+starts with the class. `language_count.py` counts the errors by class and the average per page; from 1.5 errors per page the
+grade loses 2 percent, from 2 5 percent and from 2.5 10 percent of the maximum of the grid (the bands are data in
+`assets/language_penalty.json`). `totals.json` keeps the total and adds the penalty and the total after it, and the annex
+ends with the table of the six classes. A page that did not run gives no penalty.
+
+Since 2026-12-11 (Issue 126, plan 43) a counter proves that every content page of a report is used in an evaluation.
+`page_coverage.py` gives, for one report and one loop, the pages by kind (excluded, front, blank, content), the content pages
+an item used (the grade record names the pages it sent) and the ones none used, and the pages the language step judged
+against the pages it should judge. The sections map lists the content pages no item holds, the heading that opens them and
+the model's guess of the item they belong to, and `sections --assign R01:I05=S12,S75` gives an item several headings. The
+run line and a row of the annex give the counts. On the real R01 the counter named the pages 90 to 95, the annexes after the
+references, which no item had read.
+
 Since 2026-12-09 (Issue 126) the annex ends with three citation validation tables, one for the references, one for the
 figures and one for the tables (`citation_table.py`, `reference_table.py`, `sentence_split.py`; `citations.json` and
 `references.json` hold numbers and flags only). A reference, a figure or a table is validated when the body cites it and

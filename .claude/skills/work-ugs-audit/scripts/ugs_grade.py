@@ -1211,7 +1211,7 @@ def _item_text(item: dict) -> str:
     return text + "\n\nElements to judge, one verdict for each id:\n" + "\n".join(lines)
 
 
-def grade_item(
+def _grade_item(
     item: dict,
     pages: List[str],
     call: Callable,
@@ -1221,10 +1221,11 @@ def grade_item(
     report_id: Optional[str] = None,
     missing_max_chars: Optional[int] = None,
     settings: Optional[Dict[str, Any]] = None,
-    section_pages: Optional[List[int]] = None
+    section_pages: Optional[List[int]] = None,
+    sent: Optional[List[int]] = None
 ) -> dict:
     """
-    Purpose: Grade a single rubric item.
+    Purpose: Grade a single rubric item (the body of grade_item; `sent` receives the pages shown to the model).
     Details: When ctx.emit is set, one `read` record gives the page range selected and one `call` record each model
         call, both with identifiers only (R11). With no emitter nothing is recorded. Each answer is verified element by
         element; an answer refused for a structural reason is asked again (retry_grade_item), and the record is built
@@ -1243,6 +1244,7 @@ def grade_item(
             model is shown exactly these pages and no other, and a quote is verified on them only. A section whose
             pages do not fit the window gives a not_run record `section_too_large`, never fewer pages. None keeps the
             earlier selection (the whole report when it fits, else the pages with a matching heading).
+        sent: list of int or None - Filled in place with the 1-based pages shown to the model, empty when none was sent.
     Outputs:
         dict - The grade record: item_id, status, score, comment, evidence, missing, audit, flag, model_score,
             validation, attempts, level and elements.
@@ -1304,6 +1306,8 @@ def grade_item(
                 return _no_answer_record(item_id, "no_fit", 0, "no_fit")
             sections_text = page_blocks(pages, selected_pages)
 
+    if sent is not None:
+        sent[:] = selected_pages
     if ctx.emit is not None:
         ctx.emit("read", page_range(selected_pages), report_id=report_id)
     # Review round 3 (defect on the real R01 run): an item with rubric elements is answered under a schema that forces
@@ -1405,6 +1409,38 @@ def grade_item(
     if best[1] == "elements_mismatch":
         # Review round 3, finding 4: the ids the model gave and the ids the item expects, ids only, for the next diagnosis.
         record["id_check"] = _id_check(item, best[0])
+    return record
+
+
+def grade_item(
+    item: dict,
+    pages: List[str],
+    call: Callable,
+    ctx: StepContext,
+    language: str,
+    calibration_note: str,
+    report_id: Optional[str] = None,
+    missing_max_chars: Optional[int] = None,
+    settings: Optional[Dict[str, Any]] = None,
+    section_pages: Optional[List[int]] = None
+) -> dict:
+    """
+    Purpose: Grade a single rubric item and record the pages shown to the model (plan 43), so nothing about what the
+        model saw has to be guessed afterwards.
+    Details: The record gains `pages_sent`, the sorted 1-based pages of the prompt: the section pages, the whole report
+        when it fits, or the pages chosen by keyword; empty when the item sent nothing (a section too large, no fit). An
+        item that had no section and made no call has no record from here and no `pages_sent`.
+    Inputs:
+        Same as _grade_item.
+    Outputs:
+        dict - The grade record of _grade_item with `pages_sent`.
+    Raises:
+        NotRun: If the model fails with an unretryable error (an unreachable daemon, for example).
+    """
+    sent: List[int] = []
+    record = _grade_item(item, pages, call, ctx, language, calibration_note, report_id, missing_max_chars, settings,
+                         section_pages, sent)
+    record["pages_sent"] = list(sent)
     return record
 
 

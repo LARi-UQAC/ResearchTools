@@ -167,6 +167,15 @@ class ReviewStepTests(unittest.TestCase):
                                   SETTINGS, QUOTE, CHECKS, 0.5, "0.001", state, lambda current: None)
         self.assertGreaterEqual(again.log.count("grader"), 1)
 
+    def test_an_item_whose_page_text_changed_is_reviewed_again(self):
+        # review round 2 of plan 44: a page repaired by the equation or OCR step kept its old findings
+        state = self.run_review(Calls())
+        again = Calls()
+        review_step.review_report(RUBRIC, ["Introduction repaired.\n\nThe gain is given by a new relation here."] + PAGES[1:], GRADE, SECTIONS,
+                                  FIGURES, None, None, self.tmp, again.map, make_ctx(), "en", SETTINGS, QUOTE, CHECKS, 0.5, "0.001",
+                                  state, lambda current: None)
+        self.assertIn("grader", again.log)
+
     def test_two_elements_with_the_same_printed_number_are_both_reviewed(self):
         figures = {"figures": [dict(FIGURES["figures"][0]), dict(FIGURES["figures"][0], figure_id="F2", page=1)]}
         state = self.run_review(Calls(), figures=figures)

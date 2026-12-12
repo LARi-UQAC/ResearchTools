@@ -222,7 +222,8 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
         entry = (sections.get("items") or {}).get(item_id)
         if not entry or entry.get("status") != "ok":
             continue
-        item_stamp = _stamp(rubric_items[item_id], record.get("elements"), entry.get("pages"))
+        item_stamp = _stamp(rubric_items[item_id], record.get("elements"), entry.get("pages"), language,
+                            [pages[number - 1] for number in entry.get("pages", []) if 1 <= number <= len(pages)])
         saved_item = state["items"].get(item_id) or {}
         if saved_item.get("status") == STATUS_DONE and saved_item.get("fingerprint") == item_stamp:
             continue

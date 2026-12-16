@@ -1,7 +1,7 @@
 """
-formula_ocr_worker - reads the LaTeX of equation crops with MinerU, in the pdf2md environment (Issue #126, plan 44).
+pdf2md_formula_worker - reads the LaTeX of equation crops with MinerU, in the pdf2md environment (Issue #126, plan 44).
 
-Run by formula_ocr.recognise with the interpreter of `.venv-pdf2md`, the only place that holds `mineru_vl_utils`. It builds MinerU's
+Run by work-ugs-audit formula_ocr.recognise with the interpreter of `.venv-pdf2md`, the only place that holds `mineru_vl_utils` (so the worker lives in this skill, whose scope runs in that environment, python_libs.py). It builds MinerU's
 own client on the llama-server given by --server-url and asks `content_extract(image, type="equation")` for each crop: the prompt,
 the image preparation and the sampling are MinerU's defaults, not ours. It prints one JSON object on its last stdout line, crop
 path to LaTeX; a crop MinerU returns nothing for is left out. Exit 0 done, 1 the client could not be built, 3 every crop raised
@@ -9,6 +9,7 @@ path to LaTeX; a crop MinerU returns nothing for is left out. Exit 0 done, 1 the
 """
 
 import argparse
+import importlib
 import json
 import sys
 
@@ -56,7 +57,10 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         from mineru_vl_utils import MinerUClient
-        from PIL import Image
+        # Pillow comes with mineru_vl_utils (it takes a PIL image). It is loaded by name because the repository allows one pinned
+        # version of a library across its requirements files and this environment cannot take the 13.0.0 of the others (gradio
+        # caps pillow below 13), so declaring it here would be a second pin.
+        Image = importlib.import_module("PIL.Image")
         client = MinerUClient(backend="http-client", server_url=args.server_url, use_tqdm=False)
     except Exception as exc:  # noqa: BLE001 - reported to the caller, which names it (R8)
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)

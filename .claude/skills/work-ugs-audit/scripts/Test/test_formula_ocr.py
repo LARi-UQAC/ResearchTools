@@ -15,7 +15,9 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import formula_ocr
-import formula_ocr_worker
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "pdf2md" / "scripts"))
+
+import pdf2md_formula_worker as formula_ocr_worker  # noqa: E402
 from formula_ocr import OcrUnavailable
 
 

@@ -199,7 +199,7 @@ its advisories accepted and recorded in `IMPROVEMENTS.md`.
 <!-- python-libs:begin .venv-pdf2md -->
 | Declared | Library | Import | Pin | Declared in | Used by | Optional | Note |
 |---|---|---|---|---|---|---|---|
-| ☑ | `mineru` | (none) | 4.0.11 | pdf2md `==4.0.11` | - |  | used through the mineru-kit command |
+| ☑ | `mineru` | mineru_vl_utils | 4.0.11 | pdf2md `==4.0.11` | pdf2md | yes | used through the mineru-kit command; mineru_vl_utils (its formula client) is imported only by work-ugs-audit formula_ocr_worker.py, which runs in the .venv-pdf2md interpreter |
 | ☑ | `mineru-llama-cpp` | mineru_llama_cpp | 0.1.2 | pdf2md `==0.1.2` | pdf2md | yes | the VLM server binary mineru starts |
 | ☑ | `PyMuPDF` | fitz, pymupdf | 1.27.2.3 | pdf2md `==1.27.2.3` | pdf2md |  | AGPL-3.0 licence; scopus uses it when present without declaring it |
 | ☑ | `pymupdf4llm` | pymupdf4llm | 1.27.2.3 | pdf2md `==1.27.2.3` | - | yes | AGPL-3.0 licence |

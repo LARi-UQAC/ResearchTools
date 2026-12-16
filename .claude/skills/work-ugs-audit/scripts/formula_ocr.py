@@ -21,7 +21,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 SKILLS_DIR = Path(__file__).resolve().parents[2]
 PDF2MD_SCRIPTS = SKILLS_DIR / "pdf2md" / "scripts"
-WORKER = Path(__file__).resolve().with_name("formula_ocr_worker.py")
+WORKER = PDF2MD_SCRIPTS / "pdf2md_formula_worker.py"  # it imports mineru_vl_utils, which only the pdf2md environment holds
 ENV_PYTHON = "RT_PDF2MD_PYTHON"  # the interpreter of the pdf2md environment, when it is not the default place
 PDF2MD_ENV = ".venv-pdf2md"
 HEALTH_PATH = "/health"

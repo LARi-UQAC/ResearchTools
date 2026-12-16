@@ -17,8 +17,10 @@ This file is for someone following releases. For the dated, engineering-level de
   the rules is in `docs/reference/rule-rationale.md`; the personal-data guard is a path-scoped rule.
   New checks: `scripts/docs/instruction_budget.py` (total, per-file ceilings, repeated paragraphs, each
   of R0 to R39 defined once), `scripts/docs/script_inventory_check.py` (rule R23), and a PostToolUse
-  hook `instruction-budget-guard.py`. The global `~/.claude/CLAUDE.md` is replaced by the owner after
-  the merge (see `docs/contributor-notes.md`, section 8).
+  hook `instruction-budget-guard.py`. The RTK rule and the `pip-audit` commands, which lived in the
+  `CLAUDE.md` of the folder above the clone, are now in `CLAUDE.template.md` (outside the contract
+  block) and no longer repeated in `.claude/CLAUDE.md`. The global `~/.claude/CLAUDE.md` is replaced by
+  the owner after the merge (see `docs/contributor-notes.md`, section 8).
 
 ### Added
 - `/work-ugs-audit` command, `work-ugs-audit` agent and skill (Issue #104): grade a folder of

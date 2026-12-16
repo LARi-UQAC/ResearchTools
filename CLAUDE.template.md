@@ -37,7 +37,20 @@ Allowed commands: `obsidian read`, `obsidian search`, `obsidian files`, `obsidia
 `obsidian tags`, `obsidian move`, `obsidian rename`. Any other command must be confirmed explicitly
 by the user before it is invoked.
 
+## Token discipline - RTK
+
 In chat, always use RTK and caveman mode in order to save tokens.
+
+**Always prefix shell commands with `rtk`**, also inside a `&&` chain: `rtk git add . && rtk git commit -m "msg"`.
+RTK filters the output of the commands it knows and passes any other command through unchanged, so the
+prefix is always safe. `rtk gain` shows the savings, `rtk discover` lists the commands a session ran
+without it, and `rtk proxy <cmd>` runs a command unfiltered, for debugging. `rtk --help` lists the
+filters (git, gh, tests, builds, files, docker, curl).
+
+## Python dependencies - pip-audit
+
+Install Python tools with pip or uv and validate them with `pip-audit`, `pip-audit -r requirements.txt`
+and `pip-audit --fix`. Report every vulnerability and correct it iteratively.
 
 ## Mandatory session status
 

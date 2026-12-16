@@ -115,22 +115,14 @@ matching agent or command from the routing table of [contract/rt-contract.md](co
 
 ## Token discipline
 
-RTK and caveman are expected in this workspace (per the global and parent `CLAUDE.md`).
-Prefix shell commands with `rtk`. Use the output modes to keep sessions cheap: `/slim` for
-quick tasks, `/concis` for exploratory work, `/focus <topic>` for long sessions, and `/ctx`
-to check context pressure.
+RTK and caveman are expected in this workspace (the global `CLAUDE.md` states the RTK rule).
+Use the output modes to keep sessions cheap: `/slim` for quick tasks, `/concis` for exploratory
+work, `/focus <topic>` for long sessions, and `/ctx` to check context pressure.
 
 ## Environments and security
 
-Install Python tools with pip or uv, and always validate with `pip-audit`:
-
-```bash
-pip-audit
-pip-audit -r requirements.txt
-pip-audit --fix
-```
-
-You can also run:
+Python tools are installed with pip or uv and validated with `pip-audit` (the global `CLAUDE.md`
+states the commands). You can also run:
 
 ```bash
 pypi-attestations verify pypi --repository <owner/repo> --workflow <release.yml> <wheel-file>

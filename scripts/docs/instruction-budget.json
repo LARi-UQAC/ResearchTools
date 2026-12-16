@@ -34,7 +34,7 @@
       ".claude/rules/testing.md": 5500,
       "~/.claude/CLAUDE.md": 42500
     },
-    "provenance": "measured 2026-12-07 after the diet of Issue #129 with instruction_budget.py --report, each size rounded up to the next 500 characters: .claude/CLAUDE.md 8769, workflows.md 27418, security.md 12198, code-style.md 9678, preferences.md 5707, testing.md 5393, the global file 41651 as the template with its two placeholders substituted. The design proposed 25000 for workflows.md and 12000 for security.md; both hold more rule definitions (14 and 6) than could shrink further without moving rule text out. A ceiling changes only with a new measurement and a new provenance line"
+    "provenance": "measured 2026-12-07 after the diet of Issue #129 with instruction_budget.py --report, each size rounded up to the next 500 characters: .claude/CLAUDE.md 8769, workflows.md 27418, security.md 12198, code-style.md 9678, preferences.md 5707, testing.md 5393, the global file 42367 as the template with its two placeholders substituted (41651 on 2026-12-07, plus 716 on 2026-12-16 when the RTK rule and the pip-audit commands moved in from the CLAUDE.md of the folder above the clone). The design proposed 25000 for workflows.md and 12000 for security.md; both hold more rule definitions (14 and 6) than could shrink further without moving rule text out. A ceiling changes only with a new measurement and a new provenance line"
   },
   "duplicate_min_chars": {
     "value": 400,

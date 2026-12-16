@@ -10,7 +10,7 @@ labels: enhancement
 ## Does it belong in an existing skill?
 
 Check [docs/manual/06-skills.md](../../docs/manual/06-skills.md) and
-`.claude/rules/testing.md`'s "ResearchTools script surface" inventory first — extending an
+`docs/reference/script-inventory.md` (the script inventory) first — extending an
 existing skill with a flag or subcommand is preferred over a new one.
 
 - Existing skill/agent/command this could extend:

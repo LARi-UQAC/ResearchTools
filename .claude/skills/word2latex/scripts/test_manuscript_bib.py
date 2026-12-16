@@ -2,7 +2,7 @@
 """
 test_manuscript_bib.py — Deterministic tests for the word2latex manuscript
 bibliography module. No .docx, no network, no model load — a synthetic
-markdown fixture only. See .claude/rules/testing.md.
+markdown fixture only. See docs/reference/script-inventory.md.
 
 Run either way:
     python -m pytest .claude/skills/word2latex/scripts/test_manuscript_bib.py -v

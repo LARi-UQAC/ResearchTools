@@ -407,6 +407,31 @@ graph. Staleness is the one finding that exits non-zero; AST-only is a note, not
 because that is the intended shape here and a check permanently red for a reason nobody intends to
 fix gets switched off. Dispatch `local-writer` to run it.
 
+## 8. Instruction files: where each rule lives
+
+Claude Code loads `CLAUDE.md` files and the unscoped `.claude/rules/*.md` of the clone and of every folder
+above it at each session start, against a combined limit of 150k characters (message of the CLI, 2026-12-07,
+which reported 724.9k). Since Issue #129 each topic has ONE owner and `python scripts/docs/instruction_budget.py
+--check` fails on a total or file over its ceiling (`scripts/docs/instruction-budget.json`, each value with
+its provenance), on a paragraph repeated in two loaded files, and on a rule R0 to R39 defined zero or two
+times (a definition is a line that starts with the bold id and a hyphen). The PostToolUse hook
+`instruction-budget-guard.py` runs it after an edit and only runs the script of the trusted clone.
+
+| Topic | Owner | Others carry |
+|---|---|---|
+| Cross-project contract (R35, R36, R38, R39, "Improving ResearchTools", academic standards, routing table) | `.claude/contract/rt-contract.md`, not auto-loaded; `rt-contract.ps1` splices it into the template block that `-Sync` copies into `~/.claude/CLAUDE.md` | `.claude/CLAUDE.md` keeps an essentials summary and pointers |
+| Rule definitions and their short justification | `.claude/rules/*.md`, one definition each | `docs/reference/rule-rationale.md` holds the evidence, found by rule number |
+| Per-script inventory (rule R23) | `docs/reference/script-inventory.md`, checked by `script_inventory_check.py` | `.claude/rules/testing.md` keeps the rule only |
+| Obsidian and graph policy, hooks | `CLAUDE.template.md` (global) | rules and `security.md` keep a pointer; the hook inventory is printed at session start |
+| Personal-data guard | `.claude/rules/privacy-guard.md`, scoped by `paths:` | `security.md` keeps a summary |
+
+The tests that pin these texts read the owner (`.claude/hooks/Test/instruction-sources.json` and
+`_instruction_sources.py`). **Delivery after a merge** (owner-run, because `setup.ps1` creates
+`~/.claude/CLAUDE.md` only when absent and `-Sync` rewrites only the contract block): run
+`scripts/audit/check-claude-template.ps1` to see the difference, back up the live file, replace it from the
+substituted template, then `install-junctions.ps1 -Sync`. `instruction_budget.py --report --scope live`
+measures the whole loaded set, the global file included.
+
 ## 7. Keeping this file alive
 
 When you (or an assistant) learn a durable, non-obvious project fact - a convention, an

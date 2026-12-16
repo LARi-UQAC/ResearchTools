@@ -39,7 +39,7 @@ existing script and skill; you add no new search logic of your own.
 the owning skill's `.claude/skills/<skill>/scripts/` directory, with an offline test beside it
 in `Test/` — never in the session scratchpad and never in the manuscript, thesis, or grant
 directory being worked on. Before writing one, search the "ResearchTools script surface"
-inventory in [`.claude/rules/testing.md`](../rules/testing.md) for a script or a subcommand that
+inventory in [`docs/reference/script-inventory.md`](../../docs/reference/script-inventory.md) for a script or a subcommand that
 already does the job, and extend it with a flag or a subcommand rather than forking it. Register
 any new script and its offline test in that same file.
 
@@ -125,7 +125,7 @@ python SK/bib_batch.py all delta_candidates.json --corpus delta_corpus.json --bi
 ```
 `resolve` (strict TITLE match, no weak fallback) → `enrich` (Scopus cite, A–D grade,
 `publisher_approved`) → `bib`. Any record with `publisher_approved=false` or grade `?` is a
-REVIEW REQUIRED item (professor approval per `.claude/CLAUDE.md`); never silently include it.
+REVIEW REQUIRED item (professor approval per `.claude/contract/rt-contract.md`); never silently include it.
 
 ### Step 4 — Full-text retrieval (delta only, presence-gated)
 ```

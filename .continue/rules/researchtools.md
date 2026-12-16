@@ -30,7 +30,7 @@ read the corresponding file in full and follow it exactly:
 - `work-ugs-audit` - see `.claude/agents/work-ugs-audit.md`
 - `wp-portfolio-agent` - see `.claude/agents/wp-portfolio-agent.md`
 
-The task-to-agent routing table lives in `.claude/CLAUDE.md` (section "Tooling").
+The task-to-agent routing table lives in `.claude/contract/rt-contract.md` (section "Tooling").
 
 Obsidian vault writes go through the outbox only: deposit the note in
 `~/.claude/obsidian-outbox/` with a first-line directive and let the
@@ -55,7 +55,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under `.claude/skills/<skill>/scripts/`, with an offline test
 beside it in `Test/` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in `.claude/rules/testing.md` first,
+"ResearchTools script surface" inventory in `docs/reference/script-inventory.md` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.

@@ -12,7 +12,7 @@ change) -->
 - [ ] Ran `.\scripts\test\run-offline-tests.ps1` — full pass (or explains a pre-existing
       unrelated failure)
 - [ ] If a script's CLI surface changed (new flag, renamed subcommand, changed default):
-      updated its line in `.claude/rules/testing.md` (R23)
+      updated its line in `docs/reference/script-inventory.md` (R23)
 - [ ] If an agent, skill, or command was added or edited: followed
       [docs/authoring-and-mirrors.md](../docs/authoring-and-mirrors.md) and ran
       `.\install.ps1` (commit the regenerated mirrors alongside the canonical change)

@@ -10,7 +10,7 @@ beside its only caller (rule R18): one caller means the owning skill's
 (`.claude/hooks/`, `profiles/`, `install.ps1`).
 
 Before writing anything new, search the "ResearchTools script surface" inventory
-in `.claude/rules/testing.md`. It is one line per script and is the fastest way
+in `docs/reference/script-inventory.md`. It is one line per script and is the fastest way
 to find what already exists. Extend a script with a flag or a subcommand rather
 than forking it, and add the new test to that file's offline-test block in the
 same commit.

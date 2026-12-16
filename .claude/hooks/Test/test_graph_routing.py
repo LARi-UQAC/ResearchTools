@@ -32,7 +32,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-REPO_CLAUDE_MD = REPO / ".claude" / "CLAUDE.md"
+REPO_CLAUDE_MD = REPO / ".claude" / "contract" / "rt-contract.md"  # the routing table moved here on 2026-12-07 (Issue 129)
 README = REPO / "README.md"
 ARCHITECTURE = REPO / "Architecture.md"
 

@@ -15,7 +15,7 @@
     assumed.
 
     Asserted:
-      round trip   the export region of .claude/CLAUDE.md lands in the
+      round trip   the export region of .claude/contract/rt-contract.md lands in the
                    template's RT-CONTRACT block, byte for byte
       idempotence  a second run reports no change and writes nothing
       drift        editing the SOURCE makes the next run rewrite the block, and
@@ -45,7 +45,7 @@ if (-not $Root) { $Root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent 
 . (Join-Path $Root "scripts\lib\rt-contract.ps1")
 
 $RealTemplate = Join-Path $Root "CLAUDE.template.md"
-$RealSource   = Join-Path $Root ".claude\CLAUDE.md"
+$RealSource   = Join-Path $Root ".claude\contract\rt-contract.md"
 
 $script:Failures = 0
 function Write-Header([string]$text) { Write-Host ""; Write-Host "=== $text ===" -ForegroundColor Cyan }
@@ -68,8 +68,8 @@ New-Item -ItemType Directory -Path $Sandbox -Force | Out-Null
 function New-Repo {
     param([string]$Name, [string]$SourceBody, [string]$TemplateBlock = "old hand-written content")
     $dir = Join-Path $Sandbox $Name
-    New-Item -ItemType Directory -Path (Join-Path $dir ".claude") -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $dir ".claude\CLAUDE.md") -Value $SourceBody -Encoding UTF8
+    New-Item -ItemType Directory -Path (Join-Path $dir ".claude\contract") -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $dir ".claude\contract\rt-contract.md") -Value $SourceBody -Encoding UTF8
     $tmpl = @(
         "# Global instructions",
         "",
@@ -113,7 +113,7 @@ Check-True $r.Changed "the first run reports a change"
 $tmpl = Get-Content -LiteralPath (Join-Path $repo "CLAUDE.template.md") -Raw -Encoding UTF8
 Check-True ($tmpl -match "## Improving ResearchTools from another folder") "the contract section landed in the block"
 Check-True ($tmpl -match "The approved-publisher list\.") "the References section landed in the block"
-Check-True ($tmpl -match "GENERATED from \.claude/CLAUDE\.md") "the generated block says it is generated, and names its source"
+Check-True ($tmpl -match "GENERATED from \.claude/contract/rt-contract\.md") "the generated block says it is generated, and names its source"
 Check-True (-not ($tmpl -match "old hand-written content")) "the previous hand-written content is gone"
 Check-True (-not ($tmpl -match "Everything between these markers")) "the SOURCE's own explanatory comment is not copied into the block"
 Check-True (-not ($tmpl -match "Text outside the export region")) "content outside the export region is NOT exported"
@@ -128,7 +128,7 @@ Check-True (-not ($tmpl -match '\(\.\./README\.md\)')) "a ../ link target is gon
 Check-True (-not ($tmpl -match 'rules/code-style\.md\)')) "a repo-relative link target is gone too"
 Check-True ($tmpl -match 'See README\.md and code-style\.') "the link LABELS survive as plain text"
 Check-True ($tmpl -match '\[the DOI site\]\(https://doi\.org\)') "an external https link is left exactly as it was"
-$srcText = Get-Content -LiteralPath (Join-Path $repo ".claude\CLAUDE.md") -Raw -Encoding UTF8
+$srcText = Get-Content -LiteralPath (Join-Path $repo ".claude\contract\rt-contract.md") -Raw -Encoding UTF8
 Check-True ($srcText -match '\[README\.md\]\(\.\./README\.md\)') "the SOURCE keeps its links: only the copy is rewritten"
 
 Write-Header "the file around the block is untouched"
@@ -145,7 +145,7 @@ Check-Eq $before (Get-FileHash -LiteralPath (Join-Path $repo "CLAUDE.template.md
 
 Write-Header "drift, in both directions"
 # Editing the SOURCE must propagate.
-$src = Join-Path $repo ".claude\CLAUDE.md"
+$src = Join-Path $repo ".claude\contract\rt-contract.md"
 (Get-Content -LiteralPath $src -Raw -Encoding UTF8).Replace("The approved-publisher list.", "A NEW publisher rule.") |
     Set-Content -LiteralPath $src -Encoding UTF8 -NoNewline
 $r3 = Update-RtContractBlock -RepoRoot $repo
@@ -179,6 +179,15 @@ foreach ($case in @(
         "  and the template is byte-identical afterwards ($($case.Name))"
 }
 
+# The source moved on 2026-12-07 (Issue 129). A region left in the OLD location must not be read.
+$old = New-Repo -Name "oldlocation" -SourceBody $goodSource
+Remove-Item -LiteralPath (Join-Path $old ".claude\contract\rt-contract.md") -Force
+Set-Content -LiteralPath (Join-Path $old ".claude\CLAUDE.md") -Value $goodSource -Encoding UTF8
+$oldTmpl = Join-Path $old "CLAUDE.template.md"
+$oldHash = (Get-FileHash -LiteralPath $oldTmpl -Algorithm SHA256).Hash
+Check-Throws { Update-RtContractBlock -RepoRoot $old } "a region left in the old .claude/CLAUDE.md location is not read: the missing source is refused"
+Check-Eq $oldHash (Get-FileHash -LiteralPath $oldTmpl -Algorithm SHA256).Hash "  and the template is byte-identical afterwards (oldlocation)"
+
 $noBlock = New-Repo -Name "notemplatemarker" -SourceBody $goodSource
 $np = Join-Path $noBlock "CLAUDE.template.md"
 Set-Content -LiteralPath $np -Value "# Global instructions`n`nNo contract markers here." -Encoding UTF8
@@ -193,7 +202,7 @@ Check-True $rp.Changed "-Preview reports that it would change the block"
 Check-Eq $hashBefore (Get-FileHash -LiteralPath $pp -Algorithm SHA256).Hash "-Preview wrote nothing"
 
 Write-Header "the real repository is untouched by this suite"
-Check-True (Test-Path -LiteralPath $RealSource) "the repository's .claude/CLAUDE.md is present"
+Check-True (Test-Path -LiteralPath $RealSource) "the repository's .claude/contract/rt-contract.md is present"
 Write-Info "real template and source are hashed by the caller; this suite only wrote under TEMP"
 
 Remove-Item -LiteralPath $Sandbox -Recurse -Force

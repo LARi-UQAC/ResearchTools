@@ -9,7 +9,7 @@ and that a missing skill is authored in ResearchTools and never installed from
 the internet. A rule that lives in one file is invisible to the harnesses that
 read another, and a documented claim with no test reads as verified by the next
 session (R15). This suite fails when the rule disappears from the source
-(`.claude/CLAUDE.md`, inside the exported region), from the generated contract in
+(`.claude/contract/rt-contract.md`, the single source of the cross-project contract; moved there from `.claude/CLAUDE.md` on 2026-12-07, Issue 129), from the generated contract in
 `CLAUDE.template.md`, from `workflows.md` and `security.md`, from the three
 mirrors `install.ps1` writes, or from the rule index.
 
@@ -87,17 +87,17 @@ AUTHORING_LOCATION_NEGATIVE_VARIANTS = ("never inside the project", "never the c
 EXPLICIT_INSTALL_PHRASE = "outside ResearchTools"
 GREEN_STAMP_PHRASES = (".rt-green.json", "not author")
 FLOOR_AND_FALLBACK_FILES = (
-    ".claude/CLAUDE.md", ".claude/rules/workflows.md", "install.ps1",
+    ".claude/contract/rt-contract.md", ".claude/rules/workflows.md", "install.ps1",
     "docs/authoring-and-mirrors.md", "docs/manual/06-skills.md",
 )
-# .claude/CLAUDE.md and workflows.md each carry a SECOND, unrelated OWNER UNKNOWN /
+# .claude/contract/rt-contract.md and workflows.md each carry a SECOND, unrelated OWNER UNKNOWN /
 # "inside ResearchTools" source: the "Improving ResearchTools from another folder"
 # protocol itself. A whole-file phrase check on those two files would stay green even
 # if the phrase were deleted from the R36 section specifically, since the protocol
 # section still has it. The other three files have no such second section, so a
 # whole-file check there is already precise.
 R36_SECTION_HEADING = {
-    ".claude/CLAUDE.md": "## Skill-first rule (R36)",
+    ".claude/contract/rt-contract.md": "## Skill-first rule (R36)",
     ".claude/rules/workflows.md": "## Skill-first execution",
     "CLAUDE.template.md": "## Skill-first rule (R36)",
 }
@@ -226,8 +226,8 @@ def read(rel: str) -> str:
 
 class TestRuleIsWritten(unittest.TestCase):
     def test_source_exports_the_rule(self):
-        body = region(read(".claude/CLAUDE.md"), EXPORT_BEGIN, EXPORT_END)
-        self.assertTrue(body, "RT-EXPORT region not found in .claude/CLAUDE.md")
+        body = region(read(".claude/contract/rt-contract.md"), EXPORT_BEGIN, EXPORT_END)
+        self.assertTrue(body, "RT-EXPORT region not found in .claude/contract/rt-contract.md")
         self.assertEqual(missing(body, CORE_PHRASES), [])
 
     def test_template_contract_block_carries_it(self):
@@ -411,7 +411,7 @@ class TestRuleIsWritten(unittest.TestCase):
     def test_missing_skill_fallback_and_approved_plugin_are_stated(self):
         # Copilot review of PR 44: the branch must not dead-end on a harness without
         # skill-creator, and the ban must not contradict the declared plugin.
-        for rel in (".claude/CLAUDE.md", ".claude/rules/workflows.md"):
+        for rel in (".claude/contract/rt-contract.md", ".claude/rules/workflows.md"):
             with self.subTest(file=rel):
                 text = read(rel)
                 self.assertIn("by hand", text)
@@ -420,7 +420,7 @@ class TestRuleIsWritten(unittest.TestCase):
         self.assertIn("skill-creator@claude-plugins-official", read(".claude/settings.template.json"))
 
     def test_routing_table_has_the_missing_skill_row(self):
-        text = read(".claude/CLAUDE.md")
+        text = read(".claude/contract/rt-contract.md")
         row = [line for line in text.splitlines()
                if line.startswith("|") and "no skill or agent covers" in line]
         self.assertEqual(len(row), 1)
@@ -433,7 +433,7 @@ class TestRuleIsWritten(unittest.TestCase):
         # ambiguous, otherwise author the missing skill", contradicting part 3's own
         # "ask first" for a genuine no-owner gap. Asserted repo-wide, and in the generated
         # mirrors and template contract, so the contradiction cannot reappear in a copy.
-        for rel in (".claude/CLAUDE.md", "CLAUDE.template.md", ".claude/rules/workflows.md",
+        for rel in (".claude/contract/rt-contract.md", "CLAUDE.template.md", ".claude/rules/workflows.md",
                     "docs/authoring-and-mirrors.md", *MIRRORS):
             with self.subTest(file=rel):
                 self.assertNotIn(FORBIDDEN_PHRASE, read(rel))
@@ -495,7 +495,7 @@ class TestFinderCanFail(unittest.TestCase):
 
     def test_the_forbidden_phrase_check_can_fail(self):
         text = self._read_with_redirected_repo(
-            ".claude/CLAUDE.md", "ask when ambiguous, otherwise author the missing skill")
+            ".claude/contract/rt-contract.md", "ask when ambiguous, otherwise author the missing skill")
         self.assertIn(FORBIDDEN_PHRASE, text)
 
     def test_the_stop_clause_check_can_fail(self):

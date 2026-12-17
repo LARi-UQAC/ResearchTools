@@ -19,6 +19,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from ugs_text import StepContext, PromptError, fill, page_blocks, select_pages
 from ugs_bridge import NotRun
 from ugs_grade import VERDICTS, grade_item, note_from_verdicts
+import ugs_sections
 from rubric_split import item_prompt_text
 
 # The slot of the report language, the same name the grading prompt uses (grade_item.md).
@@ -440,7 +441,9 @@ def audit_report(
 
         # Audit
         section_pages = None
+        item_pages = pages  # a boundary page of the section is cut to the part that belongs to the item (owner, 2026-12-17)
         if sections is not None:
+            item_pages = ugs_sections.pages_for_item(pages, sections, item_id)
             entry = (sections.get("items") or {}).get(item_id)
             if entry is None or entry.get("status") != "ok":
                 new_record = _unflagged(record)
@@ -450,7 +453,7 @@ def audit_report(
                     on_item(item_id, new_record)
                 continue
             section_pages = entry["pages"]
-        audit_result = audit_item(item, record, pages, call, ctx, language, section_pages=section_pages)
+        audit_result = audit_item(item, record, item_pages, call, ctx, language, section_pages=section_pages)
         
         if audit_result["verdict"] == "agree":
             new_record = _with_note(_unflagged(record), audit_result, item)
@@ -469,7 +472,7 @@ def audit_report(
                 # The report id of the grade goes with the regrade, so its progress line and its action records name
                 # the report (owner, 2026-12-06: they read "None").
                 regraded_record = grade_item(
-                    item, pages, call, ctx, language, regrade_note, report_id=grade.get("report_id"),
+                    item, item_pages, call, ctx, language, regrade_note, report_id=grade.get("report_id"),
                     section_pages=section_pages
                 )
             except NotRun as e:
@@ -497,7 +500,7 @@ def audit_report(
                 continue
 
             # Audit the regraded record
-            audit_result_2 = audit_item(item, regraded_record, pages, call, ctx, language, section_pages=section_pages)
+            audit_result_2 = audit_item(item, regraded_record, item_pages, call, ctx, language, section_pages=section_pages)
             
             if audit_result_2["verdict"] == "agree":
                 new_record = _with_note(dict(regraded_record), audit_result_2, item)

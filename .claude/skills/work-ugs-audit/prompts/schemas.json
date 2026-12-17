@@ -679,5 +679,32 @@
         "type": "string"
       }
     }
+  },
+  "heading_check": {
+    "type": "object",
+    "required": [
+      "lines"
+    ],
+    "properties": {
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "is_heading"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "is_heading": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
   }
 }

@@ -483,6 +483,156 @@ class SimilarTests(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(result)), result)
 
 
+class BoundaryTests(unittest.TestCase):
+    """Owner 2026-12-17: a section often starts or ends in the middle of a page; the text sent to the models stops at the heading
+    line, and the map says on which line each heading sits."""
+
+    def setUp(self):
+        self.headings = ugs_sections.build_headings(PAGES)
+        self.id = {h["title"]: h["id"] for h in self.headings}
+        self.intro, self.sol = self.id["2 Introduction"], self.id["3 Solution"]
+        replies = {"I01": [starts(self.id["1 Résumé exécutif"])], "I02": [starts(self.intro)], "I03": [starts(self.sol)]}
+        self.result = ugs_sections.locate_sections(RUBRIC, PAGES, ScriptedModel(replies), make_ctx())
+
+    def test_a_section_ending_in_the_middle_of_a_page_stops_at_the_next_heading_line(self):
+        trimmed = ugs_sections.pages_for_item(PAGES, self.result, "I02")
+        self.assertEqual(len(trimmed), len(PAGES))
+        self.assertIn("Texte.", trimmed[2])
+        self.assertNotIn("Début de la solution", trimmed[2])
+        self.assertNotIn("## 3 Solution", trimmed[2])
+
+    def test_a_section_starting_in_the_middle_of_a_page_starts_at_its_heading_line_and_says_the_text_above_is_left_out(self):
+        trimmed = ugs_sections.pages_for_item(PAGES, self.result, "I03")
+        self.assertTrue(trimmed[2].lstrip().startswith(ugs_sections.CUT_MARK))
+        self.assertIn("## 3 Solution", trimmed[2])
+        self.assertNotIn("L'introduction", trimmed[2])
+        self.assertNotIn("## 2 Introduction", trimmed[2])
+        self.assertEqual(trimmed[3], PAGES[3])  # a whole page of the section is untouched
+
+    def test_the_pages_outside_the_section_and_a_heading_on_the_first_line_of_its_page_are_not_cut(self):
+        trimmed = ugs_sections.pages_for_item(PAGES, self.result, "I01")
+        self.assertEqual(trimmed[0], PAGES[0])  # the section is page 1 only; page 2 starts a new section at its first line
+        self.assertEqual(ugs_sections.pages_for_item(PAGES, self.result, "I99"), PAGES)  # an unknown item: nothing is cut
+
+    def test_a_section_that_starts_and_ends_on_one_page_keeps_only_its_lines(self):
+        pages = ["Avant.\n\n## 1 A\n\nTexte A.\n\n## 2 B\n\nTexte B."]
+        headings = ugs_sections.build_headings(pages)
+        result = {"headings": headings, "items": {"I01": ugs_sections._ok_entry(headings, {h["id"]: i for i, h in enumerate(headings)},
+                                                                              [headings[0]["id"]], 1, "title")}}
+        text = ugs_sections.pages_for_item(pages, result, "I01")[0]
+        self.assertIn("Texte A.", text)
+        self.assertNotIn("Avant", text)
+        self.assertNotIn("Texte B", text)
+
+    def test_pages_given_by_the_owner_are_never_cut_and_an_old_result_without_ranges_cuts_nothing(self):
+        result = ugs_sections.apply_assignments(self.result, {"I02": "p3"}, len(PAGES))
+        self.assertEqual(ugs_sections.pages_for_item(PAGES, result, "I02")[2], PAGES[2])
+
+    def test_the_heading_list_of_the_map_gives_the_line_after_the_page(self):
+        lines = ugs_sections.render_headings(self.result).split("\n")
+        solution = [line for line in lines if "3 Solution" in line][0]
+        self.assertRegex(solution, rf"^{self.sol}\s+p3 l5\s+3 Solution")  # the line is 1-based, as an editor counts
+        self.assertRegex([line for line in lines if "4 Conclusion" in line][0], r"p7 l1\s")
+
+
+class UncoveredPagesTests(unittest.TestCase):
+    """Owner 2026-12-17: pages no item holds are read, not only their heading: the model sees the text of the pages and says which
+    item they belong to, so a page with no clear heading is recognised by its words. Fictitious text (R34)."""
+
+    CONTENT = [1, 3, 4, 5, 6, 7, 8]  # pages 7 (conclusion) and 8 (annex) are held by no item
+
+    def setUp(self):
+        headings = ugs_sections.build_headings(PAGES)
+        self.by_title = {h["title"]: h for h in headings}
+        model = ScriptedModel({"I01": [starts(self.by_title["1 Résumé exécutif"]["id"])],
+                               "I02": [starts(self.by_title["2 Introduction"]["id"])],
+                               "I03": [starts(self.by_title["3 Solution"]["id"])]})
+        located = ugs_sections.locate_sections(RUBRIC, PAGES, model, make_ctx())
+        weak = lambda prompt, schema: {"item": "none", "match": "weak"}  # noqa: E731  the heading question settles nothing
+        self.result = ugs_sections.locate_uncovered(located, self.CONTENT, RUBRIC, weak, make_uncovered_ctx(), len(PAGES))
+
+    def calls(self, *replies):
+        queue, seen = list(replies), []
+
+        def call(prompt, schema):
+            seen.append(prompt)
+            return queue.pop(0)
+        call.seen = seen
+        return call
+
+    def run_pass(self, *replies, result=None):
+        call = self.calls(*replies)
+        out = ugs_sections.locate_uncovered_pages(result or self.result, self.CONTENT, PAGES, RUBRIC, call, make_uncovered_ctx(), len(PAGES))
+        return out, call
+
+    def test_the_prompt_shows_the_text_of_the_pages_and_the_items_not_only_a_heading(self):
+        _, call = self.run_pass({"item": "none", "match": "weak"}, {"item": "none", "match": "weak"})
+        self.assertEqual(len(call.seen), 2)  # page 7 and page 8 open two headings: two units
+        self.assertIn("Texte final.", call.seen[0])
+        self.assertIn("Contenu de l'annexe.", call.seen[1])
+        self.assertIn("I03 | Solutions", call.seen[0])
+
+    def test_a_close_answer_adds_the_pages_to_the_item_and_they_are_no_longer_uncovered(self):
+        out, _ = self.run_pass({"item": "I03", "match": "close"}, {"item": "I03", "match": "close"})
+        entry = out["items"]["I03"]
+        self.assertTrue({7, 8} <= set(entry["pages"]))
+        self.assertEqual(entry["added_pages"], [7, 8])
+        self.assertEqual(entry["title_id"], self.result["items"]["I03"]["title_id"])  # the note stays on its own title
+        self.assertEqual(ugs_sections.uncovered_pages(out), [])
+        self.assertFalse(ugs_sections.needs_review(out))
+
+    def test_a_close_none_settles_the_pages_as_belonging_to_no_item_without_the_owner(self):
+        out, _ = self.run_pass({"item": "none", "match": "close"}, {"item": "none", "match": "close"})
+        self.assertEqual(out["uncovered"]["none"], [7, 8])
+        self.assertEqual(ugs_sections.uncovered_pages(out), [])
+        self.assertIn("Settled by the model", ugs_sections.render_map(out, RUBRIC))
+
+    def test_a_weak_answer_is_only_a_suggestion_and_the_pages_stay_for_the_owner(self):
+        out, _ = self.run_pass({"item": "I03", "match": "weak"}, {"item": "none", "match": "weak"})
+        self.assertEqual(ugs_sections.uncovered_pages(out), [7, 8])
+        self.assertIn({"pages": [7], "item": "I03"}, out["uncovered"]["page_suggestions"])
+        self.assertTrue(ugs_sections.needs_review(out))
+
+    def test_an_item_with_no_section_takes_the_pages_as_its_section(self):
+        result = json.loads(json.dumps(self.result))
+        result["items"]["I02"] = {"status": "section_not_found", "reason": "no heading holds this item"}
+        out, _ = self.run_pass({"item": "I02", "match": "close"}, {"item": "none", "match": "close"}, result=result)
+        entry = out["items"]["I02"]
+        self.assertEqual((entry["status"], entry["pages"], entry["title_id"], entry["how"]), ("ok", [7], None, "content"))
+
+    def test_an_item_the_owner_chose_is_never_changed_by_the_model(self):
+        result = ugs_sections.apply_assignments(self.result, {"I03": "p3-6"}, len(PAGES), self.CONTENT)
+        out, _ = self.run_pass({"item": "I03", "match": "close"}, {"item": "none", "match": "weak"}, result=result)
+        self.assertEqual(out["items"]["I03"]["pages"], [3, 4, 5, 6])
+        self.assertIn({"pages": [7], "item": "I03"}, out["uncovered"]["page_suggestions"])
+
+    def test_it_runs_once_and_a_second_call_asks_nothing(self):
+        out, _ = self.run_pass({"item": "none", "match": "weak"}, {"item": "none", "match": "weak"})
+        self.assertTrue(out["uncovered"]["content_pass"])
+        again, call = self.run_pass(result=out)
+        self.assertEqual(call.seen, [])
+
+    def test_an_invalid_answer_leaves_the_pages_for_the_owner_and_does_not_stop_the_report(self):
+        out, _ = self.run_pass({"item": "I99", "match": "close"}, {"item": "I99", "match": "close"},
+                               {"item": "I99", "match": "close"}, {"item": "I99", "match": "close"})
+        self.assertEqual(ugs_sections.uncovered_pages(out), [7, 8])
+
+    def test_the_text_shown_is_bounded_by_the_configured_characters(self):
+        long_pages = PAGES[:6] + ["## 4 Conclusion\n\n" + "mot " * 5000, PAGES[7]]
+        _, call = self.run_pass_with(long_pages)
+        self.assertLess(len(call.seen[0]), 20000)
+
+    def run_pass_with(self, pages):
+        call = self.calls({"item": "none", "match": "weak"}, {"item": "none", "match": "weak"})
+        out = ugs_sections.locate_uncovered_pages(self.result, self.CONTENT, pages, RUBRIC, call, make_uncovered_ctx(), len(pages))
+        return out, call
+
+    def test_a_confirmation_the_owner_gave_survives_the_pass(self):
+        confirmed = dict(self.result, confirmed=True)
+        out, _ = self.run_pass({"item": "I03", "match": "close"}, {"item": "none", "match": "weak"}, result=confirmed)
+        self.assertTrue(out.get("confirmed"))
+
+
 class AssignmentTests(unittest.TestCase):
     """Plan 41: the owner assigns a heading to an item, or none, and the section is computed again by the code."""
 
@@ -577,6 +727,7 @@ class AssignmentTests(unittest.TestCase):
         self.assertFalse(ugs_sections.needs_review(fixed))
 
 
+REAL_PAGES_PROMPT = (SKILL / "prompts" / "sections_pages.md").read_text(encoding="utf-8")
 REAL_UNCOVERED_PROMPT = (SKILL / "prompts" / "sections_uncovered.md").read_text(encoding="utf-8")
 REAL_UNCOVERED_SCHEMA = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))["sections_uncovered"]
 
@@ -584,6 +735,7 @@ REAL_UNCOVERED_SCHEMA = json.loads((SKILL / "prompts" / "schemas.json").read_tex
 def make_uncovered_ctx(retries=1):
     ctx = make_ctx(retries)
     ctx.prompts["sections_uncovered"] = REAL_UNCOVERED_PROMPT
+    ctx.prompts["sections_pages"] = REAL_PAGES_PROMPT
     ctx.schemas["sections_uncovered"] = REAL_UNCOVERED_SCHEMA
     return ctx
 
@@ -689,7 +841,8 @@ class UncoveredTests(unittest.TestCase):
         call = self.answers()
         new = ugs_sections.locate_uncovered(self.result, [1, 3, 4, 5, 6], RUBRIC, call, make_uncovered_ctx(), len(PAGES))
         self.assertEqual(call.prompts, [])
-        self.assertEqual(new["uncovered"], {"pages": [], "headings": [], "suggestions": [], "attached": []})
+        self.assertEqual(new["uncovered"], {"pages": [], "headings": [], "suggestions": [], "attached": [], "none": [],
+                                            "page_suggestions": [], "content_pass": False})
 
     def test_uncovered_pages_need_the_owner_until_he_confirms(self):
         new = ugs_sections.locate_uncovered(self.result, self.CONTENT, RUBRIC,
@@ -784,14 +937,43 @@ class MapTests(unittest.TestCase):
     def test_the_heading_list_gives_each_id_its_page_and_its_depth_and_no_text(self):
         lines = ugs_sections.render_headings(self.result).split("\n")
         self.assertEqual(len(lines), len(self.result["headings"]))
-        self.assertIn("S04  p3  3 Solution", lines[3])
-        self.assertIn("S05  p4    3.1 Concept A", lines[4])  # indented under its chapter
+        self.assertIn("S04  p3 l5  3 Solution", lines[3])
+        self.assertIn("S05  p4 l1    3.1 Concept A", lines[4])  # indented under its chapter
         self.assertNotIn("Début de la solution", "\n".join(lines))
 
     def test_no_text_of_a_page_is_in_the_map(self):
         text = ugs_sections.render_map(self.result, RUBRIC)
         self.assertNotIn("Début de la solution", text)
         self.assertNotIn("Contenu de l'annexe", text)
+
+
+class HeadingCheckInMapTests(unittest.TestCase):
+    """Owner 2026-12-17: a heading list edited by the heading check is renumbered, used as given, and its report is shown."""
+
+    def test_renumber_sorts_by_page_and_line_and_gives_ids_and_depths_again(self):
+        headings = ugs_sections.build_headings(PAGES)
+        kept = [headings[3], headings[0], headings[1]]
+        out = ugs_sections.renumber(kept)
+        self.assertEqual([h["id"] for h in out], ["S01", "S02", "S03"])
+        self.assertEqual([h["page"] for h in out], sorted(h["page"] for h in out))
+        self.assertTrue(all("depth" in h for h in out))
+
+    def test_locate_uses_the_headings_it_is_given_and_not_the_page_markdown(self):
+        headings = ugs_sections.renumber(ugs_sections.build_headings(PAGES)[:2])
+        model = ScriptedModel({"I01": [starts("S01")], "I02": [starts("S02")], "I03": [starts()]})
+        result = ugs_sections.locate_sections(RUBRIC, PAGES, model, make_ctx(), headings)
+        self.assertEqual(len(result["headings"]), 2)
+        self.assertEqual(result["items"]["I02"]["title_id"], "S02")
+
+    def test_the_map_names_what_the_check_dropped_and_added_and_a_missing_pdf(self):
+        report = {"layout": 5, "asked": 2, "dropped": [{"page": 3, "title": "A sentence"}], "added": [{"page": 4, "title": "4.1 New"}],
+                  "unplaced": [], "unanswered": 0, "no_text_layer": False}
+        text = "\n".join(ugs_sections._check_lines(report))
+        self.assertIn("5 confirmed by the layout", text)
+        self.assertIn("dropped (not a title on the page): p3 A sentence", text)
+        self.assertIn("added (a title the converter missed): p4 4.1 New", text)
+        self.assertIn("NOT checked", ugs_sections._check_lines({"no_pdf": True})[0])
+        self.assertEqual(ugs_sections._check_lines(None), [])
 
 
 class SettingsTests(unittest.TestCase):

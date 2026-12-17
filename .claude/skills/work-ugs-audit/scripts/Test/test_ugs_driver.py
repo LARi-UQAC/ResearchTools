@@ -152,7 +152,7 @@ def _fixed_ocr_page(pdf_path, page_number, tesseract_language, dpi=None):
     return "Fixed OCR text of a fictitious page."
 
 
-def _every_item_on_every_page(rubric, pages, call, ctx):
+def _every_item_on_every_page(rubric, pages, call, ctx, headings=None):
     """
     Purpose: Stand in for the locate call (plan 37): the plain-text fixture reports of this module have no heading, so
         the real step would block every item. Each item is given the whole report as its section. The locate step has
@@ -1447,7 +1447,7 @@ GAP_HEADINGS = [{"id": "S01", "page": 1, "line": 0, "level": 2, "title": "1 Fict
                  "snippet": "", "depth": 1}]
 
 
-def _located_with_a_gap(rubric, pages, call, ctx):
+def _located_with_a_gap(rubric, pages, call, ctx, headings=None):
     """Stand in for the locate call: I01 has a section, every other item is not found (a gap for the owner)."""
     ok = {"status": "ok", "ranges": [{"start": "S01", "stop": "S02"}], "pages": list(range(1, len(pages) + 1)),
           "title_id": "S01", "title": "1 Fictitious method", "page": 1, "how": "model"}
@@ -1869,7 +1869,7 @@ class SectionsCommandTests(unittest.TestCase):
         self.model = FakeModel()
         self.locate_calls = []
 
-        def counting(rubric, pages, call, ctx):
+        def counting(rubric, pages, call, ctx, headings=None):
             self.locate_calls.append(1)
             return _located_with_a_gap(rubric, pages, call, ctx)
 
@@ -1921,6 +1921,37 @@ class SectionsCommandTests(unittest.TestCase):
 
     def saved(self, report_id="R01"):
         return json.loads((self.work / "loop-1" / report_id / "sections.json").read_text(encoding="utf-8"))
+
+    def test_the_headings_are_checked_against_the_pdf_when_located_and_the_report_is_saved(self):
+        # owner 2026-12-17: the check runs once with the sections, its counts are numbers and never a title
+        code, lines, text = self.sections()
+        self.assertEqual(code, 0)
+        found = self.saved()["heading_check"]
+        self.assertEqual(set(found), {"layout", "asked", "dropped", "added", "unplaced", "unanswered", "no_text_layer"})
+        self.assertNotIn("headings_dropped", lines[0]) if not found["dropped"] else self.assertIsInstance(lines[0]["headings_dropped"], int)
+
+    def test_relocate_keeps_the_saved_file_and_locates_the_sections_again(self):
+        self.sections()
+        self.assertEqual(len(self.locate_calls), 2)
+        code, lines, _ = self.sections("--relocate")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.locate_calls), 4)
+        self.assertEqual([line["report_id"] for line in lines if line.get("step") == "relocate"], ["R01", "R02"])
+        self.assertTrue((self.work / "loop-1" / "R01" / "sections.before-relocate.json").is_file())
+        self.assertTrue((self.work / "loop-1" / "R01" / "sections.json").is_file())
+
+    def test_a_dry_run_of_relocate_writes_nothing_and_counts_the_reports(self):
+        self.sections()
+        before = snapshot(self.work)
+        code, lines, _ = self.sections("--relocate", "--dry-run")
+        self.assertEqual((code, lines[0]["relocate"]), (0, 2))
+        self.assertEqual(snapshot(self.work), before)
+
+    def test_relocate_with_no_saved_file_is_a_plain_locate(self):
+        code, lines, _ = self.sections("--relocate")
+        self.assertEqual(code, 0)
+        self.assertEqual([line for line in lines if line.get("step") == "relocate"], [])
+        self.assertEqual(len(self.locate_calls), 2)
 
     def test_a_report_with_a_gap_is_reported_as_needing_review_with_ids_only(self):
         code, lines, text = self.sections()

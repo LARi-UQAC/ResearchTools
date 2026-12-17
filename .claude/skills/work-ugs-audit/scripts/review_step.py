@@ -23,6 +23,7 @@ import review_checks
 import review_deductions
 import ugs_config
 import ugs_review
+import ugs_sections
 from ugs_text import StepContext, page_blocks
 
 STATE_NAME = "review.json"
@@ -230,20 +231,21 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
         entry = (sections.get("items") or {}).get(item_id)
         if not entry or entry.get("status") != "ok":
             continue
+        item_pages = ugs_sections.pages_for_item(pages, sections, item_id)  # a boundary page is cut to the item's own part
         item_stamp = _stamp(rubric_items[item_id], record.get("elements"), entry.get("pages"), language,
-                            [pages[number - 1] for number in entry.get("pages", []) if 1 <= number <= len(pages)],
+                            [item_pages[number - 1] for number in entry.get("pages", []) if 1 <= number <= len(pages)],
                             ctx.prompts["review_chunk"], [check.get("instruction") for check in checks])
         saved_item = state["items"].get(item_id) or {}
         if saved_item.get("status") == STATUS_DONE and saved_item.get("fingerprint") == item_stamp:
             continue
         try:
-            chunks = _chunks(rubric_items[item_id], entry, headings, pages, ctx, checks)
+            chunks = _chunks(rubric_items[item_id], entry, headings, item_pages, ctx, checks)
         except review_checks.SectionTooLarge:
             state["items"][item_id] = {"status": STATUS_NOT_RUN, "not_run": [CODE_TOO_LARGE], "pages": entry["pages"], "findings": [],
                                        "fingerprint": item_stamp}
             save(state)
             continue
-        results = [ugs_review.review_chunk(rubric_items[item_id], record, chunk, pages, calls["grader"], ctx, language, quote_settings,
+        results = [ugs_review.review_chunk(rubric_items[item_id], record, chunk, item_pages, calls["grader"], ctx, language, quote_settings,
                                            checks, _kinds_on(jobs, chunk), partial_weight) for chunk in chunks]
         state["items"][item_id] = dict(ugs_review.merge_chunks(results), fingerprint=item_stamp)
         save(state)

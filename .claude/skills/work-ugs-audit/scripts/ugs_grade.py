@@ -31,6 +31,7 @@ from rubric_check import validate, RubricError
 from pdf_annotate import normalize
 import quote_match
 import reference_table
+import ugs_sections
 import crossref_checks
 
 # The one table of validation codes (R5). A code is snake_case, at most 30 characters, never report text.
@@ -1494,7 +1495,8 @@ def grade_report(
                 record = _no_answer_record(item_id, code, 0, code)
             else:
                 record = grade_item(
-                    item, pages, call, ctx, language, calibration_note, report_id, missing_max_chars,
+                    item, pages if sections is None else ugs_sections.pages_for_item(pages, sections, item_id),
+                    call, ctx, language, calibration_note, report_id, missing_max_chars,
                     section_pages=None if entry is None else entry["pages"]
                 )
             items_to_grade.append(record)

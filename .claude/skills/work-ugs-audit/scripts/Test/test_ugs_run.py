@@ -491,6 +491,75 @@ class SectionsCarryForwardTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
 
 
+class ContentPassWiringTests(unittest.TestCase):
+    """Owner 2026-12-17: a saved report whose uncovered pages were never read by their text gets that question once, and a
+    report already asked is left alone."""
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, True)
+        self.calls = []
+        doc = {"headings": [], "items": {"I01": {"status": "ok", "ranges": [], "pages": [1], "title_id": None, "title": "", "page": 1,
+                                                  "how": "user"}},
+               "uncovered": {"pages": [2], "headings": [], "suggestions": [], "attached": []}}
+        self.loop = self.work / "loop-1" / "R01"
+        self.loop.mkdir(parents=True)
+        (self.loop / "sections.json").write_text(json.dumps(doc), encoding="utf-8")
+        patcher = patch("ugs_run.locate_uncovered_pages", lambda found, *args: self.calls.append(1) or dict(
+            found, uncovered=dict(found["uncovered"], content_pass=True)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def load(self):
+        return load_or_locate_sections(self.loop, "R01", {"items": []}, ["p1", "p2"], lambda prompt, schema: {},
+                                       MagicMock(emit=None), [1, 2])
+
+    def test_a_saved_report_without_the_content_pass_gets_it_once(self):
+        self.load()
+        self.load()
+        self.assertEqual(len(self.calls), 1)
+        self.assertTrue(json.loads((self.loop / "sections.json").read_text(encoding="utf-8"))["uncovered"]["content_pass"])
+
+
+class HeadingCheckWiringTests(unittest.TestCase):
+    """Owner 2026-12-17: the headings are checked against the PDF once, when the sections are located, and the report is kept."""
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, True)
+        self.loop = self.work / "loop-1" / "R01"
+        self.loop.mkdir(parents=True)
+        self.calls = []
+        import ugs_sections
+        fake = lambda rubric, pages, call, ctx, headings=None: {  # noqa: E731 - the locate question itself is not under test
+            "headings": ugs_sections.build_headings(pages) if headings is None else headings, "items": {}}
+        patcher = patch("ugs_run.locate_sections", fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def check(self, headings, pages):
+        self.calls.append((len(headings), len(pages)))
+        return [], {"layout": 0, "asked": 1, "dropped": [{"page": 1, "title": "x"}], "added": [], "unplaced": [], "unanswered": 0,
+                    "no_text_layer": False}
+
+    def load(self, check):
+        return load_or_locate_sections(self.loop, "R01", {"items": []}, ["## 1 Intro\nbody", "body"],
+                                       lambda prompt, schema: {}, MagicMock(emit=None), None, check)
+
+    def test_the_checked_headings_are_used_and_the_report_is_saved_once(self):
+        found = self.load(self.check)
+        self.assertEqual(self.calls, [(1, 2)])
+        self.assertEqual(found["headings"], [])  # the check dropped the only heading, so the report has none
+        self.assertEqual(found["heading_check"]["dropped"], [{"page": 1, "title": "x"}])
+        self.load(self.check)
+        self.assertEqual(len(self.calls), 1)  # the saved file is read, the check does not run again
+
+    def test_without_a_check_the_headings_of_the_page_text_stand_and_no_report_is_saved(self):
+        found = self.load(None)
+        self.assertEqual(len(found["headings"]), 1)
+        self.assertNotIn("heading_check", found)
+
+
 class AtomicStepWriteTest(unittest.TestCase):
     """Plan 30 Task 1: a step's JSON write is atomic; a crash before the replace keeps the previous complete file."""
 

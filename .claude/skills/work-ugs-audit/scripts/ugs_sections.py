@@ -21,6 +21,8 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 HEADINGS_FILE = Path(__file__).resolve().parent.parent / "assets" / "section_headings.json"
 TEXT_CHARS_KEY = "sections.item_text_chars"
 SNIPPET_CHARS_KEY = "sections.heading_text_chars"
+PAGES_CHARS_KEY = "sections.uncovered_text_chars"
+HOW_CONTENT = "content"  # the pages were given to the item by what their text is about, with no heading
 SUBTITLE_RE = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.M)
 END = "END"
 STATUS_OK = "ok"
@@ -32,6 +34,7 @@ MATCH_WEAK = "weak"
 HOW_TITLE, HOW_MODEL, HOW_SIMILAR, HOW_USER = "title", "model", "similar", "user"
 LIST_SEPARATOR = ","
 NONE_WORD = "none"
+CUT_MARK = "[...]"  # in the text of a boundary page: the part of the page outside the section is left out
 PAGE_TOKEN_RE = re.compile(r"^[pP]?(\d+)(?:-(\d+))?$")  # an owner assignment by pages: p7, 7, p7-12
 EMPHASIS_RE = re.compile(r"[*_`]+")
 # A number part has one or two digits: a title that opens with a year or a quantity (2024 Rapport...) has no number.
@@ -67,7 +70,7 @@ def read_settings(path: Optional[Path] = None) -> Dict[str, Any]:
     except (OSError, ValueError) as exc:
         raise ValueError(f"a locate settings file is unreadable: {exc}") from None
     numbers: Dict[str, int] = {}
-    for key in (TEXT_CHARS_KEY, SNIPPET_CHARS_KEY):
+    for key in (TEXT_CHARS_KEY, SNIPPET_CHARS_KEY, PAGES_CHARS_KEY):
         entry = raw.get(key) if isinstance(raw, dict) else None
         found = entry.get("value") if isinstance(entry, dict) else None
         if isinstance(found, bool) or not isinstance(found, int) or found <= 0:
@@ -83,7 +86,8 @@ def read_settings(path: Optional[Path] = None) -> Dict[str, Any]:
             compiled[key] = [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
         except re.error as exc:
             raise ValueError(f"a pattern of {HEADINGS_FILE.name} does not compile: {exc}") from None
-    return {"item_text_chars": value, "heading_text_chars": numbers[SNIPPET_CHARS_KEY], **compiled}
+    return {"item_text_chars": value, "heading_text_chars": numbers[SNIPPET_CHARS_KEY],
+            "uncovered_text_chars": numbers[PAGES_CHARS_KEY], **compiled}
 
 
 def build_headings(pages: List[str], settings: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
@@ -174,6 +178,32 @@ def _assign_depths(headings: List[Dict[str, Any]], settings: Dict[str, Any]) -> 
             heading["depth"] = last_numbered + 1
         else:
             heading["depth"] = heading["level"]
+
+
+def renumber(headings: List[Dict[str, Any]], settings: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Put a heading list that was edited (a heading dropped or added by the heading check) back in the shape
+        build_headings gives: document order, ids S01, S02, ... and depths.
+
+    Inputs:
+        headings (List[dict]): the headings, each with page and line; changed in place (id, depth).
+        settings (dict or None): the result of read_settings; None reads it.
+
+    Outputs:
+        headings (List[dict]): the same list, sorted by page then line.
+
+    Raises:
+        ValueError: as read_settings.
+    --------------------------------------------------------------------------
+    """
+    settings = read_settings() if settings is None else settings
+    headings.sort(key=lambda heading: (heading["page"], heading["line"]))
+    for index, heading in enumerate(headings, start=1):
+        heading["id"] = "S%02d" % index
+    _assign_depths(headings, settings)
+    return headings
 
 
 def section_stop(headings: List[Dict[str, Any]], index: int) -> str:
@@ -490,6 +520,93 @@ def _ask_similar(item: dict, free_block: str, order: Dict[str, int], free: set, 
     return _ask_validated(prompt_for, validate, call, schema, ctx, "")
 
 
+def entry_segments(headings: List[Dict[str, Any]], entry: Dict[str, Any]) -> Dict[int, List[Tuple[int, Optional[int]]]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The part of each boundary page that belongs to a section: a section often starts in the middle of a page that ends
+        another section, and ends in the middle of the page where the next one starts (owner, 2026-12-17).
+
+    Details:
+        For every range of the entry, the start heading cuts its page from its line, unless it is the first line of the
+        page, and the stop heading cuts its page before its line, unless it is the first line of its page (then that page
+        is not in the section at all). A page that a range holds whole is not listed: it is read whole. The lines are the
+        indexes of `text.split("\n")`, the same as the `line` of a heading.
+
+    Inputs:
+        headings (List[dict]): the heading map of the result.
+        entry (dict): an item entry of the result.
+
+    Outputs:
+        Dict[int, List[Tuple[int, int | None]]]: page number to its segments (first line, line after the last, None for the
+        end of the page). Empty for an item with no ok section, no range or only pages given by the owner.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if entry.get("status") != STATUS_OK:
+        return {}
+    by_id = {heading["id"]: heading for heading in headings}
+    segments: Dict[int, List[Tuple[int, Optional[int]]]] = {}
+    whole: set = set()
+    for found in entry.get("ranges", []):
+        start = by_id.get(found["start"])
+        stop = None if found["stop"] == END else by_id.get(found["stop"])
+        if start is None:
+            continue
+        first = 0 if start["first_on_page"] else start["line"]
+        last_page = None if stop is None else (stop["page"] - 1 if stop["first_on_page"] else stop["page"])
+        end_line = None if stop is None or stop["first_on_page"] else stop["line"]
+        for page in pages_for_range(headings, found["start"], found["stop"], max(h["page"] for h in headings)):
+            begin = first if page == start["page"] else 0
+            finish = end_line if (stop is not None and page == last_page and end_line is not None) else None
+            if begin == 0 and finish is None:
+                whole.add(page)
+            else:
+                segments.setdefault(page, []).append((begin, finish))
+    return {page: found for page, found in segments.items() if page not in whole}
+
+
+def pages_for_item(pages: List[str], result: Dict[str, Any], item_id: str) -> List[str]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The page texts an item is graded, audited and reviewed on: the same list as `pages`, with each boundary page of its
+        section cut to the part that belongs to it, and `[...]` where text was left out.
+
+    Inputs:
+        pages (List[str]): the page texts of the report.
+        result (dict): the sections of the report (headings and items).
+        item_id (str): the item.
+
+    Outputs:
+        List[str]: a copy of `pages` (the same length, so page numbers keep their meaning); the pages that are not boundary
+        pages of the item are the same objects. An unknown item, an item with no ok section or one given pages by the owner
+        only returns `pages` itself.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    entry = (result.get("items") or {}).get(item_id)
+    if not entry:
+        return pages
+    segments = entry_segments(result.get("headings", []), entry)
+    if not segments:
+        return pages
+    cut = list(pages)
+    for page, found in segments.items():
+        if not 1 <= page <= len(pages):
+            continue
+        lines = pages[page - 1].split("\n")
+        parts: List[str] = []
+        for begin, finish in sorted(found):
+            parts.append(("" if begin == 0 else CUT_MARK + "\n") + "\n".join(lines[begin:finish]))
+        cut[page - 1] = "\n".join(parts) + ("\n" + CUT_MARK if any(f is not None for _b, f in found) else "")
+    return cut
+
+
 def _page_list(token: str, page_count: int) -> List[int]:
     """
     Purpose: Read one page token of an owner assignment (`p7`, `7`, `p7-12`) into its pages.
@@ -555,7 +672,8 @@ def _suggestion(headings: List[Dict[str, Any]], order: Dict[str, int], heading_i
     return {"title_id": heading["id"], "title": heading["title"], "page": heading["page"]}
 
 
-def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepContext) -> Dict[str, Any]:
+def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepContext,
+                    headings: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -582,6 +700,8 @@ def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepCon
         call (Callable): the model call, call(prompt, schema) -> dict.
         ctx (StepContext): the step context; prompts and schemas `sections` and `sections_similar`, and
             grade_retries are read.
+        headings (List[dict] or None): the headings of the report already checked against the PDF (heading_check);
+            None builds them from the page texts.
 
     Outputs:
         result (dict): headings (the map) and items, a map from item id to {status, and for ok: ranges, pages,
@@ -592,7 +712,7 @@ def locate_sections(rubric: dict, pages: List[str], call: Callable, ctx: StepCon
     --------------------------------------------------------------------------
     """
     settings = read_settings()
-    headings = build_headings(pages, settings)
+    headings = build_headings(pages, settings) if headings is None else headings
     items = rubric["items"]
     if not headings:
         return {"headings": [], "items": {item["id"]: {"status": STATUS_NOT_FOUND, "reason": "the report has no heading"}
@@ -725,7 +845,8 @@ def uncovered_block(result: Dict[str, Any], content_pages: List[int], page_count
         candidates.append(heading["id"])
         stop = section_stop(headings, index)
         skip_until = len(headings) - 1 if stop == END else order[stop] - 1
-    return {"pages": uncovered, "headings": candidates, "suggestions": [], "attached": []}
+    return {"pages": uncovered, "headings": candidates, "suggestions": [], "attached": [], "none": [], "page_suggestions": [],
+            "content_pass": False}
 
 
 def _ask_uncovered(heading_line: str, items_block: str, item_ids: List[str], call: Callable, ctx: StepContext,
@@ -825,6 +946,120 @@ def locate_uncovered(result: Dict[str, Any], content_pages: List[int], rubric: d
     return new
 
 
+def _units(block: Dict[str, Any], headings: List[Dict[str, Any]], pending: List[int]) -> List[List[int]]:
+    """The pending pages as units asked about together: runs of consecutive pages, cut where a heading that opens uncovered
+    content starts its page, so one question is about one part of the report."""
+    opening = {heading["page"] for heading in headings if heading["id"] in set(block.get("headings", []))}
+    units: List[List[int]] = []
+    for page in sorted(pending):
+        if units and page == units[-1][-1] + 1 and page not in opening:
+            units[-1].append(page)
+        else:
+            units.append([page])
+    return units
+
+
+def _ask_pages(pages_text: str, items_block: str, item_ids: List[str], call: Callable, ctx: StepContext,
+               schema: dict) -> Optional[Dict[str, str]]:
+    """
+    Purpose: The question about pages no item holds: which item are they about, judged by their text.
+    Inputs:
+        pages_text (str): the text of the pages as the model reads it. items_block (str): the rubric items, one each.
+        item_ids (List[str]): the ids an answer may name, besides `none`. call (Callable): call(prompt, schema) -> dict.
+        ctx (StepContext): prompts["sections_pages"] and grade_retries are read. schema (dict): the answer schema.
+    Outputs:
+        {"item": id or none, "match": close or weak}, None when no valid answer came.
+    Raises:
+        NotRun: a refusal that is not retryable, or a retryable one repeated until the attempts are used.
+    """
+    allowed = set(item_ids) | {NONE_WORD}
+
+    def prompt_for(note: str) -> str:
+        return fill(ctx.prompts["sections_pages"], {"FEEDBACK": note, "PAGES": pages_text, "ITEMS": items_block})
+
+    def validate(answer: Any) -> Tuple[Any, Optional[str]]:
+        item = answer.get("item") if isinstance(answer, dict) else None
+        match = answer.get("match") if isinstance(answer, dict) else None
+        if item not in allowed:
+            return None, "`item` must be one of the item ids or none"
+        if match not in (MATCH_CLOSE, MATCH_WEAK):
+            return None, f"`match` must be {MATCH_CLOSE} or {MATCH_WEAK}"
+        return {"item": item, "match": match}, None
+
+    return _ask_validated(prompt_for, validate, call, schema, ctx, "")
+
+
+def locate_uncovered_pages(result: Dict[str, Any], content_pages: List[int], pages: List[str], rubric: dict, call: Callable,
+                           ctx: StepContext, page_count: int) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the pages no item section holds to the item their TEXT is about, with no need for a clear heading (owner,
+        2026-12-17: a heading-only question could not recognise words under a heading the converter missed or that the
+        rubric does not name).
+
+    Details:
+        Runs once per report (`uncovered.content_pass`). The pending pages are cut into units (runs of consecutive pages, cut
+        where a heading that opens uncovered content starts) and the model reads each unit's text, bounded by
+        `sections.uncovered_text_chars`. `close` and an item: the pages join the item (`added_pages`), as one more part of its
+        section, and an item that had no section takes them as its section (`how` content, no title: its note sits on the
+        first page). `close` and `none`: the pages are settled as belonging to no item, so they no longer wait for the owner.
+        `weak`, or an item the owner chose: only a suggestion (`page_suggestions`). A unit the model never answers validly
+        stays pending. The owner's confirmation is kept. The input is not changed.
+
+    Inputs:
+        result (dict): the sections of the report, with the `uncovered` block of locate_uncovered.
+        content_pages (List[int]): the content pages. pages (List[str]): the page texts. rubric (dict): the rubric.
+        call (Callable): call(prompt, schema) -> dict. ctx (StepContext): prompt and schema `sections_pages` and
+        `sections_uncovered`. page_count (int): the number of pages.
+
+    Outputs:
+        dict: a copy of the result with the block updated.
+
+    Raises:
+        NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
+    --------------------------------------------------------------------------
+    """
+    new = json.loads(json.dumps(result))
+    block = new.get("uncovered") or uncovered_block(new, content_pages, page_count)
+    if block.get("content_pass"):
+        return new
+    settings = read_settings()
+    pending = [page for page in block.get("pages", []) if page not in set(block.get("none", []))]
+    if pending:
+        item_ids = [item["id"] for item in rubric["items"]]
+        items_block = "\n\n".join(_item_block(item, settings["item_text_chars"]) for item in rubric["items"])
+        schema = json.loads(json.dumps(ctx.schemas["sections_uncovered"]))
+        schema["properties"]["item"]["enum"] = item_ids + [NONE_WORD]
+        settled = set(block.get("none", []))
+        for unit in _units(block, new.get("headings", []), pending):
+            share = max(settings["uncovered_text_chars"] // len(unit), 1)
+            text = "\n".join(f"### Page {number}\n{pages[number - 1][:share]}" for number in unit if 1 <= number <= len(pages))
+            answer = _ask_pages(text, items_block, item_ids, call, ctx, schema)
+            if answer is None:
+                continue
+            if answer["item"] == NONE_WORD:
+                if answer["match"] == MATCH_CLOSE:
+                    settled.update(unit)
+                continue
+            entry = new["items"][answer["item"]]
+            if answer["match"] == MATCH_CLOSE and entry.get("how") != HOW_USER:
+                if entry.get("status") == STATUS_OK:
+                    entry["pages"] = sorted(set(entry["pages"]) | set(unit))
+                    entry["added_pages"] = sorted(set(entry.get("added_pages", [])) | set(unit))
+                else:
+                    new["items"][answer["item"]] = {"status": STATUS_OK, "ranges": [], "pages": list(unit), "title_id": None,
+                                                    "title": "", "page": unit[0], "how": HOW_CONTENT, "added_pages": list(unit)}
+            else:
+                block.setdefault("page_suggestions", []).append({"pages": list(unit), "item": answer["item"]})
+        block["none"] = sorted(settled)
+    block["content_pass"] = True
+    new["uncovered"] = block
+    _refresh_uncovered(new, content_pages, page_count)
+    new["uncovered"]["content_pass"] = True
+    return new
+
+
 def unresolved(result: Dict[str, Any]) -> List[str]:
     """
     --------------------------------------------------------------------------
@@ -845,8 +1080,11 @@ def unresolved(result: Dict[str, Any]) -> List[str]:
 
 
 def uncovered_pages(result: Dict[str, Any]) -> List[int]:
-    """The content pages no item section holds (plan 43), [] when the report was settled before the counter existed."""
-    return list((result.get("uncovered") or {}).get("pages", []))
+    """The content pages no item section holds and that still wait for an answer (plan 43), [] when the report was settled
+    before the counter existed. The pages the model judged to belong to no item (`none`, owner 2026-12-17) do not wait."""
+    block = result.get("uncovered") or {}
+    settled = set(block.get("none", []))
+    return [page for page in block.get("pages", []) if page not in settled]
 
 
 def needs_review(result: Dict[str, Any]) -> bool:
@@ -944,6 +1182,9 @@ def _refresh_uncovered(result: Dict[str, Any], content_pages: List[int], page_co
     block = uncovered_block(result, content_pages, page_count)
     block["suggestions"] = [s for s in old.get("suggestions", []) if s["heading"] in block["headings"]]
     block["attached"] = list(old.get("attached", []))
+    block["none"] = [page for page in old.get("none", []) if page in block["pages"]]
+    block["page_suggestions"] = [s for s in old.get("page_suggestions", []) if any(page in block["pages"] for page in s["pages"])]
+    block["content_pass"] = bool(old.get("content_pass"))
     result["uncovered"] = block
 
 
@@ -962,7 +1203,8 @@ def render_headings(result: Dict[str, Any]) -> str:
     """
     --------------------------------------------------------------------------
     Purpose:
-        The heading list the owner picks an id from when an item has no section: id, page and title indented by depth.
+        The heading list the owner picks an id from when an item has no section: id, page, line of the page (1-based, as an
+        editor counts, so a section that starts or ends in the middle of a page can be located) and title indented by depth.
 
     Inputs:
         result (dict): the result of locate_sections.
@@ -974,7 +1216,7 @@ def render_headings(result: Dict[str, Any]) -> str:
         None.
     --------------------------------------------------------------------------
     """
-    return "\n".join(f"{heading['id']}  p{heading['page']}  {'  ' * (min(heading['depth'], 6) - 1)}{heading['title']}"
+    return "\n".join(f"{heading['id']}  p{heading['page']} l{heading['line'] + 1}  {'  ' * (min(heading['depth'], 6) - 1)}{heading['title']}"
                      for heading in result.get("headings", []))
 
 
@@ -1014,9 +1256,33 @@ def render_map(result: Dict[str, Any], rubric: dict) -> str:
             line += f"; guess: {guess['title']} ({guess['title_id']}, p{guess['page']})"
         lines.append(line)
     block = result.get("uncovered") or {}
-    if block.get("pages"):
+    pending = uncovered_pages(result)
+    if pending:
         # Plan 43: the content pages no item holds, the headings that open them and the model's guess.
-        lines.append(f"NOT USED by any item: {_page_span(block['pages'])}; opened by {', '.join(block['headings']) or 'no heading'}")
+        lines.append(f"NOT USED by any item: {_page_span(pending)}; opened by {', '.join(block['headings']) or 'no heading'}")
         for guess in block.get("suggestions", []):
             lines.append(f"  guess: {guess['heading']} belongs to {guess['item']}")
+        for guess in block.get("page_suggestions", []):
+            lines.append(f"  guess by the text: {_page_span(guess['pages'])} look like {guess['item']}")
+    if block.get("none"):
+        lines.append(f"Settled by the model as belonging to no item: {_page_span(block['none'])}")
+    added = [(item_id, entry["added_pages"]) for item_id, entry in result["items"].items() if entry.get("added_pages")]
+    for item_id, found in added:
+        lines.append(f"  {item_id} also holds {_page_span(found)}, given to it by what their text says")
+    lines.extend(_check_lines(result.get("heading_check")))
     return "\n".join(lines)
+
+
+def _check_lines(report: Optional[Dict[str, Any]]) -> List[str]:
+    """The lines of the map about the check of the headings against the PDF (heading_check), empty when none was made."""
+    if not report:
+        return []
+    if report.get("no_pdf") or report.get("no_text_layer"):
+        return ["Titles NOT checked against the PDF: " + ("the PDF is missing" if report.get("no_pdf") else "it has no text layer")]
+    lines = [f"Titles checked against the PDF: {report['layout']} confirmed by the layout, {report['asked']} page(s) put to the "
+             f"vision model, {len(report['dropped'])} dropped, {len(report['added'])} added"
+             + (f", {report['unanswered']} page(s) with no usable answer" if report.get("unanswered") else "")]
+    lines.extend(f"  dropped (not a title on the page): p{found['page']} {found['title']}" for found in report["dropped"])
+    lines.extend(f"  added (a title the converter missed): p{found['page']} {found['title']}" for found in report["added"])
+    lines.extend(f"  title seen on the page but not found in its text: p{found['page']} {found['title']}" for found in report["unplaced"])
+    return lines

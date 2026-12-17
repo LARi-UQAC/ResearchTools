@@ -765,6 +765,16 @@ the model's guess of the item they belong to, and `sections --assign R01:I05=S12
 run line and a row of the annex give the counts. On the real R01 the counter named the pages 90 to 95, the annexes after the
 references, which no item had read.
 
+Since 2026-12-17 (Issue 126) the sections are found more carefully. A section that begins or ends in the middle of a page is cut
+at the heading line: the heading list of `sections_map.md` gives it (`S04  p3 l5  3 Solution`) and a model sees only the part
+of the page that belongs to the item. The pages no item holds are read by their text, so a passage with no clear heading is
+given to the item it is about, or settled as belonging to none. The headings themselves are checked against the PDF: a title
+printed larger or bolder than the body text is confirmed with no model, a doubtful one and a line that looks like a title
+but is not listed are shown to the vision model on the image of the page, and a rejected heading is dropped. The map says how
+many were dropped or added. To apply this to a folder already prepared, run
+`.\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --relocate`, then your choices of
+`sections_owner.txt` apply again and the same command as before starts the corrections.
+
 The annex is also kept as a file you can edit. `assemble` writes `loop-N/R01/annex.html` (the annex as it was laid out) and
 `annex.json` (the page where the annex starts and its page count) beside `annotated.pdf`. Edit the HTML in a text editor, then
 run `ugs_driver.py annex --work DIR --report R01`: the old annex pages are removed from a copy of the annotated report, the

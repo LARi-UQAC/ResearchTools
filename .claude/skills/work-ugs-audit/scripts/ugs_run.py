@@ -18,7 +18,7 @@ from ugs_ledger import read, write, set_mark, parse, add_figures, add_step_line
 from ugs_text import StepContext, read_pages, detect_language, LanguageUndecidable, PromptError
 from ugs_grade import grade_report
 from ugs_audit import audit_report
-from ugs_sections import (locate_sections, locate_uncovered, apply_assignments, unresolved, needs_review,
+from ugs_sections import (build_headings, locate_sections, locate_uncovered, locate_uncovered_pages, apply_assignments, unresolved, needs_review,
                           uncovered_pages)
 from ugs_language import language_report
 import front_pages
@@ -342,7 +342,8 @@ def _ensure_sections(job: _Job) -> dict:
 
 
 def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages: List[str], call: Callable,
-                            ctx: StepContext, content_pages: Optional[List[int]] = None) -> dict:
+                            ctx: StepContext, content_pages: Optional[List[int]] = None,
+                            check_headings: Optional[Callable] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -362,6 +363,9 @@ def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages:
         call (Callable): the model call of the grader role, call(prompt, schema) -> dict.
         ctx (StepContext): the step context.
         content_pages (List[int] | None): the content pages of the report; None skips the uncovered pages.
+        check_headings (Callable | None): check_headings(headings, pages) -> (headings, report), the validation of the headings
+            against the PDF (heading_check.validate); applied once, when the sections are located, and its report is saved
+            as `heading_check`. None keeps the headings of the page texts as they are.
 
     Outputs:
         sections (dict): the result of ugs_sections.locate_sections, with `confirmed` when the owner confirmed it.
@@ -377,13 +381,21 @@ def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages:
         found = _earlier_sections(loop_dir)  # a calibration loop grades the same pages: the sections and the choices carry over
     created = found is None
     if created:
-        found = locate_sections(rubric, pages, call, ctx)
+        checked, report = None, None
+        if check_headings is not None:  # owner 2026-12-17: the headings are checked against the PDF before they open a section
+            checked, report = check_headings(build_headings(pages), pages)
+        found = locate_sections(rubric, pages, call, ctx, checked)
+        if report is not None:
+            found["heading_check"] = report
     if content_pages is not None and "uncovered" not in found:
         found = locate_uncovered(found, content_pages, rubric, call, ctx, len(pages))
         if uncovered_pages(found):
             found.pop("confirmed", None)
-    elif not created and found is saved:
+    elif not created and found is saved and (content_pages is None or (found.get("uncovered") or {}).get("content_pass")):
         return found
+    if content_pages is not None and not (found.get("uncovered") or {}).get("content_pass"):
+        # Owner 2026-12-17: the pages no item holds are read, so words under no clear heading are recognised too.
+        found = locate_uncovered_pages(found, content_pages, pages, rubric, call, ctx, len(pages))
     _write_sections(path, found, ctx, report_id)
     return found
 
@@ -424,7 +436,8 @@ def _write_sections(path: Path, result: dict, ctx: StepContext, report_id: str) 
 
 
 def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: dict, call: Callable, ctx: StepContext,
-                            assignments: Optional[Dict[str, str]] = None, confirm: bool = False) -> dict:
+                            assignments: Optional[Dict[str, str]] = None, confirm: bool = False,
+                            check_headings: Optional[Callable] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -440,6 +453,7 @@ def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: d
         ctx (StepContext): the step context.
         assignments (dict or None): item id to a heading id or `none`, applied with ugs_sections.apply_assignments.
         confirm (bool): True records that the owner has seen what is left unresolved.
+        check_headings (Callable | None): the heading validation, see load_or_locate_sections.
 
     Outputs:
         summary (dict): report_id, status (`ok` when every item has a section, `confirmed` when some have none and
@@ -462,7 +476,7 @@ def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: d
         content_pages = page_coverage.report_kinds(work_dir, report_id)["content"]
     except page_coverage.CoverageError:
         content_pages = None  # a folder with no report_meta.json (an old one) has no page kinds: the pages are not counted
-    result = load_or_locate_sections(loop_dir, report_id, rubric, pages, call, ctx, content_pages)
+    result = load_or_locate_sections(loop_dir, report_id, rubric, pages, call, ctx, content_pages, check_headings)
     if assignments:
         confirmed = result.get("confirmed")
         result = apply_assignments(result, assignments, len(pages), content_pages)

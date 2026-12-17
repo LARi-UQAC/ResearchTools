@@ -574,6 +574,24 @@ class TestPagesSent(unittest.TestCase):
         self.assertNotIn("pages_sent", by_id["I02"])  # no model call, no page shown, nothing to record
 
 
+    def test_an_item_whose_section_ends_in_the_middle_of_a_page_is_not_shown_the_text_of_the_next_section(self):
+        # owner 2026-12-17: the boundary page is shared; each item gets only its own part of it
+        pages = ["Debut A.\n\nTexte de A.\n\n## 2 Suite B\n\nTexte de B seulement."]
+        headings = [{"id": "S01", "page": 1, "line": 2, "level": 2, "depth": 1, "title": "1 A", "first_on_page": False, "snippet": ""},
+                    {"id": "S02", "page": 1, "line": 4, "level": 2, "depth": 1, "title": "2 Suite B", "first_on_page": False, "snippet": ""}]
+        sections = {"headings": headings, "items": {
+            "I01": {"status": "ok", "pages": [1], "ranges": [{"start": "S01", "stop": "S02"}], "title_id": "S01", "title": "1 A", "page": 1},
+            "I02": {"status": "ok", "pages": [1], "ranges": [{"start": "S02", "stop": "END"}], "title_id": "S02", "title": "2 Suite B", "page": 1}}}
+        rubric = {"items": [{"id": "I01", "title": "A", "max_points": 5}, {"id": "I02", "title": "B", "max_points": 5}]}
+        call = FakeCall([_rated([_present(page=1, quote="Texte de A")]), _rated([_present(page=1, quote="Texte de B seulement")])])
+        grade_report(rubric, pages, "R01", 1, call, self.ctx, "en", "", None, None, sections=sections)
+        first, second = call.calls[0], call.calls[1]
+        self.assertIn("Texte de A", first)
+        self.assertNotIn("Texte de B seulement", first)
+        self.assertIn("Texte de B seulement", second)
+        self.assertNotIn("Texte de A", second)
+
+
 _MIN_ELEMENTS = mock.patch("ugs_grade.read_min_model_elements", return_value=1)
 
 

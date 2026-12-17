@@ -39,6 +39,7 @@ import page_coverage
 import page_scope
 import pdf_annex
 import ugs_assemble
+import heading_check
 import ugs_equations
 import ugs_sections
 from ugs_blocked import blocked_lines, format_entry
@@ -67,7 +68,7 @@ LANGUAGE_TABLE = _SKILLS / "language-review" / "assets" / "language_categories.j
 WORK_FOLDER_NAME = "_correction"
 SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections",
                 "sections_similar", "sections_uncovered", "equation_transcribe", "equation_check", "equation_read", "review_chunk", "review_element",
-                "review_confirm", "review_summary", "review_audit"]
+                "review_confirm", "review_summary", "review_audit", "heading_check"]
 STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor", "equations": "vision",
              "review": "grader", "review_vision": "vision", "review_audit": "auditor", "equation_reader": "equation_reader"}
 SECTIONS_MAP_NAME = "sections_map.md"
@@ -1025,7 +1026,8 @@ def cmd_run(args, call, fetch, window, count) -> int:
             # no section is confirmed or assigned first. Nothing is graded while a report waits for that.
             choices, confirm_for = _read_owner_file(work, current, ids)
             summaries = _settle_sections(work, wanted, current, rubric, calls["grade"], ctx,
-                                         _parse_assignments(_owner_values(choices, wanted), ids, wanted), confirm_for)
+                                         _parse_assignments(_owner_values(choices, wanted), ids, wanted), confirm_for,
+                                         _heading_checker(work, reports, ids, calls["figures"]))
             _show_sections(work, current, rubric, ids, summaries, only_waiting=True)
             waiting = [summary for summary in summaries if summary["status"] == "needs_review"]
             if waiting:
@@ -1474,8 +1476,48 @@ def _waiting_text(summary: dict) -> str:
     return f"{summary['report_id']} ({'; '.join(parts)})"
 
 
+def _heading_checker(work: Path, reports: Path, ids: Dict[str, str], vision_call: Callable) -> Callable:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Build the validation of the headings of a report against its PDF (heading_check, owner 2026-12-17): the layout of
+        the text layer first, the vision model only on the doubtful headings and the lines that look like one.
+
+    Inputs:
+        work (Path): the work folder, where the images of the pages are written (`<report>/model_images`).
+        reports (Path): the folder of the report PDFs.
+        ids (dict): report id to PDF file name.
+        vision_call (Callable): call(prompt, schema, images=None) -> dict of the vision role.
+
+    Outputs:
+        for_report (Callable): for_report(report_id) -> check(headings, pages) -> (headings, report); the report says
+        `no_pdf` when the PDF is not in the reports folder (the headings are then kept as they are, and the map says so).
+
+    Raises:
+        DriverError: a setting is missing (named).
+    --------------------------------------------------------------------------
+    """
+    try:
+        settings = heading_check.read_settings()
+        extraction = load_criteria(CRITERIA_FILE)["extraction"]
+        fit = {key: extraction[key]["value"] for key in FIT_KEYS}
+    except (ValueError, KeyError) as error:
+        raise DriverError(f"heading check: {error}") from None
+
+    def for_report(report_id: str) -> Callable:
+        pdf = reports / ids[report_id]
+
+        def check(headings: List[dict], pages: List[str]) -> tuple:
+            if not pdf.is_file():
+                return headings, {"no_pdf": True}
+            return heading_check.validate(headings, pages, pdf, vision_call, settings, work / report_id / ugs_equations.MODEL_IMAGES_DIR, fit)
+        return check
+    return for_report
+
+
 def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, call: Callable, ctx: StepContext,
-                     assignments: Optional[Dict[str, Dict[str, str]]] = None, confirm: Any = False) -> List[dict]:
+                     assignments: Optional[Dict[str, Dict[str, str]]] = None, confirm: Any = False,
+                     checker: Optional[Callable] = None) -> List[dict]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -1491,6 +1533,7 @@ def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, cal
         assignments (dict or None): per report, from _parse_assignments.
         confirm (bool | set): True, or a set holding `*`, records the owner's confirmation on every wanted report; a set of
             report ids records it on those reports only.
+        checker (Callable | None): _heading_checker's result; None keeps the headings of the page texts unchecked.
 
     Outputs:
         summaries (list): one dict per report, as prepare_report_sections returns them.
@@ -1505,7 +1548,8 @@ def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, cal
         try:
             confirmed = confirm is True or (isinstance(confirm, (set, frozenset)) and bool({"*", report_id} & confirm))
             summaries.append(prepare_report_sections(work, report_id, loop, rubric, call, ctx,
-                                                     (assignments or {}).get(report_id), confirmed))
+                                                     (assignments or {}).get(report_id), confirmed,
+                                                     checker(report_id) if checker else None))
         except ValueError as error:
             raise DriverError(f"{report_id}: {error}") from None
     return summaries
@@ -1593,6 +1637,9 @@ def _show_sections(work: Path, loop: int, rubric: dict, ids: Dict[str, str], sum
                 "unresolved": summary["unresolved"]}
         if summary.get("uncovered"):
             line["uncovered_pages"] = page_coverage.page_ranges(summary["uncovered"])  # page numbers only (plan 43)
+        checked = (summary.get("sections") or {}).get("heading_check")
+        if checked and (checked.get("dropped") or checked.get("added")):  # counts only, a title is report text
+            line["headings_dropped"], line["headings_added"] = len(checked["dropped"]), len(checked["added"])
         if summary["status"] == "failed":
             line["reason"] = summary["reason"]
         else:
@@ -1729,20 +1776,31 @@ def cmd_sections(args, call, window, count) -> int:
         confirm_for = set(confirm_for) | ({"*"} if args.only is None else {args.only})
     assignments = _parse_assignments(_owner_values(choices, wanted), ids, wanted)
     no_content = _parse_no_content(getattr(args, "no_content", None), ids, work)
+    relocate = [report_id for report_id in wanted
+                if getattr(args, "relocate", False) and (work / f"loop-{current}" / report_id / "sections.json").is_file()]
     if args.dry_run:
         _emit({"dry_run": True, "step": "sections", "loop": current, "reports": len(wanted), "only": args.only,
-               "assignments": sum(len(found) for found in assignments.values()), "confirm": bool(args.confirm)})
+               "assignments": sum(len(found) for found in assignments.values()), "confirm": bool(args.confirm),
+               "relocate": len(relocate)})
         for report_id, pages in no_content:
             _emit({"step": "no_content", "report_id": report_id, "pages": len(pages), "dry_run": True,
                    **page_scope.mark_no_content(work, report_id, pages, dry_run=True)})
         return EXIT_OK
     for report_id, pages in no_content:  # ids and numbers only: the pages are the owner's, no text of a report is printed
         _emit({"step": "no_content", "report_id": report_id, "pages": len(pages), **page_scope.mark_no_content(work, report_id, pages)})
+    for report_id in relocate:  # owner 2026-12-17: the sections are located again, with the headings checked against the PDF
+        saved = work / f"loop-{current}" / report_id / "sections.json"
+        shutil.copyfile(saved, saved.with_name("sections.before-relocate.json"))
+        saved.unlink()
+        _emit({"step": "relocate", "report_id": report_id, "kept": "sections.before-relocate.json"})
     rubric = _read_json(work / "rubric.json", "rubric")
     model_call, model_window, model_count = _inputs(call, window, count, config, work)
     ctx = _context(config, model_window, model_count, None)
     grade_call = lambda prompt, schema, images=None: model_call("grader", prompt, schema, images)  # noqa: E731
-    summaries = _settle_sections(work, wanted, current, rubric, grade_call, ctx, assignments, confirm_for)
+    vision_call = lambda prompt, schema, images=None: model_call("vision", prompt, schema, images)  # noqa: E731
+    reports = Path(getattr(args, "reports", None) or work.parent)
+    summaries = _settle_sections(work, wanted, current, rubric, grade_call, ctx, assignments, confirm_for,
+                                 _heading_checker(work, reports, ids, vision_call))
     if cli_values or args.confirm:  # written after the assignments were accepted: the file stays the one record
         _record_owner_choices(work, current, ids, cli_values,
                               (["*"] if args.only is None else [args.only]) if args.confirm else [])
@@ -2003,6 +2061,9 @@ def _parser() -> argparse.ArgumentParser:
                           "example R01:90-95")
     sec.add_argument("--confirm", action="store_true",
                      help="accept the items that have no section as they are: they stay blocked by name")
+    sec.add_argument("--relocate", action="store_true",
+                     help="locate the sections again from the headings checked against the PDF (the saved file is kept as "
+                          "sections.before-relocate.json, the choices of the owner file are applied again)")
     sec.add_argument("--plain", action="store_true", help="print the map for a person instead of only the JSON lines")
     equations = sub.add_parser("equations", help="make the equations of each report exact in its page text with the vision "
                                                  "role; --pages 13 measures one page first")

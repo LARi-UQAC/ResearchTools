@@ -9,6 +9,7 @@ report. The work folder `_correction` lies inside the reports folder (owner deci
 EXIT CODES (R12): 0 done, 1 a model step could not run (stop, resume later), 2 refusal, 3 batch out of band.
 """
 import argparse
+import atexit
 import contextlib
 import io
 import json
@@ -52,7 +53,7 @@ from batch_stats import main as batch_stats_main
 from ugs_text import StepContext, load_prompts, load_schemas, load_hints, fill
 from ugs_language import load_table
 from ugs_tables import TablesError
-from ugs_bridge import OllamaDeps, NotRun, call as bridge_call
+from ugs_bridge import OllamaDeps, Residency, NotRun, call as bridge_call
 import vision_probe
 from ugs_events import make_emitter
 from figure_checks import load_criteria
@@ -186,9 +187,33 @@ def _current_loop(work: Path) -> int:
     return data.get("loop", 1)
 
 
+def _residency(config: Dict[str, Any]) -> Residency:
+    """
+    Purpose: Build the guard that keeps one model on the card at a time (owner, 2026-12-17), so the voice panel of the dashboard can
+        load its own models between two runs and a run never loads a model beside another one.
+    Inputs:
+        config (dict): the driver.evict_* keys.
+    Outputs:
+        Residency: the guard, the daemon address coming from the bridge that owns it (R2).
+    """
+    import ollama_bridge
+    guard = Residency(ollama_bridge.OLLAMA_HOST, config["driver.evict_request_timeout_s"], config["driver.evict_wait_s"],
+                      config["driver.evict_poll_s"], notify=lambda text: _say(text))
+    atexit.register(_release_card, guard)  # the card is left free when the process ends, whatever the way it ends
+    return guard
+
+
+def _release_card(guard: Residency) -> None:
+    """Purpose: Unload what the run left on the card. Inputs: guard (Residency). Outputs: None; a refusal is said, never raised at exit."""
+    try:
+        guard.release()
+    except NotRun as error:
+        _say(f"the card was not freed: {error}")
+
+
 def _real_deps(config: Dict[str, Any]) -> Dict[str, Any]:
     """The real window and token counter, from the resolver and the daemon; NotRun when a role is unadopted."""
-    deps = OllamaDeps(config["driver.count_timeout_s"])
+    deps = OllamaDeps(config["driver.count_timeout_s"], _residency(config))
     windows, tags = {}, {}
     for kind in ("grader", "auditor"):
         role = config[f"roles.{kind}"]

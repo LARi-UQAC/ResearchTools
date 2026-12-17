@@ -166,6 +166,18 @@
     "value": 60,
     "provenance": "owner 2026-11-27, plan 30: the pause before a restart after an unreachable model, in seconds, so the model server can come back"
   },
+  "driver.evict_request_timeout_s": {
+    "value": 60,
+    "provenance": "chosen by the session 2026-12-17 (R10): seconds the daemon may take to answer one unload request or one read of its loaded models"
+  },
+  "driver.evict_wait_s": {
+    "value": 120,
+    "provenance": "chosen by the session 2026-12-17 (R10): seconds an unloaded model may take to leave the daemon's list before the run stops; not measured, the voice panel of the dashboard needs the card between two models (owner, 2026-12-17)"
+  },
+  "driver.evict_poll_s": {
+    "value": 2,
+    "provenance": "chosen by the session 2026-12-17: seconds between two reads of the loaded models while an unload is awaited"
+  },
   "driver.count_timeout_s": {
     "value": 1200,
     "provenance": "measured prefill of about 130 tokens per second, so 1200 seconds covers about 150000 tokens, adjustable by the professor"

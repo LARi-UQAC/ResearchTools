@@ -15,6 +15,14 @@
     "value": [".git", ".worktrees", ".venv-skills", ".venv-docs", ".venv-pdf2md", "node_modules", "__pycache__", "graphify-out", ".rt-undo"],
     "provenance": "chosen 2026-12-07: folders that hold copies, environments or derived data, never the repository's own tests"
   },
+  "skip_dir_prefixes": {
+    "value": [".venv"],
+    "provenance": "measured 2026-12-16 by the full suite on the main checkout (Issue #134): the git-ignored LiteLLM environment .venv-litellm was absent from skip_dirs and the walk reported its library tests as missing; every environment of this repository is named .venv*, so a name prefix also covers the next one"
+  },
+  "skip_paths": {
+    "value": ["docs/superpowers"],
+    "provenance": "chosen 2026-12-17 by the owner (Issue #134): what sits in the plan folder is ignored, it stays between the owner and the session; measured the same day, the main checkout held parked source with a Test folder under docs/superpowers/todo/, ignored by .gitignore, and git tracks no test under docs/superpowers. The whole folder is skipped because finished efforts move from todo/ to done/"
+  },
   "listed_path_roots": {
     "value": [".claude", "scripts", "deploy"],
     "provenance": "measured 2026-12-07: the first segment of every repository path the inventory names"

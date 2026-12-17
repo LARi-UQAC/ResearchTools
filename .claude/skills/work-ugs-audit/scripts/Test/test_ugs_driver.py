@@ -1927,7 +1927,7 @@ class SectionsCommandTests(unittest.TestCase):
         code, lines, text = self.sections()
         self.assertEqual(code, 0)
         found = self.saved()["heading_check"]
-        self.assertEqual(set(found), {"layout", "asked", "dropped", "added", "unplaced", "unanswered", "no_text_layer"})
+        self.assertEqual(set(found), {"layout", "asked", "dropped", "added", "unplaced", "unanswered", "absent", "no_text_layer"})
         self.assertNotIn("headings_dropped", lines[0]) if not found["dropped"] else self.assertIsInstance(lines[0]["headings_dropped"], int)
 
     def test_relocate_keeps_the_saved_file_and_locates_the_sections_again(self):

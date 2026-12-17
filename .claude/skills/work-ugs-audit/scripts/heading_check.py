@@ -23,6 +23,7 @@ for _folder in (SCRIPTS_DIR, FIGURE_SCRIPTS):
     if str(_folder) not in sys.path:
         sys.path.insert(0, str(_folder))
 
+import difflib
 import json
 
 import ugs_ask
@@ -31,13 +32,14 @@ import ugs_sections
 
 PROMPT_FILE = SCRIPTS_DIR.parent / "prompts" / "heading_check.md"
 SCHEMAS_FILE = SCRIPTS_DIR.parent / "prompts" / "schemas.json"
-SETTING_KEYS = ("size_ratio", "max_words", "edge_share", "repeat_share", "max_candidates", "dpi")
+SETTING_KEYS = ("size_ratio", "max_words", "edge_share", "repeat_share", "max_candidates", "dpi", "match_ratio")
 VERDICT_LAYOUT, VERDICT_SUSPECT, VERDICT_ABSENT = "layout", "suspect", "absent"
 BOLD_FLAG = 16  # the bold bit of a PyMuPDF span
 SENTENCE_END = (".", ";", ",", ":")
 LINE_SHOWN_CHARS = 200  # the text of a line is cut to this length in the question, the model has the image for the rest
 NON_WORD_RE = re.compile(r"[^0-9a-z]+")
 ROW_OVERLAP = 0.5  # share of the smaller height two pieces must overlap to sit on one row
+SIMILAR_LENGTH = 0.75  # the shorter text is at least this share of the longer one for a similarity match
 MIN_PREFIX_CHARS = 4  # a wrapped title matches by prefix only above this length, so "1" or "A" never match a line
 
 
@@ -78,6 +80,36 @@ def _normal(text: str) -> str:
     return NON_WORD_RE.sub("", plain)
 
 
+def _line_record(line: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        One text line of a PyMuPDF page dictionary as the piece the row merge works on: its text read left to right, its largest
+        size, its bold characters and its place.
+
+    Details:
+        The spans of a line are read in their place on the page, not in the order of the content stream. Measured 2026-12-17
+        on a real report: a generator wrote the letters with a descender (q, g, p, y) out of order, the text read from the
+        stream had them in the wrong place, and four titles that were plainly printed in bold were not recognised.
+
+    Inputs:
+        line (dict): a line of `page.get_text("dict")`, with spans and bbox.
+
+    Outputs:
+        record (dict or None): text, size, bold_chars, y0, y1, x0, chars; None when the line holds no visible text.
+    --------------------------------------------------------------------------
+    """
+    spans = sorted((span for span in line.get("spans", []) if span.get("text", "").strip()), key=lambda span: span["bbox"][0])
+    if not spans:
+        return None
+    text = " ".join("".join(span["text"] for span in spans).split())
+    chars = sum(len(span["text"].strip()) for span in spans)
+    bold_chars = sum(len(span["text"].strip()) for span in spans
+                     if span.get("flags", 0) & BOLD_FLAG or "bold" in span.get("font", "").lower())
+    return {"text": text, "size": max(span["size"] for span in spans), "bold_chars": bold_chars,
+            "y0": line["bbox"][1], "y1": line["bbox"][3], "x0": line["bbox"][0], "chars": chars}
+
+
 def _page_lines(pdf_path: Path) -> List[Dict[str, Any]]:
     """
     --------------------------------------------------------------------------
@@ -101,15 +133,9 @@ def _page_lines(pdf_path: Path) -> List[Dict[str, Any]]:
             lines: List[Dict[str, Any]] = []
             for block in page.get_text("dict").get("blocks", []):
                 for line in block.get("lines", []):
-                    spans = [span for span in line.get("spans", []) if span.get("text", "").strip()]
-                    if not spans:
-                        continue
-                    text = " ".join("".join(span["text"] for span in line["spans"]).split())
-                    chars = sum(len(span["text"].strip()) for span in spans)
-                    bold_chars = sum(len(span["text"].strip()) for span in spans
-                                     if span.get("flags", 0) & BOLD_FLAG or "bold" in span.get("font", "").lower())
-                    lines.append({"text": text, "size": max(span["size"] for span in spans), "bold_chars": bold_chars,
-                                  "y0": line["bbox"][1], "y1": line["bbox"][3], "x0": line["bbox"][0], "chars": chars})
+                    record = _line_record(line)
+                    if record is not None:
+                        lines.append(record)
             pages.append({"height": page.rect.height, "lines": [_finish(group) for group in _same_row(lines)]})
     finally:
         document.close()
@@ -168,14 +194,22 @@ def body_size(pdf_path: Path) -> float:
     return _body_size(_page_lines(pdf_path))
 
 
-def _same_text(norm_line: str, norm_title: str) -> bool:
-    """A line is the title when equal after normalisation, or when one is the start of the other (a wrapped title)."""
+def _same_text(norm_line: str, norm_title: str, ratio: float) -> bool:
+    """
+    A line is the title when equal after normalisation, when one is the start of the other (a wrapped title), or when they are
+    alike (similarity at least `ratio` and lengths within a quarter): the text layer of a PDF and the text a converter read
+    from the picture of the page differ by a letter or two (measured 2026-12-17, four titles of one report, similarity 0.90
+    to 0.96).
+    """
     if not norm_line or not norm_title:
         return False
     if norm_line == norm_title:
         return True
     shorter, longer = sorted((norm_line, norm_title), key=len)
-    return len(shorter) >= MIN_PREFIX_CHARS and longer.startswith(shorter)
+    if len(shorter) >= MIN_PREFIX_CHARS and longer.startswith(shorter):
+        return True
+    return (len(shorter) >= MIN_PREFIX_CHARS and len(shorter) >= SIMILAR_LENGTH * len(longer)
+            and difflib.SequenceMatcher(None, norm_line, norm_title).ratio() >= ratio)
 
 
 def _heading_like(line: Dict[str, Any], body: float, settings: Dict[str, Any]) -> bool:
@@ -216,7 +250,7 @@ def classify(headings: List[Dict[str, Any]], pdf_path: Path, settings: Dict[str,
         norm = _normal(heading["title"])
         listed.setdefault(heading["page"], []).append(norm)
         lines = pages[heading["page"] - 1]["lines"] if 1 <= heading["page"] <= len(pages) else []
-        matched = [line for line in lines if _same_text(line["norm"], norm)]
+        matched = [line for line in lines if _same_text(line["norm"], norm, settings["match_ratio"])]
         if any(_heading_like(line, body, settings) for line in matched):
             verdicts[heading["id"]] = VERDICT_LAYOUT
         else:
@@ -238,7 +272,7 @@ def classify(headings: List[Dict[str, Any]], pdf_path: Path, settings: Dict[str,
                                                                 or (line["bold"] and numbered))
             if (not looks or line["y0"] < edge or line["y1"] > page["height"] - edge or repeats[line["norm"]] >= repeat_floor
                     or line["text"].endswith(SENTENCE_END) or len(line["norm"]) < 2
-                    or any(_same_text(line["norm"], norm) for norm in listed.get(number, []))
+                    or any(_same_text(line["norm"], norm, settings["match_ratio"]) for norm in listed.get(number, []))
                     or any(pattern.search(line["text"]) for pattern in skip_patterns)):
                 continue
             candidates.append({"page": number, "title": line["text"]})
@@ -271,14 +305,14 @@ def _validator(count: int) -> Callable[[Any], Tuple[Any, Optional[str]]]:
     return validate
 
 
-def _place(candidate: Dict[str, Any], pages_md: List[str], snippet_chars: int) -> Optional[Dict[str, Any]]:
+def _place(candidate: Dict[str, Any], pages_md: List[str], snippet_chars: int, ratio: float) -> Optional[Dict[str, Any]]:
     """The heading dict of a confirmed candidate, at the line of its page text that has its words, None when there is none."""
     if not 1 <= candidate["page"] <= len(pages_md):
         return None
     lines = pages_md[candidate["page"] - 1].split("\n")
     norm = _normal(candidate["title"])
     index = next((i for i, line in enumerate(lines)
-                  if _same_text(_normal(ugs_sections.EMPHASIS_RE.sub("", line.lstrip("# "))), norm)), None)
+                  if _same_text(_normal(ugs_sections.EMPHASIS_RE.sub("", line.lstrip("# "))), norm, ratio)), None)
     if index is None:
         return None
     first = next((i for i, line in enumerate(lines) if line.strip()), None)
@@ -293,8 +327,8 @@ def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path
     """
     --------------------------------------------------------------------------
     Purpose:
-        Settle the headings of a report: keep the ones the layout confirms, put the doubtful ones and the lines that look
-        like a heading to the vision model, one call per page, and return the corrected list.
+        Settle the headings of a report: keep the ones the layout confirms, put the ones printed in the body style and the
+        lines that look like a heading to the vision model, one call per page, and return the corrected list.
 
     Details:
         A heading the model rejects is dropped. A candidate it confirms is added at the line of the page text that has its
@@ -314,21 +348,25 @@ def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path
 
     Outputs:
         result (tuple): the kept headings and a report with layout, asked, dropped, added, unplaced (lists of page and
-        title), unanswered and no_text_layer.
+        title), unanswered, absent (the titles the text layer lacks, kept) and no_text_layer.
 
     Raises:
         NotRun: the model could not be reached (see ugs_ask.ask).
     --------------------------------------------------------------------------
     """
     report: Dict[str, Any] = {"layout": 0, "asked": 0, "dropped": [], "added": [], "unplaced": [], "unanswered": 0,
-                              "no_text_layer": False}
+                              "absent": 0, "no_text_layer": False}
     found = classify(headings, pdf_path, settings)
     if found["no_text_layer"]:
         report["no_text_layer"] = True
         return headings, report
     verdicts = found["verdicts"]
     report["layout"] = sum(1 for verdict in verdicts.values() if verdict == VERDICT_LAYOUT)
-    doubtful = [heading for heading in headings if verdicts[heading["id"]] != VERDICT_LAYOUT]
+    # A title the text layer does not hold at all (a page that is a picture, a spelling the converter chose) can be neither
+    # confirmed nor refuted by the layout, so it is kept and counted: the model never removes a section on that evidence
+    # (2026-12-17: it dropped the title that opened the section of an item, and the item lost its section).
+    report["absent"] = sum(1 for verdict in verdicts.values() if verdict == VERDICT_ABSENT)
+    doubtful = [heading for heading in headings if verdicts[heading["id"]] == VERDICT_SUSPECT]
     pages = sorted({heading["page"] for heading in doubtful} | {candidate["page"] for candidate in found["candidates"]})
     if not pages:
         return headings, report
@@ -364,7 +402,7 @@ def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path
                     dropped_ids.add(item["id"])
                     report["dropped"].append({"page": item["page"], "title": item["title"]})
                 elif kind == "candidate" and answer[index]:
-                    placed = _place(item, pages_md, snippet_chars)
+                    placed = _place(item, pages_md, snippet_chars, settings["match_ratio"])
                     if placed is None:
                         report["unplaced"].append({"page": item["page"], "title": item["title"]})
                     else:

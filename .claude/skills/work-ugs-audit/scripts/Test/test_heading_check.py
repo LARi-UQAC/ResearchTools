@@ -19,7 +19,7 @@ import heading_check
 import ugs_bridge
 import ugs_sections
 
-SETTINGS = {"size_ratio": 1.1, "max_words": 12, "edge_share": 0.06, "repeat_share": 0.5, "max_candidates": 10, "dpi": 80}
+SETTINGS = {"size_ratio": 1.1, "max_words": 12, "edge_share": 0.06, "repeat_share": 0.5, "max_candidates": 10, "dpi": 80, "match_ratio": 0.85}
 BODY = "This sentence belongs to the body text of the fictitious report and runs for a while."
 
 
@@ -97,6 +97,33 @@ class HeadingCheckTests(unittest.TestCase):
         found = heading_check.classify(headings, pdf, SETTINGS)
         self.assertEqual(list(found["verdicts"].values()), ["layout"])
         self.assertEqual(found["candidates"], [])
+
+    def test_the_spans_of_a_line_are_read_left_to_right_not_in_the_order_of_the_stream(self):
+        # measured 2026-12-17: letters with a descender were written out of order and four bold titles were not recognised
+        line = {"bbox": (50, 100, 300, 120), "spans": [
+            {"text": "ques", "size": 14, "flags": 16, "font": "Arial-Bold", "bbox": (150, 100, 190, 120)},
+            {"text": "Biblioth", "size": 14, "flags": 16, "font": "Arial-Bold", "bbox": (50, 100, 150, 120)}]}
+        record = heading_check._line_record(line)
+        self.assertEqual(record["text"], "Bibliothques")
+        self.assertEqual(heading_check._line_record({"bbox": (0, 0, 1, 1), "spans": [{"text": "  ", "size": 9, "bbox": (0, 0, 1, 1)}]}), None)
+
+    def test_a_title_the_text_layer_spells_with_a_letter_out_of_place_still_matches_its_line(self):
+        make_pdf(self.pdf, [[("1 Introduction", 16, True)] + body_lines(2) + [("2.1 Libraries used", 14, True)] + body_lines(2)])
+        headings = ugs_sections.build_headings(["## 1 Introduction\n\n" + BODY + "\n\n## 2.1 Libraires used\n\n" + BODY])
+        found = heading_check.classify(headings, self.pdf, SETTINGS)
+        self.assertEqual(list(found["verdicts"].values()), ["layout", "layout"])
+        self.assertEqual(found["candidates"], [])  # the line is not offered as a second, unlisted title
+        far = ugs_sections.build_headings(["## 2.1 Something else entirely\n\n" + BODY])
+        self.assertEqual(list(heading_check.classify(far, self.pdf, SETTINGS)["verdicts"].values()), ["absent"])
+
+    def test_a_title_the_text_layer_does_not_hold_is_kept_and_never_asked_about(self):
+        pages = ["## 1 Introduction\n\n" + BODY, "## 2 Method\n\n## A title the PDF does not hold\n"]
+        headings = ugs_sections.build_headings(pages)
+        call = self.lines_of_calls([])
+        kept, report = heading_check.validate(headings, pages, self.pdf, call, SETTINGS, self.tmp / "img", self.fit())
+        self.assertEqual(call.seen, [])
+        self.assertIn("A title the PDF does not hold", [h["title"] for h in kept])
+        self.assertEqual((report["absent"], report["dropped"]), (1, []))
 
     def test_a_line_that_looks_like_a_heading_and_is_not_in_the_list_is_a_candidate_but_a_repeated_header_is_not(self):
         make_pdf(self.pdf, [

@@ -400,6 +400,10 @@
     "value": 40,
     "provenance": "chosen by the session 2026-12-17: the most lines of a report that look like a heading and are not in the list that are put to the vision model, so the cost of the check is bounded"
   },
+  "headings.match_ratio": {
+    "value": 0.85,
+    "provenance": "chosen by the session 2026-12-17 from a measurement: the four titles of one real report that the text layer spelled with a letter out of place scored 0.90 to 0.96 against their line, and an unrelated line scores far lower"
+  },
   "headings.dpi": {
     "value": 110,
     "provenance": "chosen by the session 2026-12-17: the resolution of the page image shown to the vision model to tell a heading from a body line; a heading is a large feature, lower than the 150 dpi of the equation pages"

@@ -46,7 +46,7 @@ You can also type a command directly.
 `scripts/local/claude-vscode-switch.ps1`. They start no `claude`, make a stamped backup before
 writing and leave every other key of the file, hooks and permissions included, untouched. The
 change applies to a **new conversation** of the extension: a conversation already open keeps its
-provider. The file is shared, so every Claude Code on the machine follows the switch until you
+provider. `Ctrl+Shift+P`, then `Developer: Reload Window`, also works: you do not need to open a new VS Code window. The file is shared, so every Claude Code on the machine follows the switch until you
 switch back. The documentation does not say whether the extension re-reads the file for each new
 conversation, so confirm with `/status` in the new conversation.
 

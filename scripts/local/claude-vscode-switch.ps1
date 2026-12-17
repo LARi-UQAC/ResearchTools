@@ -11,8 +11,8 @@
         .\claude-vscode-switch.ps1 augure         # dry run: shows what would change
         .\claude-vscode-switch.ps1 augure -Yes    # writes ~/.claude/settings.json
 
-    Then open a NEW conversation in the extension. A conversation already open keeps the
-    provider it started with.
+    Then open a NEW conversation in the extension, or run Ctrl+Shift+P, Developer: Reload Window
+    (no new VS Code window needed). A conversation already open keeps the provider it started with.
 
     augure: the routing keys are copied verbatim from ~/.claude/settings.json.augure (the owner's
             own working copy, written 2026-11-29), never regenerated here.
@@ -201,7 +201,7 @@ try {
         throw "read-back mismatch, the backup was restored."
     }
     Write-Host "Written. Backup: $backup" -ForegroundColor Green
-    Write-Host "Open a NEW conversation in the extension: an open one keeps its provider." -ForegroundColor Green
+    Write-Host "Open a NEW conversation in the extension, or Ctrl+Shift+P then Developer: Reload Window: an open conversation keeps its provider." -ForegroundColor Green
     if ($Json) { @{ target = $Target; written = $true; backup = $backup; routing_keys = $want } | ConvertTo-Json -Compress }
     exit 0
 } catch {

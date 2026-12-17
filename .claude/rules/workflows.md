@@ -136,7 +136,7 @@ Three-step process, always in this order:
 3. **Switch.** Since 2026-12-05 the three commands keep the Claude Code of VS Code: they edit the
    routing keys of the `env` block of `~/.claude/settings.json` through
    `scripts/local/claude-vscode-switch.ps1` (a backup first, nothing else in the file touched, no
-   `claude` started) and the change applies to a NEW conversation of the extension. `-Terminal`, or
+   `claude` started) and the change applies to a NEW conversation of the extension or after `Ctrl+Shift+P`, `Developer: Reload Window` (no new VS Code window needed). `-Terminal`, or
    `RT_CLAUDE_SWITCH_TERMINAL` set, gives the terminal route described below instead.
    `. .\scripts\local\claude-switch.ps1` once per shell, then:
    - `claude-local` (or `claude-ollama -Model <tag>`) - with no `-Model`, resolves the

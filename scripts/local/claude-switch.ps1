@@ -1040,5 +1040,5 @@ if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and [
     Show-ClaudeSwitchMenu
 } else {
     # Confirmation (owner, 2026-11-28: never silent): a load that prints nothing reads like a failure.
-    Write-Host "claude-switch loaded into this shell. claude-ollama (claude-local), claude-augure and claude-cloud edit ~/.claude/settings.json for the Claude Code of VS Code and start nothing: open a NEW conversation afterwards. Add -Terminal to start claude in this terminal instead." -ForegroundColor Green
+    Write-Host "claude-switch loaded into this shell. claude-ollama (claude-local), claude-augure and claude-cloud edit ~/.claude/settings.json for the Claude Code of VS Code and start nothing: open a NEW conversation afterwards (or Ctrl+Shift+P, Developer: Reload Window). Add -Terminal to start claude in this terminal instead." -ForegroundColor Green
 }

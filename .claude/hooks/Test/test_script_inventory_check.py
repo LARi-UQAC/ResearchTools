@@ -8,8 +8,12 @@ every test needed a hand-written line, and nothing checked that the lines were c
 Every fixture here is fictitious (R34) and built in a temporary directory (R21).
 
 Proves: a test or verifier absent from the inventory is reported, a listed path that does not exist
-is reported once, placeholders and directories are not, skipped folders are ignored, a missing
-inventory is a refusal, a missing configuration key is named, the exit codes and the JSON report.
+is reported once, placeholders and directories are not, skipped folders are ignored, a folder whose
+name starts with a `skip_dir_prefixes` entry (every `.venv*` environment, Issue #134) is not entered
+while one that only contains the prefix is still walked, a folder whose path is a `skip_paths` entry
+(the git-ignored `docs/superpowers`) is skipped while the same name elsewhere is not, a missing or
+malformed prefix or path list is refused, a missing inventory is a refusal, a missing configuration key is named, the exit codes and
+the JSON report.
 Does not prove: the completeness of the real inventory, which running the script on the repository
 shows.
 """
@@ -17,11 +21,13 @@ shows.
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -68,6 +74,8 @@ def config_data(**overrides):
         "inventory": "docs/inventory.md",
         "test_globs": ["Test/test_*.py", "verify-*.ps1"],
         "skip_dirs": [".git", ".worktrees", "node_modules"],
+        "skip_dir_prefixes": [".venv"],
+        "skip_paths": [],
         "listed_path_roots": [".claude", "scripts"],
         "ignore_paths": [],
     }
@@ -173,6 +181,113 @@ class Missing(unittest.TestCase):
         fx.write("a/Test/helper.py")
         fx.write("docs/inventory.md", "empty\n")
         self.assertEqual(MODULE.check(fx.root, fx.config())["missing"], [])
+
+
+class SkippedPrefixes(unittest.TestCase):
+    """Folders skipped by the start of their name (Issue #134): every `.venv*` environment.
+
+    Measured 2026-12-16: the main checkout held `.venv-litellm`, absent from `skip_dirs`, and the
+    walk reported the library tests inside it as missing from the inventory.
+    """
+
+    def test_a_test_under_a_folder_starting_with_a_prefix_is_ignored(self):
+        fx = Fixture(self)
+        fx.write(".venv-extra/Lib/site-packages/p/Test/test_lib.py")
+        fx.write("docs/inventory.md", "empty\n")
+        self.assertEqual(MODULE.check(fx.root, fx.config())["missing"], [])
+
+    def test_the_same_test_under_an_ordinary_folder_is_reported(self):
+        fx = Fixture(self)
+        fx.write("extra/Lib/site-packages/p/Test/test_lib.py")
+        fx.write("docs/inventory.md", "empty\n")
+        result = MODULE.check(fx.root, fx.config())
+        self.assertEqual(result["missing"], ["extra/Lib/site-packages/p/Test/test_lib.py"])
+
+    def test_a_folder_that_only_contains_the_prefix_is_still_walked(self):
+        fx = Fixture(self)
+        fx.write("my.venv-notes/Test/test_mine.py")
+        fx.write("docs/inventory.md", "empty\n")
+        self.assertEqual(MODULE.check(fx.root, fx.config())["missing"], ["my.venv-notes/Test/test_mine.py"])
+
+    def test_a_skipped_folder_is_not_entered(self):
+        fx = Fixture(self)
+        fx.write(".venv-extra/deep/Test/test_lib.py")
+        fx.write("kept/Test/test_kept.py")
+        config = fx.config()
+        visited = []
+        real_walk = os.walk
+
+        def recording_walk(top, *args, **kwargs):
+            for entry in real_walk(top, *args, **kwargs):
+                visited.append(Path(entry[0]).relative_to(fx.root).as_posix())
+                yield entry
+
+        with mock.patch.object(MODULE.os, "walk", recording_walk):
+            MODULE.expected_files(fx.root, config)
+        self.assertIn("kept", visited)
+        self.assertEqual([v for v in visited if v.startswith(".venv")], [], visited)
+
+    def test_a_configuration_without_the_prefix_key_is_refused_naming_key_and_file(self):
+        fx = Fixture(self)
+        data = config_data()
+        del data["skip_dir_prefixes"]
+        fx.config_path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(MODULE.ConfigError) as ctx:
+            MODULE.load_config(fx.config_path)
+        self.assertIn("skip_dir_prefixes", str(ctx.exception))
+        self.assertIn(fx.config_path.name, str(ctx.exception))
+
+    def test_a_prefix_list_that_could_skip_the_whole_clone_is_refused(self):
+        # A bare string would become one prefix per character ("." skips .claude), and an empty
+        # prefix matches every folder: either one turns the check into a silent pass.
+        for bad in (".venv", [""], [".venv", 3]):
+            with self.subTest(value=bad):
+                fx = Fixture(self)
+                fx.config_path.write_text(json.dumps(config_data(skip_dir_prefixes=bad)), encoding="utf-8")
+                with self.assertRaises(MODULE.ConfigError) as ctx:
+                    MODULE.load_config(fx.config_path)
+                self.assertIn("skip_dir_prefixes", str(ctx.exception))
+
+
+class SkippedPaths(unittest.TestCase):
+    """Folders skipped by their path from the clone root (Issue #134): the git-ignored plan folder.
+
+    Measured 2026-12-17: the main checkout held parked source with a Test folder under
+    `docs/superpowers/todo/`, which git ignores, and the walk reported its tests as missing.
+    """
+
+    def test_a_test_under_a_skipped_path_is_ignored(self):
+        fx = Fixture(self)
+        fx.write("docs/superpowers/todo/parked/Test/test_parked.py")
+        fx.write("docs/superpowers/done/old/Test/test_old.py")
+        fx.write("docs/inventory.md", "empty\n")
+        self.assertEqual(MODULE.check(fx.root, fx.config(skip_paths=["docs/superpowers"]))["missing"], [])
+
+    def test_a_sibling_folder_and_the_same_name_elsewhere_are_still_walked(self):
+        fx = Fixture(self)
+        fx.write("docs/other/Test/test_real.py")
+        fx.write("a/docs/superpowers/Test/test_deep.py")
+        fx.write("docs/inventory.md", "empty\n")
+        result = MODULE.check(fx.root, fx.config(skip_paths=["docs/superpowers"]))
+        self.assertEqual(result["missing"], ["a/docs/superpowers/Test/test_deep.py", "docs/other/Test/test_real.py"])
+
+    def test_a_configuration_without_the_path_key_is_refused_naming_it(self):
+        fx = Fixture(self)
+        data = config_data()
+        del data["skip_paths"]
+        fx.config_path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(MODULE.ConfigError) as ctx:
+            MODULE.load_config(fx.config_path)
+        self.assertIn("skip_paths", str(ctx.exception))
+
+    def test_a_path_list_that_could_skip_the_whole_clone_is_refused(self):
+        for bad in ("docs/superpowers", [""], ["docs", None]):
+            with self.subTest(value=bad):
+                fx = Fixture(self)
+                fx.config_path.write_text(json.dumps(config_data(skip_paths=bad)), encoding="utf-8")
+                with self.assertRaises(MODULE.ConfigError) as ctx:
+                    MODULE.load_config(fx.config_path)
+                self.assertIn("skip_paths", str(ctx.exception))
 
 
 class Stale(unittest.TestCase):

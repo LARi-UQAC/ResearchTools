@@ -10,7 +10,8 @@ character, is not listed in `ignore_paths` (machine-local or deliberately absent
 exist; it is reported once, with the first line that names it. Counts of
 tests are not checked, they are no longer written by hand.
 
-Settings (inventory path, test globs, skipped folders, path roots; each with provenance) live in
+Settings (inventory path, test globs, skipped folders by exact name, by name prefix and by path, path roots;
+each with provenance) live in
 scripts/docs/script-inventory-check.json (R0, R4). Standard library only. Exit codes (R12):
 0 clean, 1 findings, 2 refusal (a missing inventory or a broken configuration). --json prints a
 machine-readable report (R17).
@@ -29,7 +30,13 @@ from pathlib import Path, PurePosixPath
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent / "script-inventory-check.json"
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
-REQUIRED_KEYS = ("inventory", "test_globs", "skip_dirs", "listed_path_roots", "ignore_paths")
+REQUIRED_KEYS = (
+    "inventory", "test_globs", "skip_dirs", "skip_dir_prefixes", "skip_paths", "listed_path_roots", "ignore_paths",
+)
+# Keys whose entries decide which folders are NOT walked: a bare string would act as one entry per
+# character ("." skips .claude) and an empty entry matches every folder, so either one would turn the
+# check into a silent pass.
+SKIP_LIST_KEYS = ("skip_dir_prefixes", "skip_paths")
 DELIMITERS = re.compile(r"[\s`'\"(),;]+")
 PLACEHOLDER = re.compile(r"[*<>{}$|]|\.\.\.")
 FILE_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
@@ -52,8 +59,9 @@ def load_config(path: Path) -> dict:
         dict: key -> value, for every key of REQUIRED_KEYS.
 
     Raises:
-        ConfigError: the file is unreadable or not JSON, a key is missing, or an entry lacks its
-            `value` or its non-empty `provenance`.
+        ConfigError: the file is unreadable or not JSON, a key is missing, an entry lacks its
+            `value` or its non-empty `provenance`, or a key of SKIP_LIST_KEYS is not a list of
+            non-empty strings.
     --------------------------------------------------------------------------
     """
     try:
@@ -70,6 +78,10 @@ def load_config(path: Path) -> dict:
         if not str(entry.get("provenance", "")).strip():
             raise ConfigError(f"key '{key}' has no provenance in {path}")
         config[key] = entry["value"]
+    for key in SKIP_LIST_KEYS:
+        entries = config[key]
+        if not isinstance(entries, list) or not all(isinstance(e, str) and e for e in entries):
+            raise ConfigError(f"key '{key}' must be a list of non-empty strings in {path}")
     return config
 
 
@@ -84,13 +96,23 @@ def expected_files(root: Path, config: dict) -> list:
         config (dict): the plain configuration.
 
     Outputs:
-        list: sorted relative posix paths of the files matching `test_globs`, outside `skip_dirs`.
+        list: sorted relative posix paths of the files matching `test_globs`, outside the folders
+        named in `skip_dirs`, every folder whose name starts with an entry of `skip_dir_prefixes`,
+        and every folder whose path from `root` is an entry of `skip_paths`. A skipped folder is
+        not entered.
     --------------------------------------------------------------------------
     """
     skip = set(config["skip_dirs"])
+    prefixes = tuple(config["skip_dir_prefixes"])
+    skip_paths = {p.replace("\\", "/").strip("/") for p in config["skip_paths"]}
     found = []
     for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in skip)
+        base = Path(folder).relative_to(root).as_posix()
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in skip and not d.startswith(prefixes)
+            and (d if base == "." else f"{base}/{d}") not in skip_paths
+        )
         for name in files:
             rel = PurePosixPath(Path(folder, name).relative_to(root).as_posix())
             if any(rel.match(pattern) for pattern in config["test_globs"]):

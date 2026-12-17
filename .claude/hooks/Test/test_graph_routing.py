@@ -26,6 +26,7 @@ counter-case:
     path, file name or flag); and
   - the finder itself can fail, proven on a fixture table with the row removed.
 """
+import os
 import re
 import tempfile
 import unittest
@@ -160,25 +161,39 @@ class TestNamedPathsExist(unittest.TestCase):
 GRAPH_DIR = GRAPH_NAME + "-out"
 
 # Directories a walk of the clone should not descend into: version control, the
-# virtual environments, and the caches. None of them can legitimately hold a
-# graph root.
+# virtual environments, the caches, and the worktrees (each one is its own clone
+# with its own root). None of them can hold a stray root of THIS clone.
 SKIP_DIRS = {".git", ".venv", ".venv-skills", "__pycache__", "node_modules",
-             ".pytest_cache", ".rt-undo"}
+             ".pytest_cache", ".rt-undo", ".worktrees"}
+
+# Folder name prefixes skipped the same way. Measured 2026-12-16 (Issue 134):
+# the main checkout held .venv-litellm, absent from SKIP_DIRS, and the walk spent
+# about 34 s inside it; every environment of this repository is named .venv*.
+SKIP_PREFIXES = (".venv",)
 
 
 def graph_roots(tree):
-    """Every directory named like the tool's output, anywhere under `tree`.
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Find every directory named like the tool's output under `tree`, outside
+        the folders a walk must skip.
 
-    Returns paths relative to `tree`, sorted, so a failure names the offender
-    rather than merely counting it.
+    Inputs:
+        tree (Path): the clone folder to walk.
+
+    Outputs:
+        list: paths relative to `tree`, posix, sorted, so a failure names the
+        offender rather than merely counting it. A folder in SKIP_DIRS or whose
+        name starts with an entry of SKIP_PREFIXES is not entered.
+    --------------------------------------------------------------------------
     """
     found = []
-    for path in tree.rglob("*"):
-        if not path.is_dir() or path.name != GRAPH_DIR:
-            continue
-        if any(part in SKIP_DIRS for part in path.relative_to(tree).parts):
-            continue
-        found.append(path.relative_to(tree).as_posix())
+    for folder, dirs, _files in os.walk(tree):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(SKIP_PREFIXES))
+        for name in dirs:
+            if name == GRAPH_DIR:
+                found.append(Path(folder, name).relative_to(tree).as_posix())
     return sorted(found)
 
 
@@ -230,6 +245,31 @@ class TestOnlyOneGraphRootExists(unittest.TestCase):
             (tree / ".venv-skills" / "lib" / GRAPH_DIR).mkdir(parents=True)
             (tree / "__pycache__" / GRAPH_DIR).mkdir(parents=True)
             self.assertEqual([], graph_roots(tree))
+
+    def test_a_graph_root_inside_a_worktree_is_not_counted(self):
+        """Each worktree under .worktrees is its own clone with its own root
+        (Issue 134: the sibling worktree's graph counted as a second root of the
+        main checkout). The root of the clone itself still counts."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            (tree / GRAPH_DIR).mkdir()
+            (tree / ".worktrees" / "other" / GRAPH_DIR).mkdir(parents=True)
+            self.assertEqual([GRAPH_DIR], graph_roots(tree))
+
+    def test_a_graph_root_inside_any_venv_folder_is_not_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            (tree / ".venv-extra" / "lib" / GRAPH_DIR).mkdir(parents=True)
+            self.assertEqual([], graph_roots(tree))
+
+    def test_a_stray_in_an_ordinary_or_venv_like_folder_is_still_counted(self):
+        """Control: only a name that STARTS with the prefix is skipped."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            (tree / "ordinary" / GRAPH_DIR).mkdir(parents=True)
+            (tree / "my.venv-notes" / GRAPH_DIR).mkdir(parents=True)
+            self.assertEqual(["my.venv-notes/" + GRAPH_DIR, "ordinary/" + GRAPH_DIR],
+                             graph_roots(tree))
 
     def test_the_rule_names_the_repository_root_in_both_documents(self):
         """The guard and the rule land together. A test with no written rule

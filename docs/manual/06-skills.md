@@ -706,6 +706,27 @@ adopted once by the owner with `model_resolver.py --adopt-role <role> <tag> --re
 fallback and no cloud grading. The `work-ugs-audit` agent drives the driver through the `/work-ugs-audit` command and
 reads only the rubric and the step ledger.
 
+**The two commands to know, in PowerShell or cmd** (from the folder `.claude/skills/work-ugs-audit/scripts` of the clone, or with its full path; no agent and no Claude session is needed):
+
+1. Start or resume the corrections of a folder of reports. Run the same line again after any stop, it resumes where it stopped:
+
+   ```powershell
+   .\report-ugs-correction.bat "C:\Courses\Reports2026" --work "C:\Courses\Reports2026\_corr" --type lab_report
+   ```
+
+2. Clear a blocking, for example `sections-review` (items with no section, or pages no item holds). Write your choices in
+   `<work folder>\loop-1\sections_owner.txt`, one line each (`R03:I03=4-14` pages, `R03:I05=S12` a heading of `sections_map.md`,
+   `R03:I05=none`, and a line `confirm` to accept the rest), then run command 1 again. The same choices can be given by command:
+
+   ```powershell
+   .\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --assign R03:I03=4-14
+   .\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --confirm
+   ```
+
+   Any other block of a ledger line (a figure, an audit, a model that was unreachable) is reopened with
+   `.\report-ugs-correction.bat run --work "C:\Courses\Reports2026\_corr" --continue --retry-blocked --plain`. After editing the annex of a
+   corrected report (`loop-1\R01\annex.html`), `.\report-ugs-correction.bat annex --work "C:\Courses\Reports2026\_corr" --report R01` puts it back.
+
 **Files:** `.claude/skills/work-ugs-audit/SKILL.md`, `scripts/` (one module per step, `ugs_bridge.py`, `ugs_text.py`,
 `report_prepare.py`, `rubric_check.py`, `batch_stats.py`, `pdf_annotate.py`, `pdf_annex.py`, `ref_check.py`), `assets/`
 (the configuration with provenance on every value, the rubric schema and templates, the calibration targets),

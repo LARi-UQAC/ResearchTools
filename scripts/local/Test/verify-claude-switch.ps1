@@ -966,6 +966,11 @@ try {
     Check "-Terminal keeps the original behaviour: claude is started" ($out -match 'LAUNCHED')
     $out = Invoke-VsRouteChild -Body '$env:RT_CLAUDE_SWITCH_TERMINAL = "1"; claude-cloud'
     Check "RT_CLAUDE_SWITCH_TERMINAL makes the terminal route the default" ($out -match 'LAUNCHED')
+    # No target in a shell that cannot answer: refused with the usage, exit 2, nothing written.
+    $beforeText = [IO.File]::ReadAllText($vsSettings)
+    $noTargetOut = ($null | & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path (Split-Path $ScriptUnderTest) 'claude-vscode-switch.ps1') -SettingsPath $vsSettings *>&1 | Out-String)
+    Check "claude-vscode-switch without a target in a non-interactive shell exits 2 with the usage" (($LASTEXITCODE -eq 2) -and ($noTargetOut -match 'augure\|local\|cloud'))
+    Check "claude-vscode-switch without a target writes nothing" (([IO.File]::ReadAllText($vsSettings)) -eq $beforeText)
     Remove-Item $vsHome -Recurse -Force -ErrorAction SilentlyContinue
 
     # --- 6h. The menu on load. Read-AugureChoice is shadowed; the three commands are recording stubs. ---

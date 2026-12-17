@@ -27,7 +27,9 @@
     Exit codes: 0 done or dry run, 1 failure, 2 refusal (R12).
 
 Inputs:
-    Target (string): augure, local or cloud.
+    Target (string): augure, local or cloud. Omitted in an interactive shell: a numbered list is shown
+        and the chosen number is applied (the pick is the confirmation, a backup is made first).
+        Omitted in a shell that cannot answer: refused with the usage, exit 2.
     SettingsPath (string): the settings file to edit. Default ~/.claude/settings.json.
     AugureFile (string): the file holding the Augure routing keys. Default ~/.claude/settings.json.augure.
     Model (string): local only, an Ollama tag overriding the session role.
@@ -37,7 +39,7 @@ Outputs:
     The planned or applied change on the host, JSON report with -Json (R17), exit code above.
 #>
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('augure', 'local', 'cloud')][string]$Target,
+    [Parameter(Position = 0)][ValidateSet('augure', 'local', 'cloud')][string]$Target,
     [string]$SettingsPath = (Join-Path $env:USERPROFILE '.claude\settings.json'),
     [string]$AugureFile = (Join-Path $env:USERPROFILE '.claude\settings.json.augure'),
     [string]$Model,
@@ -130,6 +132,45 @@ function Show-Pair {
         $v = if ($p.Name -match 'TOKEN|KEY|SECRET') { "<$($p.Value.Length) chars>" } else { $p.Value }
         Write-Host ("  {0} = {1}" -f $p.Name, $v)
     }
+}
+
+function Read-TargetChoice {
+    <#
+    .SYNOPSIS
+        Lists the targets, reads one answer and returns the chosen target.
+    Inputs:
+        None. Reads one answer from the host.
+    Outputs:
+        result (string | $null): augure, local or cloud, or $null when the answer is not a whole
+        number from 1 to the count (nothing is repeated and no default is taken, R8).
+    #>
+    $choices = @(
+        @{ Target = 'local';  Label = 'Local Ollama' },
+        @{ Target = 'cloud';  Label = 'Anthropic cloud' },
+        @{ Target = 'augure'; Label = 'AugureAI dev (through the LiteLLM proxy)' }
+    )
+    Write-Host "Claude Code of VS Code: which provider?" -ForegroundColor Magenta
+    for ($i = 0; $i -lt $choices.Count; $i++) { Write-Host ("  {0}. {1}  ({2})" -f ($i + 1), $choices[$i].Label, $choices[$i].Target) }
+    $answer = Read-Host -Prompt "Number"
+    $number = 0
+    if (-not [int]::TryParse(([string]$answer).Trim(), [ref]$number) -or $number -lt 1 -or $number -gt $choices.Count) { return $null }
+    return $choices[$number - 1].Target
+}
+
+if (-not $Target) {
+    # No target on the command line: show the options instead of a bare prompt.
+    # A shell that cannot answer (redirected input) gets the usage and a refusal (R8, R12).
+    if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
+        Write-Host "No target given. Usage: claude-vscode-switch.ps1 augure|local|cloud [-Yes]. Nothing was changed." -ForegroundColor Red
+        exit 2
+    }
+    $Target = Read-TargetChoice
+    if (-not $Target) {
+        Write-Host "Not a number from 1 to 3. Nothing was changed." -ForegroundColor Red
+        exit 2
+    }
+    # The operator picked from the list: that is the confirmation, a stamped backup is made first.
+    $Yes = [switch]$true
 }
 
 try {

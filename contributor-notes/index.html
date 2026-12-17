@@ -1234,6 +1234,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#8-instruction-files-where-each-rule-lives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Instruction files: where each rule lives
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#7-keeping-this-file-alive" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1391,6 +1402,17 @@
     <span class="md-ellipsis">
       
         6. The graphify code graph (the second memory)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-instruction-files-where-each-rule-lives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Instruction files: where each rule lives
       
     </span>
   </a>
@@ -1857,6 +1879,56 @@ what it claims to cover and produced no node for, and whether any covered file i
 graph. Staleness is the one finding that exits non-zero; AST-only is a note, not a failure,
 because that is the intended shape here and a check permanently red for a reason nobody intends to
 fix gets switched off. Dispatch <code>local-writer</code> to run it.</p>
+<h2 id="8-instruction-files-where-each-rule-lives">8. Instruction files: where each rule lives<a class="headerlink" href="#8-instruction-files-where-each-rule-lives" title="Permanent link">&para;</a></h2>
+<p>Claude Code loads <code>CLAUDE.md</code> files and the unscoped <code>.claude/rules/*.md</code> of the clone and of every folder
+above it at each session start, against a combined limit of 150k characters (message of the CLI, 2026-12-07,
+which reported 724.9k). Since Issue #129 each topic has ONE owner and <code>python scripts/docs/instruction_budget.py
+--check</code> fails on a total or file over its ceiling (<code>scripts/docs/instruction-budget.json</code>, each value with
+its provenance), on a paragraph repeated in two loaded files, and on a rule R0 to R39 defined zero or two
+times (a definition is a line that starts with the bold id and a hyphen). The PostToolUse hook
+<code>instruction-budget-guard.py</code> runs it after an edit and only runs the script of the trusted clone.</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Owner</th>
+<th>Others carry</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cross-project contract (R35, R36, R38, R39, "Improving ResearchTools", academic standards, routing table)</td>
+<td><code>.claude/contract/rt-contract.md</code>, not auto-loaded; <code>rt-contract.ps1</code> splices it into the template block that <code>-Sync</code> copies into <code>~/.claude/CLAUDE.md</code></td>
+<td><code>.claude/CLAUDE.md</code> keeps an essentials summary and pointers</td>
+</tr>
+<tr>
+<td>Rule definitions and their short justification</td>
+<td><code>.claude/rules/*.md</code>, one definition each</td>
+<td><code>docs/reference/rule-rationale.md</code> holds the evidence, found by rule number</td>
+</tr>
+<tr>
+<td>Per-script inventory (rule R23)</td>
+<td><code>docs/reference/script-inventory.md</code>, checked by <code>script_inventory_check.py</code></td>
+<td><code>.claude/rules/testing.md</code> keeps the rule only</td>
+</tr>
+<tr>
+<td>Obsidian and graph policy, hooks</td>
+<td><code>CLAUDE.template.md</code> (global)</td>
+<td>rules and <code>security.md</code> keep a pointer; the hook inventory is printed at session start</td>
+</tr>
+<tr>
+<td>Personal-data guard</td>
+<td><code>.claude/rules/privacy-guard.md</code>, scoped by <code>paths:</code></td>
+<td><code>security.md</code> keeps a summary</td>
+</tr>
+</tbody>
+</table>
+<p>The tests that pin these texts read the owner (<code>.claude/hooks/Test/instruction-sources.json</code> and
+<code>_instruction_sources.py</code>). <strong>Delivery after a merge</strong> (owner-run, because <code>setup.ps1</code> creates
+<code>~/.claude/CLAUDE.md</code> only when absent and <code>-Sync</code> rewrites only the contract block): run
+<code>scripts/audit/check-claude-template.ps1</code> to see the difference, back up the live file, replace it from the
+substituted template, then <code>install-junctions.ps1 -Sync</code>. <code>instruction_budget.py --report --scope live</code>
+measures the whole loaded set, the global file included.</p>
 <h2 id="7-keeping-this-file-alive">7. Keeping this file alive<a class="headerlink" href="#7-keeping-this-file-alive" title="Permanent link">&para;</a></h2>
 <p>When you (or an assistant) learn a durable, non-obvious project fact - a convention, an
 environment constraint, a gotcha - record it <strong>here</strong>, in the repo, not only in a personal

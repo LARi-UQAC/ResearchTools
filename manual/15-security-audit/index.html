@@ -1716,7 +1716,7 @@ that list is deliberately never committed - see below.</p>
 <p>Full detail, including the three settings (<code>privacyguard.enabled</code>,
 <code>privacyguard.absolutePaths</code>, <code>privacyguard.minTermLength</code>) and every installed file:
 <a href="../01-installation/">01-installation.md, Step 6</a> and
-<a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/.claude/rules/security.md"><code>.claude/rules/security.md</code></a>'s "Personal-data guard" section.
+<a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/.claude/rules/privacy-guard.md"><code>.claude/rules/privacy-guard.md</code></a> (summary in <code>security.md</code>).
 File locations: <a href="../18-file-locations/">18-file-locations.md</a>.</p>
 <h2 id="automated-pull-request-review-billed-optional">Automated pull-request review (billed, optional)<a class="headerlink" href="#automated-pull-request-review-billed-optional" title="Permanent link">&para;</a></h2>
 <p>A second workflow, <code>.github/workflows/review.yml</code> (Issue #65, PR #67), asks a headless Claude Code
@@ -1760,14 +1760,14 @@ workflow is written for Anthropic only. Switching to AugureAI would need these c
   instead of <code>ANTHROPIC_API_KEY</code>.</li>
 <li>The variable <code>ANTHROPIC_BASE_URL</code> set to <code>https://api.augureai.ca/v1</code> in the agent step. That is
   the endpoint the local <code>claude-augure</code> function already uses for a Claude Code session.</li>
-<li>The header comment, the CI section of <code>testing.md</code>, the playbook and <code>test_review_workflow.py</code>
+<li>The header comment, the CI notes of the script inventory, the playbook and <code>test_review_workflow.py</code>
   updated to the new secret name, since the test pins where the secret may be named.</li>
 </ul>
 <p>Three points are unverified: whether the action passes <code>ANTHROPIC_BASE_URL</code> through to Claude
 Code, whether AugureAI honours the tool restriction and the spend cap, and whether the execution
 file keeps the same shape for the tool-list guard. The first throwaway-key run would answer them.</p>
 <p>Full detail, with every finding and decision of the review that shaped it:
-<a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/.claude/rules/testing.md"><code>.claude/rules/testing.md</code></a>'s "CI" section and
+<a href="../../reference/script-inventory/"><code>docs/reference/script-inventory.md</code></a>'s "CI (full notes)" section and
 <a href="../../github-repo-setup-playbook/"><code>docs/github-repo-setup-playbook.md</code></a> Phase 6d, which tells you
 how to set the same workflow up in another repository.</p>
 <hr />

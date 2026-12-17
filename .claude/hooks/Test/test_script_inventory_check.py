@@ -12,7 +12,7 @@ is reported once, placeholders and directories are not, skipped folders are igno
 name starts with a `skip_dir_prefixes` entry (every `.venv*` environment, Issue #134) is not entered
 while one that only contains the prefix is still walked, a folder whose path is a `skip_paths` entry
 (the git-ignored `docs/superpowers`) is skipped while the same name elsewhere is not, a missing or
-malformed prefix or path list is refused, a missing inventory is a refusal, a missing configuration key is named, the exit codes and
+malformed skip list (names, prefixes or paths) is refused, a missing inventory is a refusal, a missing configuration key is named, the exit codes and
 the JSON report.
 Does not prove: the completeness of the real inventory, which running the script on the repository
 shows.
@@ -281,13 +281,26 @@ class SkippedPaths(unittest.TestCase):
         self.assertIn("skip_paths", str(ctx.exception))
 
     def test_a_path_list_that_could_skip_the_whole_clone_is_refused(self):
-        for bad in ("docs/superpowers", [""], ["docs", None]):
+        # A path that only matches after normalization would look right and skip nothing, or skip
+        # the root ("/" strips to the empty path): only a plain relative posix path is accepted.
+        for bad in ("docs/superpowers", [""], ["docs", None], ["/"], ["./docs/superpowers"],
+                    ["docs//superpowers"], ["docs\\superpowers"], ["docs/superpowers/"], ["../outside"]):
             with self.subTest(value=bad):
                 fx = Fixture(self)
                 fx.config_path.write_text(json.dumps(config_data(skip_paths=bad)), encoding="utf-8")
                 with self.assertRaises(MODULE.ConfigError) as ctx:
                     MODULE.load_config(fx.config_path)
                 self.assertIn("skip_paths", str(ctx.exception))
+
+    def test_a_skip_dirs_value_that_is_not_a_list_of_names_is_refused(self):
+        # set(".claude") is one name per character: folders a, c, d, e, l, u would vanish silently.
+        for bad in (".claude", [""], [".git", 1]):
+            with self.subTest(value=bad):
+                fx = Fixture(self)
+                fx.config_path.write_text(json.dumps(config_data(skip_dirs=bad)), encoding="utf-8")
+                with self.assertRaises(MODULE.ConfigError) as ctx:
+                    MODULE.load_config(fx.config_path)
+                self.assertIn("skip_dirs", str(ctx.exception))
 
 
 class Stale(unittest.TestCase):

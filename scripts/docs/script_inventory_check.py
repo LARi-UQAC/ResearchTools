@@ -36,7 +36,7 @@ REQUIRED_KEYS = (
 # Keys whose entries decide which folders are NOT walked: a bare string would act as one entry per
 # character ("." skips .claude) and an empty entry matches every folder, so either one would turn the
 # check into a silent pass.
-SKIP_LIST_KEYS = ("skip_dir_prefixes", "skip_paths")
+SKIP_LIST_KEYS = ("skip_dirs", "skip_dir_prefixes", "skip_paths")
 DELIMITERS = re.compile(r"[\s`'\"(),;]+")
 PLACEHOLDER = re.compile(r"[*<>{}$|]|\.\.\.")
 FILE_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
@@ -60,8 +60,8 @@ def load_config(path: Path) -> dict:
 
     Raises:
         ConfigError: the file is unreadable or not JSON, a key is missing, an entry lacks its
-            `value` or its non-empty `provenance`, or a key of SKIP_LIST_KEYS is not a list of
-            non-empty strings.
+            `value` or its non-empty `provenance`, a key of SKIP_LIST_KEYS is not a list of
+            non-empty strings, or a `skip_paths` entry is not a plain relative posix path.
     --------------------------------------------------------------------------
     """
     try:
@@ -82,6 +82,11 @@ def load_config(path: Path) -> dict:
         entries = config[key]
         if not isinstance(entries, list) or not all(isinstance(e, str) and e for e in entries):
             raise ConfigError(f"key '{key}' must be a list of non-empty strings in {path}")
+    # Matched verbatim against the walked path, so a form that would only match after
+    # normalization ("./x", "x//y", "x\\y", "x/", "/") is refused rather than silently skipping nothing.
+    for entry in config["skip_paths"]:
+        if "\\" in entry or any(part in ("", ".", "..") for part in entry.split("/")):
+            raise ConfigError(f"key 'skip_paths' entry '{entry}' is not a plain relative posix path in {path}")
     return config
 
 
@@ -104,7 +109,7 @@ def expected_files(root: Path, config: dict) -> list:
     """
     skip = set(config["skip_dirs"])
     prefixes = tuple(config["skip_dir_prefixes"])
-    skip_paths = {p.replace("\\", "/").strip("/") for p in config["skip_paths"]}
+    skip_paths = set(config["skip_paths"])
     found = []
     for folder, dirs, files in os.walk(root):
         base = Path(folder).relative_to(root).as_posix()

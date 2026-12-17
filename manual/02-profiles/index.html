@@ -616,6 +616,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#venv-litellm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        .venv-litellm
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-form-service" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1416,6 +1427,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#venv-litellm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        .venv-litellm
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-form-service" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1598,8 +1620,18 @@ and <code>credentials/</code> are listed in <code>.gitignore</code>.</p>
 </tr>
 <tr>
 <td><code>AUGUREAI_API_KEY</code></td>
-<td><code>claude-augure</code> in <code>scripts/local/claude-switch.ps1</code></td>
-<td>Key sent as <code>ANTHROPIC_API_KEY</code> when a session is routed through AugureAI, see <a href="../03-token-management/">chapter 03</a></td>
+<td>the LiteLLM proxy started by <code>scripts/local/augure/litellm-autostart.ps1</code></td>
+<td>AugureAI model access key, read at User scope and given to the proxy process only, see <a href="../03-token-management/">chapter 03</a></td>
+</tr>
+<tr>
+<td><code>AUGURE_MCP_KEY</code></td>
+<td><code>scripts/local/augure/augure_models.py</code>, called by <code>claude-augure -Terminal</code></td>
+<td>Lists the AugureAI models the account can use (free MCP call)</td>
+</tr>
+<tr>
+<td><code>LITELLM_MASTER_KEY</code></td>
+<td><code>litellm-autostart.ps1</code> and <code>claude-augure -Terminal</code>; its value is also the token in <code>settings.json.augure</code></td>
+<td>Created once by <code>litellm-autostart.ps1 -Install</code>, never overwritten; the proxy refuses any request without it</td>
 </tr>
 <tr>
 <td><code>FORM_SERVICE_KEY</code>, <code>FORM_SERVICE_HOST</code></td>
@@ -2324,6 +2356,40 @@ its advisories accepted and recorded in <code>IMPROVEMENTS.md</code>.</p>
 </tbody>
 </table>
 <!-- python-libs:end .venv-pdf2md -->
+
+<h3 id="venv-litellm"><code>.venv-litellm</code><a class="headerlink" href="#venv-litellm" title="Permanent link">&para;</a></h3>
+<p>The interpreter of the local LiteLLM proxy that <code>claude-augure</code> goes through. AugureAI serves only
+the OpenAI protocol (measured 2026-11-27: <code>POST /v1/messages</code> answers 404), so Claude Code needs a
+proxy that translates its Anthropic requests. The owner kept it apart on 2026-11-27, because the
+proxy extra of LiteLLM brings a large web stack that no skill of <code>.venv-skills</code> uses.</p>
+<!-- python-libs:begin .venv-litellm -->
+<table>
+<thead>
+<tr>
+<th>Declared</th>
+<th>Library</th>
+<th>Import</th>
+<th>Pin</th>
+<th>Declared in</th>
+<th>Used by</th>
+<th>Optional</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>☑</td>
+<td><code>litellm</code></td>
+<td>(none)</td>
+<td>1.111.0</td>
+<td>scripts/local/augure/requirements.txt <code>[proxy]==1.111.0</code></td>
+<td>-</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<!-- python-libs:end .venv-litellm -->
 
 <h3 id="the-form-service">The form service<a class="headerlink" href="#the-form-service" title="Permanent link">&para;</a></h3>
 <p><code>deploy/form-service/</code> has its own environment, <code>%LOCALAPPDATA%\ResearchTools\venv-form-service</code>,

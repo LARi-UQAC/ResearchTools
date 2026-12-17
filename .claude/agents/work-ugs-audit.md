@@ -61,10 +61,10 @@ second one over the free headings for an item left without a section. It writes 
 items with no section) and you never open the map, since it holds the headings of the reports. When no line is
 `needs_review`, say how many reports are ok and go on. Otherwise end your turn with exactly
 `PIPELINE-PAUSED @ sections-review`, name each report with its item ids, give the path of the map file and ask the professor
-to read it and answer: a heading id for an item (`R01:I05=S12`, an id from the list under the report, or a comma list
-`R01:I05=S12,S75` when pages that no item holds belong to it), `R01:I05=none` for no section, or `confirm` to accept what is left.
-The lines of the pause name the items with no section and the page numbers no item holds, as numbers only. Send his assignments with `sections --assign R01:I05=S12 R01:I07=none` and a
-confirmation with `sections --confirm`, then go on. The run of Step 3 refuses to start (exit 2, `sections-review`) while a
+to read it and answer: pages for an item (`R01:I05=7-12`), a heading id of the list under the report (`R01:I05=S12`, or a comma list
+`R01:I05=S12,S75`), `R01:I05=none` for no section, or `confirm` to accept what is left. He can also write these lines himself in
+`WORK/loop-1/sections_owner.txt` and run the same command again. The lines of the pause name the items with no section and the page numbers no item holds, as numbers only. Send his assignments with `ugs_driver.py sections --assign R01:I05=7-12 R01:I07=none --work WORK` and a
+confirmation with `ugs_driver.py sections --confirm --work WORK`, then go on. The run of Step 3 refuses to start (exit 2, `sections-review`) while a
 report still waits: relay that as the same pause.
 
 **Step 3 - Run.** Start `ugs_driver.py run --work WORK --reports DIR --loop 1` detached, in the background

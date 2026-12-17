@@ -1,7 +1,8 @@
 @echo off
 rem report-ugs-correction - grade a folder of student reports with one command (owner, 2026-11-28).
 rem Help: report-ugs-correction ?   (also /?, -h, --help)
-rem No logic here: it finds the interpreter and calls "ugs_driver.py auto". Exit codes are those of the driver.
+rem No logic here: it finds the interpreter and calls "ugs_driver.py auto", or the driver subcommand named first (sections, annex...).
+rem Exit codes are those of the driver.
 setlocal
 if "%~1"=="" goto usage
 if "%~1"=="?" goto help
@@ -23,7 +24,11 @@ echo No interpreter found: looked for .venv-skills in this clone and in its main
 echo Build it with: setup.ps1 -InstallPython
 exit /b 2
 :run
+for %%c in (sections annex equations status preflight batch run prepare) do if /i "%~1"=="%%c" goto direct
 "%PY%" "%SCRIPTS%ugs_driver.py" auto --reports %*
+exit /b %ERRORLEVEL%
+:direct
+"%PY%" "%SCRIPTS%ugs_driver.py" %*
 exit /b %ERRORLEVEL%
 :usage
 echo Usage: report-ugs-correction "<reports folder>" [options]
@@ -50,6 +55,15 @@ echo What it does, in order: checks the graphics card, prepares a new work folde
 echo (grade, language, figures, audit, annex), calibrates the batch, prints a summary per report.
 echo.
 echo After a crash or a reboot, run the same line again: it resumes where it stopped.
+echo.
+echo When the run stops on "sections-review" (items or pages no section holds), write your choices in
+echo   ^<work folder^>\loop-1\sections_owner.txt   one line each, for example  R03:I05=7-12   (the pages of item I05 of R03)
+echo   or R03:I05=S12 (a heading of loop-1\sections_map.md) or R03:I05=none, and a line  confirm  to accept the rest.
+echo Then run the same line again. The same choices can be given on the command line:
+echo   report-ugs-correction sections --work "^<work folder^>" --assign R03:I05=7-12
+echo   report-ugs-correction sections --work "^<work folder^>" --confirm
+echo Other driver commands are passed through the same way: sections, annex, equations, status, preflight, batch, run, prepare.
+echo   report-ugs-correction annex --work "^<work folder^>" --report R01   (puts an edited annex.html back in the corrected PDF)
 echo.
 echo Example:
 echo   report-ugs-correction "C:\Courses\Reports2026" --work "C:\Courses\Reports2026\_correction3"

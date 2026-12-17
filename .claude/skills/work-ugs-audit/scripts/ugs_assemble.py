@@ -679,6 +679,11 @@ def _title_annotations(rubric: dict, grade: dict, language: str, sections: dict)
             continue
         if not isinstance(entry, dict) or entry.get("status") != "ok":
             continue
+        base_note = {"page": entry["page"], "kind": "technical", "code": item_id, "rect": None}
+        if not entry.get("title"):  # pages given by the owner: no title to carry the note, the page does
+            note = item_comment(item, max_points[item_id], labels)
+            annotations.append(dict(base_note, comment=note, note=note, note_group=item_id, quote=None, fallback=True))
+            continue
         key = (entry["page"], " ".join(entry["title"].split()).lower())
         first = owner_of_title.get(key)
         if first is not None and first[1] == entry.get("title_id"):

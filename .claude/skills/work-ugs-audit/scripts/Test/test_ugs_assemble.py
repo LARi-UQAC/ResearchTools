@@ -236,6 +236,16 @@ class TestUgsAssemble(unittest.TestCase):
             # 1 from grade, 1 from its page fallback (review round 1, finding 1), 1 from language, 1 from figures
             self.assertEqual(len(annotations), 4)
 
+    def test_items_given_pages_without_a_heading_put_their_note_on_the_page_and_never_clash(self):
+        # owner 2026-12-17: two items assigned pages of one report have no title to carry a note, and no title in common to clash on
+        grade = {"items": [{"item_id": "I01", "status": "rated", "score": 5, "comment": "ok"},
+                           {"item_id": "I02", "status": "rated", "score": 5, "comment": "ok"}]}
+        entry = {"status": "ok", "ranges": [], "pages": [3, 4], "title_id": None, "title": "", "page": 3, "how": "user"}
+        sections = {"items": {"I01": dict(entry), "I02": dict(entry)}}
+        notes = ugs_assemble._title_annotations(self.rubric, grade, "fr", sections)
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(all(n["fallback"] and n["page"] == 3 and n["quote"] is None for n in notes))
+
     @patch('ugs_assemble.annotate')
     @patch('ugs_assemble.append_annex')
     @patch('ugs_assemble.check_all')

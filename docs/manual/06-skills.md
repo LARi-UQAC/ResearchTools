@@ -716,8 +716,8 @@ found from the headings of the report, by an equal title or by one small model c
 (`ugs_sections.py`, `sections.json` in the loop folder), and its note is highlighted on the title of that section instead of on a quote.
 Since plan 41 the section is the closest one in meaning, not an identical title: an item left without a section gets a second
 question over the free headings. Before any grading the professor reads the item to section map (`ugs_driver.py sections`, the file
-`loop-N/sections_map.md`), gives an item a heading with `--assign R01:I05=S12` or accepts what is left with `--confirm`, and `run`
-and `auto` stop with `sections-review` until that is done. An item that stays without a section, a section that does not fit the
+`loop-N/sections_map.md`, rewritten at every run), gives an item pages or a heading with `--assign R01:I05=7-12` or `R01:I05=S12`, or accepts what is left with `--confirm`, and `run`
+and `auto` stop with `sections-review` until that is done. The choices can be written, one line each, in `loop-N/sections_owner.txt` (never rewritten), and every driver subcommand is reachable through `scripts/report-ugs-correction.bat`. An item that stays without a section, a section that does not fit the
 window or two items on one title are named blocks, never a grade on fewer pages.
 
 Since 2026-12-07 (Issue 126, plan 42) the language step judges whole sentences and names each error by one of six classes:

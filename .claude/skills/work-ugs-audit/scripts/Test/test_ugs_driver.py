@@ -1402,6 +1402,25 @@ class LauncherTests(unittest.TestCase):
         self.assertIn("Dry run", done.stdout)
         self.assertFalse((reports / ugs_driver.WORK_FOLDER_NAME).exists())
 
+    def test_a_driver_subcommand_is_passed_through_so_the_owner_never_needs_another_program(self):
+        # owner 2026-12-17: `sections --assign ...` is not a command of its own and the launcher only knew `auto`
+        import subprocess
+        root = self.BAT.parents[4]
+        common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=30).stdout.strip()
+        if not any(p.is_file() for p in [root / ".venv-skills" / "Scripts" / "python.exe",
+                                         Path(common).parent / ".venv-skills" / "Scripts" / "python.exe"]):
+            self.skipTest("no .venv-skills in this clone or its main clone")
+        for command, option in (("sections", "--assign"), ("annex", "--html"), ("equations", "--check")):
+            done = self.launch(command, "--help")
+            self.assertEqual(done.returncode, 0, command + done.stdout + done.stderr)
+            self.assertIn(option, done.stdout, command)
+
+    def test_the_help_lists_the_subcommands_the_launcher_passes_through(self):
+        done = self.launch("?")
+        for word in ("sections", "annex", "sections_owner.txt"):
+            self.assertIn(word, done.stdout)
+
     def test_a_question_mark_prints_the_help_and_runs_nothing(self):
         for flag in ("?", "/?", "-h", "--help"):
             done = self.launch(flag)
@@ -2014,6 +2033,88 @@ class SectionsCommandTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("I02  Notes -> NOT FOUND", text)
         self.assertIn("--confirm", text)
+
+    def owner_file(self):
+        return self.work / "loop-1" / "sections_owner.txt"
+
+    def test_an_item_is_assigned_pages_from_the_command_line(self):
+        # owner 2026-12-17: the assignment is on pages
+        code, lines, _ = self.sections("--only", "R01", "--assign", "R01:I02=p1")
+        self.assertEqual(code, 0)
+        entry = self.saved()["items"]["I02"]
+        self.assertEqual((entry["status"], entry["pages"], entry["how"], entry["title_id"]), ("ok", [1], "user", None))
+        self.assertEqual(lines[0]["unresolved"], [])
+        for good in ("R01:I02=1", "R01:I02=P1", "R01:I02=S01,p1"):
+            self.assertEqual(self.sections("--only", "R01", "--assign", good)[0] in (0, 2), True, good)
+
+    def test_the_map_writes_a_file_for_the_owner_choices_which_a_later_run_never_overwrites(self):
+        self.sections()
+        text = self.owner_file().read_text(encoding="utf-8")
+        self.assertIn("confirm", text)
+        self.assertIn("R01:I02=", text)  # a ready example the owner copies
+        self.owner_file().write_text("# mine\nR01:I02=none\n", encoding="utf-8")
+        self.sections()
+        self.assertEqual(self.owner_file().read_text(encoding="utf-8"), "# mine\nR01:I02=none\n")
+
+    def test_the_map_says_it_is_rewritten_and_names_the_owner_file_and_a_command_that_exists(self):
+        self.sections()
+        text = (self.work / "loop-1" / "sections_map.md").read_text(encoding="utf-8")
+        self.assertIn("rewritten", text)
+        self.assertIn("sections_owner.txt", text)
+        self.assertIn("report-ugs-correction sections --work", text)
+
+    def test_a_line_of_the_owner_file_is_applied_by_a_plain_run_with_no_other_command(self):
+        # owner 2026-12-17: the manual choices were lost because the file was rewritten; the run now reads the owner file
+        self.sections()
+        self.owner_file().write_text("R01:I02=p1\nR02:I02=none\nconfirm\n", encoding="utf-8")
+        code, lines, _ = self.run_all()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.saved()["items"]["I02"]["pages"], [1])
+        self.assertTrue(self.saved("R02").get("confirmed"))
+
+    def test_confirm_for_one_report_only_confirms_that_report(self):
+        self.sections()
+        self.owner_file().write_text("R01:I02=p1\nconfirm R02\n", encoding="utf-8")
+        _, lines, _ = self.sections()
+        status = {line["report_id"]: line["status"] for line in lines}
+        self.assertEqual(status, {"R01": "ok", "R02": "confirmed"})
+
+    def test_a_bad_line_of_the_owner_file_is_refused_naming_its_number_and_changes_nothing(self):
+        self.sections()
+        before = (self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8")
+        self.owner_file().write_text("# fine\nR01:I02=p999\n", encoding="utf-8")
+        code, lines, _ = self.sections()
+        self.assertEqual(code, 2)
+        self.assertIn("line 2", lines[-1]["error"])
+        self.owner_file().write_text("what is this\n", encoding="utf-8")
+        code, lines, _ = self.sections()
+        self.assertEqual((code, "line 1" in lines[-1]["error"]), (2, True))
+        self.assertEqual((self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8"), before)
+
+    def test_a_command_line_choice_is_recorded_in_the_owner_file_and_replaces_the_line_of_the_same_item(self):
+        self.sections()
+        self.sections("--only", "R01", "--assign", "R01:I02=none")
+        self.assertIn("R01:I02=none", self.owner_file().read_text(encoding="utf-8"))
+        self.sections("--only", "R01", "--assign", "R01:I02=p1")
+        text = self.owner_file().read_text(encoding="utf-8")
+        active = [line for line in text.splitlines() if line.startswith("R01:I02=")]
+        self.assertEqual(active, ["R01:I02=p1"])
+        self.sections("--confirm", "--only", "R02")
+        self.assertIn("confirm R02", self.owner_file().read_text(encoding="utf-8"))
+
+    def test_a_dry_run_leaves_the_owner_file_alone(self):
+        self.sections()
+        before = self.owner_file().read_text(encoding="utf-8")
+        self.sections("--dry-run", "--assign", "R01:I02=p1")
+        self.assertEqual(self.owner_file().read_text(encoding="utf-8"), before)
+
+    def test_the_refusal_of_the_run_names_the_owner_file_and_the_launcher_command_with_the_work_folder(self):
+        _, lines, _ = self.run_all()
+        error = lines[-1]["error"]
+        self.assertIn("sections_owner.txt", error)
+        self.assertIn("report-ugs-correction sections --work", error)
+        self.assertIn(str(self.work), error)
+        self.assertIn("--assign", error)
 
     def test_a_report_with_every_section_found_is_ok_and_not_asked_for(self):
         with patch("ugs_run.locate_sections", _every_item_on_every_page):

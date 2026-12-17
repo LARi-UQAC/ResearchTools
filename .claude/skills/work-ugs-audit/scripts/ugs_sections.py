@@ -32,6 +32,7 @@ MATCH_WEAK = "weak"
 HOW_TITLE, HOW_MODEL, HOW_SIMILAR, HOW_USER = "title", "model", "similar", "user"
 LIST_SEPARATOR = ","
 NONE_WORD = "none"
+PAGE_TOKEN_RE = re.compile(r"^[pP]?(\d+)(?:-(\d+))?$")  # an owner assignment by pages: p7, 7, p7-12
 EMPHASIS_RE = re.compile(r"[*_`]+")
 # A number part has one or two digits: a title that opens with a year or a quantity (2024 Rapport...) has no number.
 NUMBER_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)\.?(?:\s|$)")
@@ -489,8 +490,29 @@ def _ask_similar(item: dict, free_block: str, order: Dict[str, int], free: set, 
     return _ask_validated(prompt_for, validate, call, schema, ctx, "")
 
 
+def _page_list(token: str, page_count: int) -> List[int]:
+    """
+    Purpose: Read one page token of an owner assignment (`p7`, `7`, `p7-12`) into its pages.
+    Inputs:
+        token (str): the token.
+        page_count (int): the number of pages of the report.
+    Outputs:
+        List[int]: the pages, ascending.
+    Raises:
+        ValueError: the token is not a page range, a page is below 1 or past the last page, or the range is backwards.
+    """
+    match = PAGE_TOKEN_RE.match(token)
+    if not match:
+        raise ValueError(f"{token} is neither a heading id nor pages (p7-12)")
+    first = int(match.group(1))
+    last = int(match.group(2) or match.group(1))
+    if first < 1 or last > page_count or first > last:
+        raise ValueError(f"pages {first}-{last} are not inside the report (1-{page_count})")
+    return list(range(first, last + 1))
+
+
 def _ok_entry(headings: List[Dict[str, Any]], order: Dict[str, int], starts: List[str], page_count: int,
-              how: str) -> Dict[str, Any]:
+              how: str, extra_pages: Optional[List[int]] = None) -> Dict[str, Any]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -503,6 +525,8 @@ def _ok_entry(headings: List[Dict[str, Any]], order: Dict[str, int], starts: Lis
         starts (List[str]): the ids of the headings that open the section, in document order, at least one.
         page_count (int): the number of pages of the report.
         how (str): how the section was found (title, model, similar or user).
+        extra_pages (List[int] | None): pages the owner gave directly, added to the pages of the ranges. With no heading
+            at all the entry has no title (`title_id` None, `title` empty) and its page is the first of its pages.
 
     Outputs:
         entry (dict): status ok, ranges, pages, title_id, title, page and how.
@@ -511,12 +535,15 @@ def _ok_entry(headings: List[Dict[str, Any]], order: Dict[str, int], starts: Lis
         ValueError: as pages_for_range, for an id the map does not hold.
     --------------------------------------------------------------------------
     """
-    covered: set = set()
+    covered: set = set(extra_pages or [])
     ranges = []
     for start in starts:
         stop = section_stop(headings, order[start])
         covered.update(pages_for_range(headings, start, stop, page_count))
         ranges.append({"start": start, "stop": stop})
+    if not starts:
+        return {"status": STATUS_OK, "ranges": [], "pages": sorted(covered), "title_id": None, "title": "",
+                "page": min(covered), "how": how}
     first = headings[order[starts[0]]]
     return {"status": STATUS_OK, "ranges": ranges, "pages": sorted(covered), "title_id": first["id"],
             "title": first["title"], "page": first["page"], "how": how}
@@ -847,13 +874,15 @@ def apply_assignments(result: Dict[str, Any], assignments: Dict[str, Any], page_
         The assignments are applied together: two items may swap headings, but a heading cannot end up opening the
         section of two items. A heading given to an item replaces its section (`how` is user, no reason and no
         suggestion left). A list of headings, `S12,S75` (plan 43), gives the item one range each: the first gives the
-        title the note sits on, the others are further ranges, for example an annex that belongs to it. `none` leaves
-        the item without a section, marked as chosen by the owner. With the content pages, the uncovered pages are
+        title the note sits on, the others are further ranges, for example an annex that belongs to it. Pages may be
+        given instead of, or with, the headings (owner, 2026-12-17): `p7-12`, `p3,p9`, `S12,p20-22`; they are added to
+        the pages of the section as they are, and an item given pages only has no title, so its note sits on its first
+        page. `none` leaves the item without a section, marked as chosen by the owner. With the content pages, the uncovered pages are
         counted again and the suggestions of headings still uncovered are kept.
 
     Inputs:
         result (dict): the result of locate_sections; never changed.
-        assignments (Dict[str, str | list]): item id to a heading id, a comma list of heading ids, or `none`.
+        assignments (Dict[str, str | list]): item id to a comma list of heading ids and pages (`S12`, `p7-12`), or `none`.
         page_count (int): the number of pages of the report.
         content_pages (List[int] | None): the content pages of the report; None leaves `uncovered` as it is.
 
@@ -861,8 +890,8 @@ def apply_assignments(result: Dict[str, Any], assignments: Dict[str, Any], page_
         new (dict): a copy of the result with the assigned items rewritten.
 
     Raises:
-        ValueError: an unknown item or heading id, a `none` mixed with a heading, or a heading that would open the
-            section of two items.
+        ValueError: an unknown item or heading id, a `none` mixed with a heading, a page outside the report or a range
+            written backwards, or a heading that would open the section of two items.
     --------------------------------------------------------------------------
     """
     new = json.loads(json.dumps(result))
@@ -874,10 +903,14 @@ def apply_assignments(result: Dict[str, Any], assignments: Dict[str, Any], page_
             raise ValueError(f"unknown item {item_id}")
         parts = _targets(target)
         if not parts or (NONE_WORD in parts and len(parts) > 1):
-            raise ValueError(f"item {item_id}: give one or several headings, or none")
+            raise ValueError(f"item {item_id}: give one or several headings or pages, or none")
         for part in parts:
-            if part != NONE_WORD and part not in order:
-                raise ValueError(f"unknown heading {part}")
+            if part == NONE_WORD or part in order:
+                continue
+            if PAGE_TOKEN_RE.match(part):
+                _page_list(part, page_count)  # refuses a page outside the report or a backwards range
+                continue
+            raise ValueError(f"unknown heading {part}")
         wanted[item_id] = parts
     holders: Dict[str, str] = {}
     for item_id, entry in new["items"].items():
@@ -887,7 +920,7 @@ def apply_assignments(result: Dict[str, Any], assignments: Dict[str, Any], page_
             holders[found["start"]] = item_id
     for item_id, parts in wanted.items():
         for part in parts:
-            if part == NONE_WORD:
+            if part == NONE_WORD or part not in order:
                 continue
             if part in holders:
                 raise ValueError(f"heading {part} already opens the section of item {holders[part]}")
@@ -897,7 +930,9 @@ def apply_assignments(result: Dict[str, Any], assignments: Dict[str, Any], page_
             new["items"][item_id] = {"status": STATUS_NOT_FOUND, "how": HOW_USER,
                                      "reason": "no section, as chosen by the owner"}
         else:
-            new["items"][item_id] = _ok_entry(headings, order, parts, page_count, HOW_USER)
+            starts = [part for part in parts if part in order]
+            pages = sorted({page for part in parts if part not in order for page in _page_list(part, page_count)})
+            new["items"][item_id] = _ok_entry(headings, order, starts, page_count, HOW_USER, pages)
     if content_pages is not None:
         _refresh_uncovered(new, content_pages, page_count)
     return new
@@ -970,7 +1005,8 @@ def render_map(result: Dict[str, Any], rubric: dict) -> str:
         entry = result["items"].get(item["id"], {"status": STATUS_NOT_FOUND, "reason": "not located"})
         head = f"{item['id']}  {item.get('title', '')}"
         if entry["status"] == STATUS_OK:
-            lines.append(f"{head} -> {entry['title']} ({entry['title_id']}, {_page_span(entry['pages'])}) [{entry.get('how', '')}]")
+            where = f"{entry['title_id']}, {_page_span(entry['pages'])}" if entry.get("title_id") else _page_span(entry["pages"])
+            lines.append(f"{head} -> {entry['title'] or 'pages given by the owner'} ({where}) [{entry.get('how', '')}]")
             continue
         line = f"{head} -> {UNRESOLVED_WORDS.get(entry['status'], entry['status'])}: {entry.get('reason', '')}"
         guess = entry.get("suggestion")

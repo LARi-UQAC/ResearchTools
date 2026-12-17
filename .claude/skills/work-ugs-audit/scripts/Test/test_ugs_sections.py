@@ -495,6 +495,32 @@ class AssignmentTests(unittest.TestCase):
                    "I03": [starts(self.sol)]}
         self.result = ugs_sections.locate_sections(RUBRIC, PAGES, ScriptedModel(replies), make_ctx())
 
+    def test_an_item_is_assigned_pages_directly_and_those_pages_are_its_section(self):
+        # owner 2026-12-17: the assignment is on pages, not only on headings (a report with no usable heading for an item)
+        new = ugs_sections.apply_assignments(self.result, {"I02": "p3-5"}, len(PAGES))
+        entry = new["items"]["I02"]
+        self.assertEqual((entry["status"], entry["pages"], entry["how"], entry["page"]), ("ok", [3, 4, 5], "user", 3))
+        self.assertEqual((entry["ranges"], entry["title_id"], entry["title"]), ([], None, ""))
+        self.assertEqual(ugs_sections.apply_assignments(self.result, {"I02": "7"}, len(PAGES))["items"]["I02"]["pages"], [7])
+        self.assertEqual(ugs_sections.apply_assignments(self.result, {"I02": "P3-4,6"}, len(PAGES))["items"]["I02"]["pages"], [3, 4, 6])
+
+    def test_pages_and_a_heading_can_be_given_together_and_the_note_sits_on_the_heading(self):
+        new = ugs_sections.apply_assignments(self.result, {"I02": f"{self.intro},p7-8"}, len(PAGES))
+        entry = new["items"]["I02"]
+        self.assertEqual(entry["title_id"], self.intro)
+        self.assertTrue({3, 7, 8} <= set(entry["pages"]))
+
+    def test_pages_outside_the_report_or_backwards_or_with_none_are_refused_naming_the_pages(self):
+        for bad in ("p0", "p9", "p5-3", "p1-99", f"none,p3"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ugs_sections.apply_assignments(self.result, {"I02": bad}, len(PAGES))
+
+    def test_pages_given_to_an_item_leave_the_uncovered_list_and_the_map_shows_them(self):
+        content = list(range(1, len(PAGES) + 1))
+        new = ugs_sections.apply_assignments(self.result, {"I02": "p1-2"}, len(PAGES), content)
+        self.assertFalse({1, 2} & set(new["uncovered"]["pages"]))
+        self.assertIn("p1-2", ugs_sections.render_map(new, RUBRIC))
+
     def test_an_item_is_assigned_a_heading_and_its_pages_are_recomputed(self):
         new = ugs_sections.apply_assignments(self.result, {"I02": self.intro}, len(PAGES))
         entry = new["items"]["I02"]

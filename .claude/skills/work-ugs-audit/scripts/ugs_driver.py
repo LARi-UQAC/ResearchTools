@@ -72,7 +72,10 @@ STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audi
              "review": "grader", "review_vision": "vision", "review_audit": "auditor", "equation_reader": "equation_reader"}
 SECTIONS_MAP_NAME = "sections_map.md"
 SECTION_STEPS = ("grade", "audit", "review", "assemble")  # the steps that read the sections of a report
-ASSIGN_RE = re.compile(r"^(R\d+):(I\d+)=(S\d+(?:,S\d+)*|none)$")
+ASSIGN_TOKEN = r"(?:S\d+|[pP]?\d+(?:-\d+)?)"  # a heading id, or pages (7, p7, p7-12)
+ASSIGN_RE = re.compile(rf"^(R\d+):(I\d+)=({ASSIGN_TOKEN}(?:,{ASSIGN_TOKEN})*|none)$")
+OWNER_FILE_NAME = "sections_owner.txt"  # the owner's section choices of a loop, never rewritten by a run
+LAUNCHER = "report-ugs-correction"  # the .bat of scripts/, which also runs the driver subcommands
 TEXT_RUBRIC_SUFFIXES = (".md", ".txt", ".pdf")
 REQUIRED_CONFIG_KEYS = [
     "driver.unreachable_retries", "driver.unreachable_pause_s",
@@ -1020,16 +1023,21 @@ def cmd_run(args, call, fetch, window, count) -> int:
             _show_equations([s for s in _settle_equations(work, reports, wanted, ids, calls["equations"], ctx, reader_call=calls["equation_reader"]) if s["pages"]])
             # Plan 41 (owner, 2026-12-07): before any grading the owner sees the section of every item, and an item with
             # no section is confirmed or assigned first. Nothing is graded while a report waits for that.
-            summaries = _settle_sections(work, wanted, current, rubric, calls["grade"], ctx)
+            choices, confirm_for = _read_owner_file(work, current, ids)
+            summaries = _settle_sections(work, wanted, current, rubric, calls["grade"], ctx,
+                                         _parse_assignments(_owner_values(choices, wanted), ids, wanted), confirm_for)
             _show_sections(work, current, rubric, ids, summaries, only_waiting=True)
             waiting = [summary for summary in summaries if summary["status"] == "needs_review"]
             if waiting:
                 record["stopped_at"] = {"report": waiting[0]["report_id"], "step": "sections", "kind": "needs_review"}
+                example = _owner_example(work, current, ids)
                 raise DriverError(
                     "sections-review: " + "; ".join(_waiting_text(s) for s in waiting)
-                    + f" need the owner. Read loop-{current}/{SECTIONS_MAP_NAME} in the work folder, then run "
-                      "`sections --assign R01:I05=S12` to give an item a heading and `sections --confirm` to accept "
-                      "the rest, and run the same command again")
+                    + f" need the owner. Read {work / f'loop-{current}' / SECTIONS_MAP_NAME}, then write your choices in "
+                      f"{_owner_path(work, current)} (one line each, for example {example}, pages or a heading id of the map, "
+                      "and a line `confirm` to accept the items left without a section) and run the same command again. "
+                      f"Or by command: {LAUNCHER} sections --work \"{work}\" --assign {example} "
+                      f"and {LAUNCHER} sections --work \"{work}\" --confirm")
         for position, report_id in enumerate(wanted, start=1):
             _say(f"{report_id}  report {position} of {len(wanted)}")
             if retry_blocked:
@@ -1089,6 +1097,138 @@ def cmd_run(args, call, fetch, window, count) -> int:
     return record["exit_code"]
 
 
+def _owner_example(work: Path, loop: int, ids: Dict[str, str]) -> str:
+    """
+    Purpose: Name a real choice the owner can copy: the first item with no section of a report that waits (with the model's
+        guess when it made one), else the first pages no item holds.
+    Inputs:
+        work (Path): the work folder. loop (int): the loop number. ids (dict): the report ids.
+    Outputs:
+        str: for example R01:I05=S12 or R03:I02=7-14; a generic one when no report waits.
+    """
+    for report_id in sorted(ids):
+        try:
+            result = json.loads((work / f"loop-{loop}" / report_id / "sections.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not ugs_sections.needs_review(result):
+            continue
+        left, unused = ugs_sections.unresolved(result), ugs_sections.uncovered_pages(result)
+        if left:
+            guess = result["items"][left[0]].get("suggestion")
+            return f"{report_id}:{left[0]}={guess['title_id'] if guess else 'none'}"
+        if unused:
+            try:
+                item = _read_json(work / "rubric.json", "rubric")["items"][0]["id"]
+            except (DriverError, KeyError, IndexError, TypeError):
+                item = "I01"
+            return f"{report_id}:{item}={page_coverage.page_ranges(unused).split(',')[0].strip()}"
+    return "R01:I05=7-12"
+
+
+def _owner_path(work: Path, loop: int) -> Path:
+    """The owner's choices file of a loop."""
+    return work / f"loop-{loop}" / OWNER_FILE_NAME
+
+
+def _owner_template(example: str, loop: int) -> str:
+    """The text of a new owner file: how to write a choice, and a commented example to copy."""
+    return (f"# Your choices for the sections of the reports, loop {loop}. The program never rewrites this file, except to add\n"
+            "# the choices you give with the sections command. One line per choice:\n"
+            "#   R03:I05=7-12     item I05 of R03 is graded on pages 7 to 12 (several: 7-12,15)\n"
+            "#   R03:I05=S12      ... on the section opened by heading S12 of the list in sections_map.md\n"
+            "#   R03:I05=none     ... on no section\n"
+            "#   confirm          accept the items left without a section, for every report (confirm R03: for one report)\n"
+            "# Then run the same command again. A line starting with # is ignored.\n"
+            f"# {example}\n")
+
+
+def _read_owner_file(work: Path, loop: int, ids: Dict[str, str]) -> Tuple[Dict[Tuple[str, str], str], set]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Read the owner's choices file of a loop: assignments by pages, heading or none, and confirmations.
+
+    Details:
+        One choice per line, `R03:I05=7-12`, `R03:I05=S12,p20`, `R03:I05=none`, `confirm` (every report) or `confirm R03`.
+        Blank lines and lines starting with `#` are ignored. A later line for the same item replaces an earlier one. Pages
+        are checked against the report here so the error can name the line.
+
+    Inputs:
+        work (Path): the work folder. loop (int): the loop number. ids (dict): the report ids.
+
+    Outputs:
+        tuple: ({(report id, item id): target text}, the set of confirmed report ids; `*` stands for every report). An absent
+        file gives empty results.
+
+    Raises:
+        DriverError: a line that is not a choice, an unknown report, or pages outside the report (the line number is named).
+    --------------------------------------------------------------------------
+    """
+    path = _owner_path(work, loop)
+    choices: Dict[Tuple[str, str], str] = {}
+    confirmed: set = set()
+    if not path.is_file():
+        return choices, confirmed
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        raise DriverError(f"{OWNER_FILE_NAME} cannot be read") from None
+    for number, raw in enumerate(lines, start=1):
+        line = raw.strip().lstrip("\ufeff")
+        if not line or line.startswith("#"):
+            continue
+        words = line.split()
+        if words[0].lower() == "confirm" and len(words) <= 2:
+            if len(words) == 2 and words[1] not in ids:
+                raise DriverError(f"{OWNER_FILE_NAME} line {number}: unknown report {words[1]}")
+            confirmed.add(words[1] if len(words) == 2 else "*")
+            continue
+        match = ASSIGN_RE.match(line.replace(" ", ""))
+        if not match:
+            raise DriverError(f"{OWNER_FILE_NAME} line {number}: a choice looks like R03:I05=7-12, R03:I05=S12 or R03:I05=none, "
+                              "or the word confirm")
+        report_id, item_id, target = match.groups()
+        if report_id not in ids:
+            raise DriverError(f"{OWNER_FILE_NAME} line {number}: unknown report {report_id}")
+        try:
+            total = page_coverage.report_kinds(work, report_id)["pages_total"]
+            for token in target.split(","):
+                if token != "none" and not re.match(r"^S\d+$", token):
+                    ugs_sections._page_list(token, total)
+        except (ValueError, page_coverage.CoverageError) as error:
+            raise DriverError(f"{OWNER_FILE_NAME} line {number}: {error}") from None
+        choices[(report_id, item_id)] = target
+    return choices, confirmed
+
+
+def _record_owner_choices(work: Path, loop: int, ids: Dict[str, str], values: List[str], confirm_for: List[str]) -> None:
+    """
+    Purpose: Write the choices given on the command line into the owner file, so that file stays the one record: a line for
+        the same item is replaced, a confirmation is added once. A file that holds a line the program cannot read is left alone.
+    Inputs:
+        work, loop, ids: as _read_owner_file. values (list): the `--assign` values. confirm_for (list): report ids, or `*`.
+    Outputs:
+        None. The file is created when absent.
+    """
+    path = _owner_path(work, loop)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    for value in values:
+        key = value.split("=", 1)[0].replace(" ", "")
+        lines = [line for line in lines if not line.replace(" ", "").startswith(key + "=")] + [value]
+    for target in confirm_for:
+        word = "confirm" if target == "*" else f"confirm {target}"
+        if word not in [line.strip() for line in lines]:
+            lines.append(word)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def _owner_values(choices: Dict[Tuple[str, str], str], wanted: List[str]) -> List[str]:
+    """The owner-file choices of the wanted reports as `--assign` values."""
+    return [f"{report}:{item}={target}" for (report, item), target in sorted(choices.items()) if report in wanted]
+
+
 def _parse_assignments(values: Optional[List[str]], ids: Dict[str, str], wanted: List[str]) -> Dict[str, Dict[str, str]]:
     """
     --------------------------------------------------------------------------
@@ -1112,7 +1252,8 @@ def _parse_assignments(values: Optional[List[str]], ids: Dict[str, str], wanted:
     for value in values or []:
         match = ASSIGN_RE.match(value)
         if not match:
-            raise DriverError("an assignment must look like R01:I05=S12, R01:I05=S12,S75 (several headings) or R01:I05=none")
+            raise DriverError("an assignment must look like R01:I05=7-12 (pages), R01:I05=S12, R01:I05=S12,S75 (several headings) "
+                              "or R01:I05=none")
         report_id, item_id, target = match.groups()
         if report_id not in ids:
             raise DriverError(f"unknown report id {report_id}")
@@ -1334,7 +1475,7 @@ def _waiting_text(summary: dict) -> str:
 
 
 def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, call: Callable, ctx: StepContext,
-                     assignments: Optional[Dict[str, Dict[str, str]]] = None, confirm: bool = False) -> List[dict]:
+                     assignments: Optional[Dict[str, Dict[str, str]]] = None, confirm: Any = False) -> List[dict]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -1348,7 +1489,8 @@ def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, cal
         call (Callable): the model call of the grader role, call(prompt, schema, images=None) -> dict.
         ctx (StepContext): the step context.
         assignments (dict or None): per report, from _parse_assignments.
-        confirm (bool): True records the owner's confirmation on every wanted report.
+        confirm (bool | set): True, or a set holding `*`, records the owner's confirmation on every wanted report; a set of
+            report ids records it on those reports only.
 
     Outputs:
         summaries (list): one dict per report, as prepare_report_sections returns them.
@@ -1361,8 +1503,9 @@ def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, cal
     summaries = []
     for report_id in wanted:
         try:
+            confirmed = confirm is True or (isinstance(confirm, (set, frozenset)) and bool({"*", report_id} & confirm))
             summaries.append(prepare_report_sections(work, report_id, loop, rubric, call, ctx,
-                                                     (assignments or {}).get(report_id), confirm))
+                                                     (assignments or {}).get(report_id), confirmed))
         except ValueError as error:
             raise DriverError(f"{report_id}: {error}") from None
     return summaries
@@ -1389,7 +1532,7 @@ def _sections_map_text(work: Path, loop: int, rubric: dict, ids: Dict[str, str])
         None.
     --------------------------------------------------------------------------
     """
-    blocks, example = [], None
+    blocks = []
     for report_id in sorted(ids):
         path = work / f"loop-{loop}" / report_id / "sections.json"
         try:
@@ -1399,21 +1542,18 @@ def _sections_map_text(work: Path, loop: int, rubric: dict, ids: Dict[str, str])
         left = ugs_sections.unresolved(result)
         unused = ugs_sections.uncovered_pages(result)
         state = "ok" if not left and not unused else ("needs review" if ugs_sections.needs_review(result) else "confirmed")
-        if left and example is None and ugs_sections.needs_review(result):
-            guess = result["items"][left[0]].get("suggestion")
-            example = f"{report_id}:{left[0]}={guess['title_id'] if guess else 'none'}"
-        elif unused and example is None and ugs_sections.needs_review(result):
-            block = result["uncovered"]
-            example = f"{report_id}:<item>=<its heading>,{block['headings'][0] if block['headings'] else '<heading>'}"
         blocks.append(f"## {report_id} ({state})\n\n{ugs_sections.render_map(result, rubric)}\n\n"
                       f"Headings\n\n{ugs_sections.render_headings(result)}\n")
+    example = _owner_example(work, loop, ids)
     head = [f"# Sections of each report, loop {loop}", "",
-            "Each item is graded on the pages of the section named here, and on none when it has no section.", ""]
-    if example is not None:
-        head += [f"To give an item a section: `ugs_driver.py sections --work <work folder> --assign {example}` "
-                 "(a heading id of the list of the report, or none).",
-                 "To accept the items that have no section as they are: `ugs_driver.py sections --work <work folder> "
-                 "--confirm`.", ""]
+            "Each item is graded on the pages of the section named here, and on none when it has no section.", "",
+            f"This file is rewritten at every run: do not edit it. Write your choices in {OWNER_FILE_NAME}, in the same folder, "
+            "which is never rewritten: one line each, for example "
+            f"`{example}` (the pages of the item, or a heading id of the lists below, or none), and a line `confirm` to accept "
+            "the items left without a section. Then run the same command again.",
+            "", "Or by command, from the folder of the scripts:",
+            f"- `{LAUNCHER} sections --work \"{work}\" --assign {example}`",
+            f"- `{LAUNCHER} sections --work \"{work}\" --confirm`", ""]
     return "\n".join(head + blocks)
 
 
@@ -1444,6 +1584,8 @@ def _show_sections(work: Path, loop: int, rubric: dict, ids: Dict[str, str], sum
     relative = f"loop-{loop}/{SECTIONS_MAP_NAME}"
     (work / relative).parent.mkdir(parents=True, exist_ok=True)
     (work / relative).write_text(text, encoding="utf-8", newline="\n")
+    if not _owner_path(work, loop).exists():  # the file of the owner's choices, created once and never rewritten
+        _owner_path(work, loop).write_text(_owner_template(_owner_example(work, loop, ids), loop), encoding="utf-8", newline="\n")
     for summary in summaries:
         if only_waiting and summary["status"] != "needs_review":
             continue
@@ -1577,7 +1719,15 @@ def cmd_sections(args, call, window, count) -> int:
     wanted = sorted(ids) if not args.only else [args.only]
     if any(report_id not in ids for report_id in wanted):
         raise DriverError("unknown report id")
-    assignments = _parse_assignments(args.assign, ids, wanted)
+    cli_values = list(args.assign or [])
+    _parse_assignments(cli_values, ids, wanted)  # refused before anything is written
+    choices, confirm_for = _read_owner_file(work, current, ids)
+    for value in cli_values:  # a command-line choice replaces the owner-file line of the same item
+        report_id, rest = value.split(":", 1)
+        choices[(report_id, rest.split("=", 1)[0])] = rest.split("=", 1)[1].replace(" ", "")
+    if args.confirm:
+        confirm_for = set(confirm_for) | ({"*"} if args.only is None else {args.only})
+    assignments = _parse_assignments(_owner_values(choices, wanted), ids, wanted)
     no_content = _parse_no_content(getattr(args, "no_content", None), ids, work)
     if args.dry_run:
         _emit({"dry_run": True, "step": "sections", "loop": current, "reports": len(wanted), "only": args.only,
@@ -1592,7 +1742,10 @@ def cmd_sections(args, call, window, count) -> int:
     model_call, model_window, model_count = _inputs(call, window, count, config, work)
     ctx = _context(config, model_window, model_count, None)
     grade_call = lambda prompt, schema, images=None: model_call("grader", prompt, schema, images)  # noqa: E731
-    summaries = _settle_sections(work, wanted, current, rubric, grade_call, ctx, assignments, bool(args.confirm))
+    summaries = _settle_sections(work, wanted, current, rubric, grade_call, ctx, assignments, confirm_for)
+    if cli_values or args.confirm:  # written after the assignments were accepted: the file stays the one record
+        _record_owner_choices(work, current, ids, cli_values,
+                              (["*"] if args.only is None else [args.only]) if args.confirm else [])
     _show_sections(work, current, rubric, ids, summaries, only_waiting=False)
     return EXIT_OK
 

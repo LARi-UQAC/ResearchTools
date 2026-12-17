@@ -1,0 +1,36 @@
+{
+  "_comment": [
+    "Settings for instruction-budget-guard.py, the PostToolUse hook that runs the instruction budget check",
+    "after an edit of a loaded instruction file (Issue #129). R0: every value lives here, not in the hook.",
+    "R4: provenance on every entry. Deleting or breaking this file disables the hook in silence (R11): a",
+    "hook whose own dependency is absent never refuses a tool (the 2026-08-27 incident)."
+  ],
+  "enabled": {
+    "value": true,
+    "provenance": "chosen 2026-12-07 by the owner through the design of Issue #129"
+  },
+  "trusted_anchor": {
+    "value": "~/.claude/rules",
+    "provenance": "chosen 2026-12-07 after the security review of the hook: ~/.claude/rules is a junction into the owner's main clone (install-junctions.ps1), so its resolved target names the one repository whose script the hook may import and run. A repository found any other way is never executed"
+  },
+  "trusted_anchor_levels_up": {
+    "value": 2,
+    "provenance": "measured 2026-12-07: the junction target is <clone>/.claude/rules, two folders below the clone root"
+  },
+  "trusted_anchor_tail": {
+    "value": [".claude", "rules"],
+    "provenance": "chosen 2026-12-10 after the security review round 1: the resolved anchor must end in these folder names. When ~/.claude/rules is a real folder (install-junctions.ps1 makes per-file links in it) the anchor resolves to itself and two levels up is the home directory, which the hook now refuses"
+  },
+  "budget_script": {
+    "value": "scripts/docs/instruction_budget.py",
+    "provenance": "chosen 2026-12-07: the budget checker's path relative to a repository root; the hook walks up from the edited file to the first folder that holds it, so it stays silent in every other project"
+  },
+  "timeout_s": {
+    "value": 30,
+    "provenance": "author's choice 2026-12-07: the check reads about a dozen text files, measured at about 1 s on this machine; 30 s is generous and stays under the 60 s hook timeout declared in settings.template.json (R10)"
+  },
+  "max_lines": {
+    "value": 6,
+    "provenance": "author's choice 2026-12-07: enough findings to see the cause, few enough that the message does not itself cost tokens"
+  }
+}

@@ -9,7 +9,7 @@ allowed-tools: [Read, Bash]
 A reusable measurement capability for LaTeX manuscripts. ResearchTools describes these checks in
 prose today: `paper-auditor.md` Step 7.5 states the AI-usage signal table and score formula
 signal by signal, `submit-checker.md` Step 2 states the prose word count and page-estimate
-heuristics, and the "Style hygiene" section of `.claude/CLAUDE.md` states the forbidden-character
+heuristics, and the "Style hygiene" section of `.claude/contract/rt-contract.md` states the forbidden-character
 list. None of it was measured; it was computed by hand each audit, which is not reproducible and
 drifts between sessions. This skill turns each of those descriptions into a script call that
 returns the same number every time.
@@ -61,12 +61,12 @@ and accepts `--json` for machine consumption.
 `paper-auditor.md` Step 7.5, plus three checks folded in from a second implementation written for
 single-file manuscripts: section attribution for `\section`/`\subsection` (falling back to
 per-file reporting when more than one file is passed), a first-person pronoun scan, and detection
-of `itemize`/`enumerate`/`description` lists, which `.claude/CLAUDE.md` forbids in produced prose.
+of `itemize`/`enumerate`/`description` lists, which `.claude/contract/rt-contract.md` forbids in produced prose.
 `chars` checks the ten forbidden characters from that same style-hygiene section plus three
 observed in production LaTeX that must be typeset as math (`x` MULT SIGN, `deg` DEGREE, `-` MINUS
 SIGN). `wc` carries the page-estimate heuristics of `submit-checker.md` Step 2, including
 font-size detection from the `\documentclass` options, so the agent stops recomputing it by hand.
-`refcov` exists because `.claude/CLAUDE.md` requires every figure, table, and equation to carry a
+`refcov` exists because `.claude/contract/rt-contract.md` requires every figure, table, and equation to carry a
 label and be cited in the text, and nothing in the repo measured that until now; `citecov` checks
 only `\cite` coverage against the `.bib`, not `\ref`/`\eqref`/`\cref`/`\autoref` coverage against
 `\label`.

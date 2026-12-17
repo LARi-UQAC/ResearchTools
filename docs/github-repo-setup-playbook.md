@@ -595,7 +595,7 @@ session runs the two review skills built into Claude Code (`security-review`, `c
 deliberates across their findings itself, and a LATER step that holds no key posts ONE
 Critical/High/Medium/Low list as a PR comment (updated in place) and a copy on the linked Issue,
 with the PR author mentioned once and assigned. Reference: `.github/workflows/review.yml`,
-`scripts/ci/review_mirror.py` and the "CI" section of `.claude/rules/testing.md` in
+`scripts/ci/review_mirror.py` and the "CI (full notes)" section of `docs/reference/script-inventory.md` in
 `LARi-UQAC/ResearchTools` (Issue #65, PR #67). Read the real files and copy their structure;
 the decisions below are why they look that way.
 

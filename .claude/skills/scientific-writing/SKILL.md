@@ -55,7 +55,7 @@ This skill should be used when:
 ## LaTeX Academic Writing (ResearchTools)
 
 **This is the authoritative case whenever the output is LaTeX (the default in this repo).** It mirrors
-the project `.claude/CLAUDE.md`. Where this section and the generic guidance below disagree, this
+the project `.claude/contract/rt-contract.md`. Where this section and the generic guidance below disagree, this
 section wins; the generic biomedical/journal-PDF material that follows is a fallback for non-LaTeX work.
 
 - **Language**: French by default for a UQAC thesis, English for a scientific paper. LaTeX for all
@@ -63,7 +63,7 @@ section wins; the generic biomedical/journal-PDF material that follows is a fall
   language (a French document stays in French, an English document stays in English); the FR/EN
   default applies only to a new document.
 - **Figures**: TiKZ (`.tikz`, for TiKZiT) is the default. The float rules and the 9 TiKZ geometry
-  rules are now **enumerated** in `references/float_authoring_rules.md` (mirroring `.claude/CLAUDE.md`),
+  rules are now **enumerated** in `references/float_authoring_rules.md` (mirroring `.claude/contract/rt-contract.md`),
   not merely linked: relative positioning, perpendicular arrows, 3-character minimum spacing, no
   overlaps, simple TiKZiT-parsable code, `fig:three-words` label, cited with >= 2 sentences. That file
   also carries the overlap-prevention procedure and the mandatory `/tikz` + TiKZiT-render gates that
@@ -109,7 +109,7 @@ section wins; the generic biomedical/journal-PDF material that follows is a fall
   its subsections via `\ref{}` (R3.1, R3.3), and close each section (except the Conclusion / Future
   Works) with EXACTLY ONE sentence of conclusion followed by EXACTLY ONE sentence presenting the next
   section (R3.2).
-- **Style hygiene**: keep the AI-usage score under 10%. Avoid the banned elements from `.claude/CLAUDE.md`:
+- **Style hygiene**: keep the AI-usage score under 10%. Avoid the banned elements from `.claude/contract/rt-contract.md`:
   zero-width characters (U+200B/200C/200D), Unicode tag characters, "smart" curly quotes, the ellipsis
   character (use `...`), em dash and double/triple dash and en dash (prefer a simple hyphen `-` or
   parentheses), stray `*`/`#` markup, and overly perfect hierarchical lists.

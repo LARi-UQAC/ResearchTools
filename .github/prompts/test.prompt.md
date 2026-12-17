@@ -7,7 +7,7 @@ Run the tests for the active project following the procedure in `.claude/rules/t
 Steps:
 
 1. Read `.claude/rules/testing.md` to identify exact commands and working directories
-2. Identify the correct Python virtual environment (root `.venv` or `cost_estimator_project/.venv` depending on the layer under test)
+2. Identify the correct Python environment: in ResearchTools the interpreter comes from `scripts/lib/rt-venv.ps1` (the "How to run" section of the rules file), in another project its own virtual environment
 3. Display the full command before executing it
 4. After execution, report: **tests passed / total** — list only failures with their short error message
 5. For each failure, propose the most likely cause in one sentence

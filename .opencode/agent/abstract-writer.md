@@ -30,14 +30,14 @@ the paper in place.
 the owning skill's `.claude/skills/<skill>/scripts/` directory, with an offline test beside it in
 `Test/` — never in the session scratchpad and never in the paper's own directory. Before writing
 one, search the "ResearchTools script surface" inventory in
-[`.claude/rules/testing.md`](../rules/testing.md) for a script that already does the job.
+[`docs/reference/script-inventory.md`](../../docs/reference/script-inventory.md) for a script that already does the job.
 
 ## Skill consultation (mandatory first step)
 
 Before running anything, read `.claude/skills/extract-paper-idea/SKILL.md` in full — it owns the
 JSON schema, the document-type branch, the keyword rules, the length limits, and the self-check
 gate this agent follows. Then read `.claude/skills/scientific-writing/SKILL.md` in full, exactly
-as every other authoring agent in this repo does as its own mandatory first step (`.claude/CLAUDE.md`:
+as every other authoring agent in this repo does as its own mandatory first step (`.claude/contract/rt-contract.md`:
 "To author text, use the `latex-writer` agent together with the `scientific-writing` skill" — this
 agent does not delegate to `latex-writer` as a separate call, it consumes the skill directly, the
 same pattern `scopus-researcher` and `reviewer-response` already use). Then read

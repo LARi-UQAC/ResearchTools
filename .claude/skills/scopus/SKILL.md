@@ -50,7 +50,7 @@ cd ".claude/skills/scopus"
 | `download ` | **Full-text retrieval** into a project `refs/` dir, nine rungs run in order until a full PDF (Elsevier -> Semantic Scholar -> publisher PDF with browser-TLS (curl_cffi) + Akamai interstitial solver + curl fallback -> Unpaywall -> arXiv -> PMC -> validated landing HTML -> real Chrome with the owner's institutional sign-in -> manual list), each rung's outcome and reason recorded | `python scripts/download_pdf.py doi "<DOI>" --latex "<main.tex>"`, `python scripts/download_pdf.py bib "<refs.bib>" --latex "<main.tex>"` or `python scripts/download_pdf.py url "<ScienceDirect URL or PII>" --out-dir "<refs>"` |
 | `batch ` | **Batch corpus pipeline**, candidates -> `.bib` — strict TITLE() title-to-DOI resolution (no weak-hit fallback), cite enrichment, venue grading A-D, BibTeX generation (doi + clickable url, at-free excluded blocks, forbidden-char normalization) | `python scripts/bib_batch.py all candidates.json --corpus corpus.json --bib review.bib` (modes: `resolve`, `enrich`, `bib`, `all`) |
 | `audit ` | **Audit an existing `.bib`**, the opposite direction — required fields, duplicates, DOI validation, venue metrics by ISSN, publisher approval; writes an annotated pass-through copy and a measured report | `python scripts/bib_audit.py "<file.bib>" --json` (see `## Auditing an existing .bib`) |
-| `publications ` | **One author's document list**, most recent first, each with its own DOI (never synthesized) and an `approved_publisher` flag against `.claude/CLAUDE.md`'s list. A venue outside it is flagged, not dropped. Backs RT-6's `GET /publications` on the form service, which adds an on-disk cache and a rate limiter | `python scripts/scopus_api.py publications "<name>" [--count N] [--au-id "<digits>"]` (max `--count` 25: Scopus's STANDARD view refuses a page above 25) |
+| `publications ` | **One author's document list**, most recent first, each with its own DOI (never synthesized) and an `approved_publisher` flag against the list of `.claude/contract/rt-contract.md`. A venue outside it is flagged, not dropped. Backs RT-6's `GET /publications` on the form service, which adds an on-disk cache and a rate limiter | `python scripts/scopus_api.py publications "<name>" [--count N] [--au-id "<digits>"]` (max `--count` 25: Scopus's STANDARD view refuses a page above 25) |
 | anything else | Search. **Ordered by citations by default**, and bare keywords are scoped to title/abstract/keywords — see `## Search ordering and scope` before changing either | `python scripts/scopus_api.py search "<all args>" --count 10 [--sort recent] [--year_min YYYY]` |
 
 ---
@@ -236,7 +236,7 @@ lives in `scripts/doi_publisher.py`, ported from the book repository's
 `audit_editeurs.py`. One entry diverges **on purpose** and must not be
 "aligned": `10.1186` (BioMed Central) is out of list on the book side and inside
 the approved list of this repository, per the References section of
-`.claude/CLAUDE.md`. Changing that needs the author's agreement.
+`.claude/contract/rt-contract.md`. Changing that needs the author's agreement.
 
 ### Author
 

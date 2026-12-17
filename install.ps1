@@ -20,7 +20,8 @@
                                        Invoke in Copilot Chat as /<name>.
       .github/instructions/<name>.instructions.md
                                        GitHub Copilot instructions, one per rule in
-                                       .claude/rules/ (applyTo: "**").
+                                       .claude/rules/ (applyTo: "**", or the
+                                       globs of a rule scoped by `paths:`).
       .github/copilot-instructions.md  Master Copilot instructions: mission, agent
                                        routing, skills pointer.
       .opencode/agent/<name>.md        OpenCode agents (full body, description key).
@@ -195,7 +196,7 @@ $claudeMd     = $claudeMd -replace '(?m)^Profil actif : \S+', "Profil actif : $a
 [System.IO.File]::WriteAllText($claudeMdPath, $claudeMd, $utf8NoBom)
 Write-Ok "active profile: $activeProfile (recorded in .claude/CLAUDE.md)"
 
-# --- U6: regenerate the RT-CONTRACT block from .claude/CLAUDE.md -------------
+# --- U6: regenerate the RT-CONTRACT block from .claude/contract/rt-contract.md -------------
 # It must run BEFORE the mirrors below, because the mirrors are generated from
 # the same source and a stale contract block would be published alongside a
 # fresh mirror. The engine lives in scripts/lib/rt-contract.ps1 so its test can
@@ -203,8 +204,8 @@ Write-Ok "active profile: $activeProfile (recorded in .claude/CLAUDE.md)"
 . (Join-Path $repoRoot "scripts\lib\rt-contract.ps1")
 try {
     $rtContract = Update-RtContractBlock -RepoRoot $repoRoot
-    if ($rtContract.Changed) { Write-Ok "RT-CONTRACT block regenerated ($($rtContract.Lines) lines) from .claude/CLAUDE.md" }
-    else                     { Write-Ok "RT-CONTRACT block already in step with .claude/CLAUDE.md" }
+    if ($rtContract.Changed) { Write-Ok "RT-CONTRACT block regenerated ($($rtContract.Lines) lines) from .claude/contract/rt-contract.md" }
+    else                     { Write-Ok "RT-CONTRACT block already in step with .claude/contract/rt-contract.md" }
 } catch {
     # A refusal here is deliberate and must stop the run: publishing mirrors
     # from a source whose export region is broken would spread the damage.
@@ -236,7 +237,7 @@ Hard constraints carried over from the full definition:
 - Approved publishers only (IEEE, Springer, Elsevier, Taylor & Francis, Cambridge,
   Wiley, IET, IOP, ACM, MDPI, ASME, ACME, BMC); ask before citing outside the list.
 - LaTeX output goes to the ``out/`` sub-directory; follow the writing rules in
-  ``.claude/CLAUDE.md`` (labels, figures, tables, equations, style hygiene).
+  ``.claude/contract/rt-contract.md`` (labels, figures, tables, equations, style hygiene).
 "@
         $mode = "stub"
     }
@@ -336,7 +337,25 @@ New-Item -ItemType Directory -Path $insDir -Force | Out-Null
 foreach ($rule in (Get-ChildItem $rulesDir -File -Filter *.md)) {
     $ruleName = [System.IO.Path]::GetFileNameWithoutExtension($rule.Name)
     $ruleBody = [System.IO.File]::ReadAllText($rule.FullName, [System.Text.Encoding]::UTF8)
-    $out = "---`napplyTo: `"**`"`n---`n`n$ruleBody"
+    # A rule scoped by a `paths:` frontmatter (Claude Code loads it only when matching files are read)
+    # keeps its scope for Copilot as `applyTo` (comma-joined globs), and the Claude frontmatter does not
+    # travel into the body. An unscoped rule applies everywhere, as before.
+    $applyTo = "**"
+    $scoped = [regex]::Match($ruleBody, '(?s)\A---\r?\n(.*?)\r?\n---\r?\n')
+    # A rule that opens a frontmatter it never closes is refused: it would fall through to applyTo "**"
+    # with the raw frontmatter left in the body, and load into every Copilot prompt.
+    if (-not $scoped.Success -and $ruleBody -match '\A---') {
+        throw "rule $($rule.Name): the frontmatter opened by --- is not closed by a --- line followed by a newline"
+    }
+    if ($scoped.Success -and $scoped.Groups[1].Value -match '(?m)^paths:') {
+        # Quoted, single-quoted and bare globs are read. A `paths:` block that yields no glob is a refusal:
+        # silently publishing a scoped rule as applyTo "**" would load it into every Copilot prompt.
+        $globs = @([regex]::Matches($scoped.Groups[1].Value, '(?m)^\s*-\s*["'']?([^"''\r\n]+?)["'']?\s*$') | ForEach-Object { $_.Groups[1].Value })
+        if ($globs.Count -eq 0) { throw "rule $($rule.Name): a paths: frontmatter with no readable glob (expected '  - `"glob`"' lines)" }
+        $applyTo = $globs -join ","
+        $ruleBody = $ruleBody.Substring($scoped.Length).TrimStart("`r", "`n")
+    }
+    $out = "---`napplyTo: `"$applyTo`"`n---`n`n$ruleBody"
     [System.IO.File]::WriteAllText((Join-Path $insDir "$ruleName.instructions.md"), $out, $utf8NoBom)
     Write-Ok ".github/instructions/$ruleName.instructions.md"
     Add-MirrorVerdict 'copilot-instructions' $ruleName 'ok' $null
@@ -351,7 +370,7 @@ $masterOut = @"
 Academic toolkit: LaTeX writing, Scopus reference validation, paper/thesis
 auditing, grant-template conversion. Authoritative academic standards (writing
 rules, reference policy, approved publishers, figure/table/equation rules) live
-in ``.claude/CLAUDE.md`` - read it before producing academic content.
+in ``.claude/contract/rt-contract.md`` - read it before producing academic content.
 
 Specialized custom agents (invoke from the agents panel, ``/agent`` in Copilot
 CLI, or ``copilot --agent <name>``):
@@ -383,7 +402,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own ``IMPROVEMENTS.md`` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own ``.claude/CLAUDE.md``. When none
+ResearchTools from another folder" in ResearchTools' own ``.claude/contract/rt-contract.md``. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),
@@ -429,7 +448,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one; the manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path, never logic of its own. Several of the largest
@@ -476,7 +495,7 @@ read the corresponding file in full and follow it exactly:
 
 $agentList
 
-The task-to-agent routing table lives in ``.claude/CLAUDE.md`` (section "Tooling").
+The task-to-agent routing table lives in ``.claude/contract/rt-contract.md`` (section "Tooling").
 
 Obsidian vault writes go through the outbox only: deposit the note in
 ``~/.claude/obsidian-outbox/`` with a first-line directive and let the
@@ -501,7 +520,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.
@@ -533,7 +552,7 @@ one of them, read the matching ``.claude/agents/<name>.md`` in full and follow i
 
 $agentList
 
-The task-to-agent routing table lives in ``.claude/CLAUDE.md`` (section "Tooling").
+The task-to-agent routing table lives in ``.claude/contract/rt-contract.md`` (section "Tooling").
 Skills are repository folders the agents read directly
 (``.claude/skills/<name>/SKILL.md``), so they need no mirror.
 
@@ -549,7 +568,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own ``IMPROVEMENTS.md`` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own ``.claude/CLAUDE.md``. When none
+ResearchTools from another folder" in ResearchTools' own ``.claude/contract/rt-contract.md``. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),
@@ -594,7 +613,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.
@@ -626,7 +645,7 @@ Specialized agents (flat markdown files under ``.claude/agents/``):
 
 $agentList
 
-The task-to-agent routing table lives in ``.claude/CLAUDE.md`` (section "Tooling").
+The task-to-agent routing table lives in ``.claude/contract/rt-contract.md`` (section "Tooling").
 
 Skills have no mirror of their own and are read directly at
 ``.claude/skills/<name>/SKILL.md`` - for example ``geolocalisation`` to map
@@ -648,7 +667,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own ``IMPROVEMENTS.md`` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own ``.claude/CLAUDE.md``. When none
+ResearchTools from another folder" in ResearchTools' own ``.claude/contract/rt-contract.md``. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),
@@ -690,7 +709,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under ``.claude/skills/<skill>/scripts/``, with an offline test
 beside it in ``Test/`` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in ``.claude/rules/testing.md`` first,
+"ResearchTools script surface" inventory in ``docs/reference/script-inventory.md`` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.
@@ -865,7 +884,7 @@ beside its only caller (rule R18): one caller means the owning skill's
 (``.claude/hooks/``, ``profiles/``, ``install.ps1``).
 
 Before writing anything new, search the "ResearchTools script surface" inventory
-in ``.claude/rules/testing.md``. It is one line per script and is the fastest way
+in ``docs/reference/script-inventory.md``. It is one line per script and is the fastest way
 to find what already exists. Extend a script with a flag or a subcommand rather
 than forking it, and add the new test to that file's offline-test block in the
 same commit.

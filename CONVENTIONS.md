@@ -28,7 +28,7 @@ one of them, read the matching `.claude/agents/<name>.md` in full and follow it:
 - `work-ugs-audit` - see `.claude/agents/work-ugs-audit.md`
 - `wp-portfolio-agent` - see `.claude/agents/wp-portfolio-agent.md`
 
-The task-to-agent routing table lives in `.claude/CLAUDE.md` (section "Tooling").
+The task-to-agent routing table lives in `.claude/contract/rt-contract.md` (section "Tooling").
 Skills are repository folders the agents read directly
 (`.claude/skills/<name>/SKILL.md`), so they need no mirror.
 
@@ -44,7 +44,7 @@ binds the one choice of what covers the whole request, not a step a skill or age
 named then runs on its own. Name the skill first. When none fits, or several could, ask the
 user with the best option first; when the question cannot be asked, log OWNER UNKNOWN in
 ResearchTools' own `IMPROVEMENTS.md` and do the minimum, per step 1 of "Improving
-ResearchTools from another folder" in ResearchTools' own `.claude/CLAUDE.md`. When none
+ResearchTools from another folder" in ResearchTools' own `.claude/contract/rt-contract.md`. When none
 exists at all, ask first too -- a gap with no owner is often specific to the task at hand --
 then author one inside ResearchTools (never the current project) on the latest cloud model
 (a harness that can run only a local model asks the user to run this step in Claude Code),
@@ -89,7 +89,7 @@ Any Python script an auditing or authoring agent needs is created inside
 ResearchTools, under `.claude/skills/<skill>/scripts/`, with an offline test
 beside it in `Test/` - never in the session scratchpad and never in the
 manuscript, thesis, or grant directory being worked on. Search the
-"ResearchTools script surface" inventory in `.claude/rules/testing.md` first,
+"ResearchTools script surface" inventory in `docs/reference/script-inventory.md` first,
 and extend an existing script with a flag or a subcommand rather than forking
 one. The manuscript directory may hold a thin wrapper that calls the
 ResearchTools script by path; it holds no logic of its own.

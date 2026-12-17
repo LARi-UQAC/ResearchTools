@@ -20,8 +20,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 WORKFLOWS = REPO / ".claude" / "rules" / "workflows.md"
 CODE_STYLE = REPO / ".claude" / "rules" / "code-style.md"
-TESTING = REPO / ".claude" / "rules" / "testing.md"
-CLAUDE_MD = REPO / ".claude" / "CLAUDE.md"
+TESTING = REPO / "docs" / "reference" / "script-inventory.md"
+CLAUDE_MD = REPO / ".claude" / "contract" / "rt-contract.md"  # the single source of the contract since 2026-12-07 (Issue 129)
 AGENT = REPO / ".claude" / "agents" / "local-coder.md"
 LOOP_SKILL = REPO / ".claude" / "skills" / "loop-engineer" / "SKILL.md"
 MANUAL = REPO / "docs" / "manual"
@@ -59,7 +59,7 @@ def r39(text: str) -> str:
 
 
 def export_region(text: str) -> str:
-    """The text between the RT-EXPORT markers of .claude/CLAUDE.md."""
+    """The text between the RT-EXPORT markers of .claude/contract/rt-contract.md."""
     return block(text, "<!-- RT-EXPORT:BEGIN -->", "<!-- RT-EXPORT:END -->")
 
 

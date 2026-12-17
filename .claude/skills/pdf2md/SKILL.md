@@ -235,4 +235,4 @@ blindly (R14) -- `pdf2md version` is the first check. If mineru's own CLI
 surface or config schema has changed, the fix belongs in this skill's
 scripts (R18: a script lives beside its only caller), with a new offline
 test pinning the new behavior, following the "Improving ResearchTools from
-another folder" protocol in the repo-root `.claude/CLAUDE.md`.
+another folder" protocol in `.claude/contract/rt-contract.md`.

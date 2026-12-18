@@ -408,6 +408,26 @@
     "value": 110,
     "provenance": "chosen by the session 2026-12-17: the resolution of the page image shown to the vision model to tell a heading from a body line; a heading is a large feature, lower than the 150 dpi of the equation pages"
   },
+  "headings.row_overlap": {
+    "value": 0.5,
+    "provenance": "chosen by the session 2026-12-17: the share of the smaller height two pieces of a line must overlap to sit on one row, so a number and its words printed as two pieces become one line (measured on one real report: 42 of 78 titles read as absent before)"
+  },
+  "headings.similar_length": {
+    "value": 0.75,
+    "provenance": "chosen by the session 2026-12-17: the shorter text is at least this share of the longer one for a similarity match, so a short line never matches a long title by its resemblance alone"
+  },
+  "headings.min_prefix_chars": {
+    "value": 4,
+    "provenance": "chosen by the session 2026-12-17: a wrapped title matches a line by its beginning only above this many characters, so a number or a letter alone never matches a line"
+  },
+  "headings.line_shown_chars": {
+    "value": 200,
+    "provenance": "chosen by the session 2026-12-17: the text of a line is cut to this length in the question to the model, which has the image of the page for the rest"
+  },
+  "headings.retries": {
+    "value": 1,
+    "provenance": "chosen by the session 2026-12-17: asks again after an unusable answer about one page; after them the headings of that page are kept and counted as unanswered"
+  },
   "figure_check.dpi": {
     "value": 130,
     "provenance": "chosen by the session 2026-12-17 (plan 45): the resolution of the page image shown to the vision model to find a picture the script missed; a picture is a large feature, so a little above the 110 dpi of the headings"

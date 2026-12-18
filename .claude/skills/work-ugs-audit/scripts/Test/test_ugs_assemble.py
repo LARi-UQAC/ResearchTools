@@ -518,6 +518,33 @@ class TestUgsAssemble(unittest.TestCase):
     @patch('ugs_assemble.append_annex')
     @patch('ugs_assemble.check_all')
     @patch('ugs_assemble.compute')
+    def test_the_equation_table_reads_the_equations_file_where_the_equation_step_writes_it(self, mock_compute, mock_check_all, mock_append_annex, mock_annotate):
+        # code review round 1 (2026-12-17): equations.json lives in the prepared folder work/R01, not in the loop folder
+        import pdf_annex
+        mock_compute.return_value = {"report_id": "R01", "total": "45.0", "max_rated": "50.0", "percent": 90.0, "by_item": {},
+                                     "not_run": [], "complete": True}
+        mock_check_all.return_value = []
+
+        def copy_side_effect(src, items, dst, colors, author):
+            import shutil
+            shutil.copy(src, dst)
+            return {"placed": 0, "not_found": [], "duplicates": []}
+        mock_annotate.side_effect = copy_side_effect
+        mock_append_annex.return_value = 1
+        prepared = self.report_dir.parent.parent / "R01"
+        prepared.mkdir(parents=True, exist_ok=True)
+        (prepared / "equations.json").write_text(json.dumps({"pages": {"1": {"equations": [
+            {"index": 1, "after": "y = k x", "number_layer": "(1)"}]}}}), encoding="utf-8")
+        settings = dict(self.settings)
+        settings["annex_template"] = pdf_annex.DEFAULT_TEMPLATE.read_text(encoding="utf-8")
+        ugs_assemble.assemble_report(self.src_pdf, self.report_dir, "R01", 1, self.rubric, self.pages, "fr", settings, fetch=None)
+        html_text = mock_append_annex.call_args[0][1]
+        self.assertIn("p1 #1", html_text)
+
+    @patch('ugs_assemble.annotate')
+    @patch('ugs_assemble.append_annex')
+    @patch('ugs_assemble.check_all')
+    @patch('ugs_assemble.compute')
     def test_assemble_annex_carries_the_labels_of_the_report_language(self, mock_compute, mock_check_all, mock_append_annex, mock_annotate):
         import pdf_annex
         mock_compute.return_value = {

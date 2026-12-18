@@ -32,15 +32,20 @@ import ugs_sections
 
 PROMPT_FILE = SCRIPTS_DIR.parent / "prompts" / "heading_check.md"
 SCHEMAS_FILE = SCRIPTS_DIR.parent / "prompts" / "schemas.json"
-SETTING_KEYS = ("size_ratio", "max_words", "edge_share", "repeat_share", "max_candidates", "dpi", "match_ratio")
+SETTING_KEYS = ("size_ratio", "max_words", "edge_share", "repeat_share", "max_candidates", "dpi", "match_ratio", "row_overlap",
+                "similar_length", "min_prefix_chars", "line_shown_chars", "retries")
+_SHIPPED: Dict[str, Any] = {}
 VERDICT_LAYOUT, VERDICT_SUSPECT, VERDICT_ABSENT = "layout", "suspect", "absent"
 BOLD_FLAG = 16  # the bold bit of a PyMuPDF span
 SENTENCE_END = (".", ";", ",", ":")
-LINE_SHOWN_CHARS = 200  # the text of a line is cut to this length in the question, the model has the image for the rest
 NON_WORD_RE = re.compile(r"[^0-9a-z]+")
-ROW_OVERLAP = 0.5  # share of the smaller height two pieces must overlap to sit on one row
-SIMILAR_LENGTH = 0.75  # the shorter text is at least this share of the longer one for a similarity match
-MIN_PREFIX_CHARS = 4  # a wrapped title matches by prefix only above this length, so "1" or "A" never match a line
+
+
+def _setting(key: str) -> Any:
+    """One value of the shipped configuration (headings.<key>), read once; the tolerances of the text layer live in the file (R0)."""
+    if not _SHIPPED:
+        _SHIPPED.update(read_settings())
+    return _SHIPPED[key]
 
 
 def read_settings(path: Optional[Path] = None) -> Dict[str, Any]:
@@ -152,7 +157,7 @@ def _same_row(lines: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
     for line in sorted(lines, key=lambda item: (item["y0"], item["x0"])):
         for row in rows:
             top, bottom = max(row[0]["y0"], line["y0"]), min(row[0]["y1"], line["y1"])
-            if bottom - top > ROW_OVERLAP * min(row[0]["y1"] - row[0]["y0"], line["y1"] - line["y0"]):
+            if bottom - top > _setting("row_overlap") * min(row[0]["y1"] - row[0]["y0"], line["y1"] - line["y0"]):
                 row.append(line)
                 break
         else:
@@ -206,9 +211,9 @@ def _same_text(norm_line: str, norm_title: str, ratio: float) -> bool:
     if norm_line == norm_title:
         return True
     shorter, longer = sorted((norm_line, norm_title), key=len)
-    if len(shorter) >= MIN_PREFIX_CHARS and longer.startswith(shorter):
+    if len(shorter) >= _setting("min_prefix_chars") and longer.startswith(shorter):
         return True
-    return (len(shorter) >= MIN_PREFIX_CHARS and len(shorter) >= SIMILAR_LENGTH * len(longer)
+    return (len(shorter) >= _setting("min_prefix_chars") and len(shorter) >= _setting("similar_length") * len(longer)
             and difflib.SequenceMatcher(None, norm_line, norm_title).ratio() >= ratio)
 
 
@@ -323,7 +328,7 @@ def _place(candidate: Dict[str, Any], pages_md: List[str], snippet_chars: int, r
 
 
 def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path, call: Callable, settings: Dict[str, Any],
-             image_dir: Path, fit: Dict[str, Any], retries: int = 1) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+             image_dir: Path, fit: Dict[str, Any], retries: Optional[int] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -344,7 +349,7 @@ def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path
         settings (dict): the result of read_settings.
         image_dir (Path): where the images of the pages are written.
         fit (dict): max_long_edge, photo_colors and jpeg_quality of the image sent to the model.
-        retries (int): the number of asks again after an unusable answer.
+        retries (int | None): the number of asks again after an unusable answer; None reads headings.retries.
 
     Outputs:
         result (tuple): the kept headings and a report with layout, asked, dropped, added, unplaced (lists of page and
@@ -383,7 +388,7 @@ def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path
         for number in pages:
             asked = [("heading", heading) for heading in doubtful if heading["page"] == number]
             asked += [("candidate", candidate) for candidate in found["candidates"] if candidate["page"] == number]
-            titles = [item["title"][:LINE_SHOWN_CHARS] for _kind, item in asked]
+            titles = [item["title"][:int(_setting("line_shown_chars"))] for _kind, item in asked]
             prompt = template.replace("{{LINES}}", "\n".join(f"{i}: {title}" for i, title in enumerate(titles, start=1)))
             image = None
             if 1 <= number <= document.page_count:
@@ -393,7 +398,8 @@ def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path
                 fitted = fit_for_model(raw, image_dir, fit["max_long_edge"], fit["photo_colors"], fit["jpeg_quality"])
                 image = str(image_dir / fitted["file"])
             report["asked"] += 1
-            answer = ugs_ask.ask(call, prompt, schema, [image] if image else None, None, _validator(len(asked)), retries=retries)
+            answer = ugs_ask.ask(call, prompt, schema, [image] if image else None, None, _validator(len(asked)),
+                                 retries=int(_setting("retries")) if retries is None else retries)
             if answer is None:
                 report["unanswered"] += 1
                 continue

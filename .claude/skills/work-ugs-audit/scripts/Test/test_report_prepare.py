@@ -1288,6 +1288,25 @@ class RefreshElementsTests(unittest.TestCase):
         result = self._refresh(figures=1, table_markdown=table)
         self.assertEqual(result["new"], {"figure": 1, "table": 1})
 
+    def test_the_pictures_the_vision_model_found_and_their_files_survive_a_refresh(self):
+        # code review round 1 (2026-12-17): a refresh must never destroy what the figure check added
+        self._prepare()
+        kept = {"element_id": "T-iv01", "vision_id": "F-uv01", "element_type": "table_image", "page": 2, "markdown": "| a |",
+                "file": "untitled/T-iv01.png", "found_by": "vision", "title": None}
+        plain = {"element_id": "F-uv02", "vision_id": "F-uv02", "element_type": "figure", "page": 2, "file": "untitled/F-uv02.png",
+                 "found_by": "vision", "title": None}
+        folder = self.work / "R01" / "figures" / "untitled"
+        folder.mkdir(parents=True)
+        for record in (kept, plain):
+            (self.work / "R01" / "figures" / record["file"]).write_bytes(b"png-" + record["element_id"].encode())
+        (self.work / "R01" / "elements.json").write_text(json.dumps([kept, plain]), encoding="utf-8")
+        result = self._refresh(figures=1)
+        saved = self._read("elements.json")
+        self.assertEqual(sorted(e["element_id"] for e in saved), ["F-uv02", "F01", "T-iv01"])
+        self.assertEqual(result["new"], {"figure": 2, "table_image": 1})
+        self.assertEqual((self.work / "R01" / "figures" / "untitled" / "T-iv01.png").read_bytes(), b"png-T-iv01")
+        self.assertTrue((self.work / "R01" / "figures" / "F01.png").exists())
+
     def test_an_unknown_report_is_refused_by_its_id(self):
         self._prepare()
         with self.assertRaises(PrepareError) as raised:

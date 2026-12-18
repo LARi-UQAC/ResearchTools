@@ -19,7 +19,7 @@ import heading_check
 import ugs_bridge
 import ugs_sections
 
-SETTINGS = {"size_ratio": 1.1, "max_words": 12, "edge_share": 0.06, "repeat_share": 0.5, "max_candidates": 10, "dpi": 80, "match_ratio": 0.85}
+SETTINGS = {"row_overlap": 0.5, "similar_length": 0.75, "min_prefix_chars": 4, "line_shown_chars": 200, "retries": 1, "size_ratio": 1.1, "max_words": 12, "edge_share": 0.06, "repeat_share": 0.5, "max_candidates": 10, "dpi": 80, "match_ratio": 0.85}
 BODY = "This sentence belongs to the body text of the fictitious report and runs for a while."
 
 
@@ -220,6 +220,22 @@ class HeadingCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             heading_check.read_settings(Path(self.tmp / "missing.json"))
         self.assertIn("missing.json", str(caught.exception))
+
+    def test_no_tolerance_of_the_text_layer_is_a_literal_of_the_module(self):
+        # code review round 1 (2026-12-17, R0): the row overlap, the similarity length, the prefix length, the cut of a line
+        # shown to the model and the asks again are values of the configuration file, with a provenance
+        shipped = heading_check.read_settings()
+        for key in ("row_overlap", "similar_length", "min_prefix_chars", "line_shown_chars", "retries"):
+            self.assertGreater(shipped[key], 0, key)
+        for name in ("ROW_OVERLAP", "SIMILAR_LENGTH", "MIN_PREFIX_CHARS", "LINE_SHOWN_CHARS"):
+            self.assertFalse(hasattr(heading_check, name), name)
+        with self.assertRaises(ValueError) as caught:
+            broken = Path(self.tmp / "config.json")
+            document = json.loads(heading_check.ugs_config.default_path().read_text(encoding="utf-8"))
+            document.pop("headings.row_overlap")
+            broken.write_text(json.dumps(document), encoding="utf-8")
+            heading_check.read_settings(broken)
+        self.assertIn("headings.row_overlap", str(caught.exception))
 
 
 if __name__ == "__main__":

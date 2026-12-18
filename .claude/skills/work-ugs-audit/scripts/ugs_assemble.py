@@ -1359,7 +1359,7 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     _atomic_write_text(report_dir / CHECKS_FILE_NAME, json.dumps(checks, indent=2))
     body_start = ((report_meta.get("front_roles") or {}).get("body_start") or 1) if isinstance(report_meta, dict) else 1
     citations_doc = citation_tables_document(pages, elements, excluded, language, body_start, figures_data, review)
-    equations_path = report_dir / "equations.json"
+    equations_path = report_dir.parent.parent / report_id / "equations.json"  # the prepared folder, where the equation step writes
     equations_doc = json.loads(equations_path.read_text(encoding="utf-8")) if equations_path.is_file() else None
     _atomic_write_text(report_dir / CITATIONS_FILE_NAME, json.dumps(citations_doc, indent=2))
 

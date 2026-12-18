@@ -2195,6 +2195,22 @@ class SectionsCommandTests(unittest.TestCase):
         status = {line["report_id"]: line["status"] for line in lines}
         self.assertEqual(status, {"R01": "ok", "R02": "confirmed"})
 
+    def test_a_standing_confirm_does_not_survive_a_relocate_but_a_confirm_given_with_it_does(self):
+        # code review round 1 (2026-12-17): a relocate can change what is left without a section, the owner must see it
+        self.sections()
+        self.owner_file().write_text("R01:I02=p1\nconfirm R02\n", encoding="utf-8")
+        _, lines, _ = self.sections("--relocate")
+        status = {line["report_id"]: line["status"] for line in lines if line.get("step") != "relocate"}
+        self.assertEqual(status["R02"], "needs_review")
+        _, again, _ = self.sections("--relocate", "--confirm")
+        self.assertEqual({line["report_id"]: line["status"] for line in again if line.get("step") != "relocate"}["R02"], "confirmed")
+
+    def test_the_example_of_the_template_for_one_report_is_a_line_the_file_accepts(self):
+        # code review round 1 (2026-12-17): the template said `confirm R03:` and the parser refused that line
+        template = ugs_driver._owner_template("R01:I05=7-12", 1)
+        self.assertNotIn("confirm R03:", template)
+        self.assertIn("confirm R03 for one report", template)
+
     def test_a_bad_line_of_the_owner_file_is_refused_naming_its_number_and_changes_nothing(self):
         self.sections()
         before = (self.work / "loop-1" / "R01" / "sections.json").read_text(encoding="utf-8")

@@ -1405,19 +1405,39 @@ def refresh_elements(reports_dir: Path, work_dir: Path, report_id: str, hooks: O
         scratch = Path(scratch_name)
         new, attempts = _find_report_elements(pdf_file, scratch, settings, context, hooks, meta["language"],
                                               skip_pages, declared)
+        # The pictures the vision model added (found_by vision, plan 45) are not the script's: they are kept with their
+        # files, and a table image among them is not part of the table comparison.
+        by_vision = [element for element in old if element.get("found_by") == "vision"]
+        old = [element for element in old if element.get("found_by") != "vision"]
         if _table_signature(new) != _table_signature(old):
             raise PrepareError(f"{report_id}: the tables would change, so its pages would no longer match: "
                                "prepare this report again instead")
+        new = new + by_vision
+        old = old + by_vision
         result = {"report_id": report_id, "old": _counts_by_type(old), "new": _counts_by_type(new),
                   "written": not dry_run}
         if dry_run:
             return result
         figures_dir = report_dir / settings["reports.figures_folder"]
+        saved = scratch / "vision_files"
+        for element in by_vision:  # their crops go aside first, then back into the new figures folder
+            source = figures_dir / str(element.get("file") or "")
+            if element.get("file") and source.is_file():
+                (saved / element["file"]).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, saved / element["file"])
         if figures_dir.exists():
             shutil.rmtree(figures_dir)
         kept = scratch / settings["reports.figures_folder"]
         if kept.exists():
             shutil.move(str(kept), str(figures_dir))
+        else:
+            figures_dir.mkdir(parents=True, exist_ok=True)
+        if saved.exists():
+            for source in saved.rglob("*"):
+                if source.is_file():
+                    target = figures_dir / source.relative_to(saved)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
         _write_atomic(elements_path, json.dumps(new, indent=2, ensure_ascii=False))
         meta.update({"figure_attempts": attempts, "tables_dropped": _tables_dropped(scratch),
                      **count_check.compare_counts(declared, new)})

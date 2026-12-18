@@ -1165,7 +1165,7 @@ def _owner_template(example: str, loop: int) -> str:
             "#   R03:I05=7-12     item I05 of R03 is graded on pages 7 to 12 (several: 7-12,15)\n"
             "#   R03:I05=S12      ... on the section opened by heading S12 of the list in sections_map.md\n"
             "#   R03:I05=none     ... on no section\n"
-            "#   confirm          accept the items left without a section, for every report (confirm R03: for one report)\n"
+            "#   confirm          accept the items left without a section, for every report (confirm R03 for one report)\n"
             "# Then run the same command again. A line starting with # is ignored.\n"
             f"# {example}\n")
 
@@ -1873,12 +1873,18 @@ def cmd_sections(args, call, window, count) -> int:
     for value in cli_values:  # a command-line choice replaces the owner-file line of the same item
         report_id, rest = value.split(":", 1)
         choices[(report_id, rest.split("=", 1)[0])] = rest.split("=", 1)[1].replace(" ", "")
-    if args.confirm:
-        confirm_for = set(confirm_for) | ({"*"} if args.only is None else {args.only})
     assignments = _parse_assignments(_owner_values(choices, wanted), ids, wanted)
     no_content = _parse_no_content(getattr(args, "no_content", None), ids, work)
     relocate = [report_id for report_id in wanted
                 if getattr(args, "relocate", False) and (work / f"loop-{current}" / report_id / "sections.json").is_file()]
+    if relocate:
+        # A relocate can change what is left without a section: the standing `confirm` of the owner file was given for the
+        # map as it was, so it is not applied to a relocated report (code review round 1, 2026-12-17). The owner sees the
+        # new map, then confirms again, in the file or with `--confirm` in this very command.
+        standing = set(wanted) if "*" in confirm_for else set(confirm_for)
+        confirm_for = standing - set(relocate)
+    if args.confirm:
+        confirm_for = set(confirm_for) | ({"*"} if args.only is None else {args.only})
     if args.dry_run:
         _emit({"dry_run": True, "step": "sections", "loop": current, "reports": len(wanted), "only": args.only,
                "assignments": sum(len(found) for found in assignments.values()), "confirm": bool(args.confirm),

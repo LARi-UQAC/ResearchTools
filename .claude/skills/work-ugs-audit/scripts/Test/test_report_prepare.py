@@ -1361,7 +1361,7 @@ class ClassifyAddedElementsTests(unittest.TestCase):
         self.assertEqual([(r["element_type"], r["element_id"], r["file"]) for r in result],
                          [("table_image", "T-iv01", "untitled/T-iv01.png")])
         self.assertTrue((self.figures / "untitled" / "T-iv01.png").is_file())
-        self.assertFalse((self.figures / "untitled" / "F-uv01.png").exists())
+        self.assertTrue((self.figures / "untitled" / "F-uv01.png").exists())  # the raw crop stays until elements.json is written
         self.assertEqual(result[0]["vision_id"], "F-uv01")
 
     def test_a_picture_with_no_grid_stays_a_figure_and_keeps_its_file(self):
@@ -1369,6 +1369,14 @@ class ClassifyAddedElementsTests(unittest.TestCase):
         self.assertEqual([(r["element_type"], r["element_id"], r["file"]) for r in result],
                          [("figure", "F-uv01", "untitled/F-uv01.png")])
         self.assertTrue((self.figures / "untitled" / "F-uv01.png").is_file())
+
+    def test_the_raw_crop_stays_until_the_elements_are_written_and_a_second_classification_gives_the_same_result(self):
+        # code review round 2 (2026-12-17): an interruption between the classification and the write of elements.json
+        first = self.classify([self.record()], self.grid(3, 3))
+        self.assertTrue((self.figures / "untitled" / "F-uv01.png").is_file())
+        second = self.classify([self.record()], self.grid(3, 3))
+        self.assertEqual([(r["element_id"], r["file"]) for r in first], [(r["element_id"], r["file"]) for r in second])
+        self.assertEqual(second[0]["element_type"], "table_image")
 
     def test_a_table_image_never_overwrites_a_file_already_there(self):
         (self.figures / "T-iv01.png").write_bytes(b"other")

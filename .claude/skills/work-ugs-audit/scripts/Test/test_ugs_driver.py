@@ -2205,6 +2205,18 @@ class SectionsCommandTests(unittest.TestCase):
         _, again, _ = self.sections("--relocate", "--confirm")
         self.assertEqual({line["report_id"]: line["status"] for line in again if line.get("step") != "relocate"}["R02"], "confirmed")
 
+    def test_a_relocate_comments_out_the_standing_confirm_so_the_next_plain_run_does_not_confirm_the_new_map(self):
+        # code review round 2 (2026-12-17)
+        self.sections()
+        self.owner_file().write_text("R01:I02=p1\nconfirm R02\n", encoding="utf-8")
+        self.sections("--relocate")
+        text = self.owner_file().read_text(encoding="utf-8")
+        self.assertNotIn("\nconfirm R02", "\n" + text)
+        self.assertIn("# cleared by --relocate: confirm R02", text)
+        self.assertIn("R01:I02=p1", text)  # the choices of the owner stay
+        _, lines, _ = self.sections()
+        self.assertEqual({line["report_id"]: line["status"] for line in lines}["R02"], "needs_review")
+
     def test_the_example_of_the_template_for_one_report_is_a_line_the_file_accepts(self):
         # code review round 1 (2026-12-17): the template said `confirm R03:` and the parser refused that line
         template = ugs_driver._owner_template("R01:I05=7-12", 1)

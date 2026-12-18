@@ -89,27 +89,58 @@ def fit_from(criteria_doc: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _normal(text: str) -> str:
-    """The text with its white space collapsed, for comparing a caption with a line of the page."""
+    """
+    Purpose: Collapse the white space of a text, to compare a caption with a line of the page.
+    Inputs:
+        text (str): any text.
+    Outputs:
+        str: the text with runs of white space made one space, trimmed.
+    """
     return SPACES_RE.sub(" ", text).strip()
 
 
 def _fractions(rect: List[float], width: float, height: float) -> List[float]:
-    """A rectangle in points as fractions of the page, rounded to two decimals for the prompt."""
+    """
+    Purpose: Give a rectangle in points as fractions of the page, rounded to two decimals, for the prompt.
+    Inputs:
+        rect (List[float]): x0, y0, x1, y1 in points. width, height (float): the page size in points.
+    Outputs:
+        List[float]: the four fractions.
+    """
     return [round(rect[0] / width, 2), round(rect[1] / height, 2), round(rect[2] / width, 2), round(rect[3] / height, 2)]
 
 
 def _listed(elements: List[Dict[str, Any]], page: int) -> List[Dict[str, Any]]:
-    """The elements of the script on one page, in the order of the list the model is shown (top to bottom)."""
+    """
+    Purpose: Select the elements of the script on one page, in the order of the list the model is shown (top to bottom).
+    Inputs:
+        elements (List[dict]): the element records. page (int): the 1-based page.
+    Outputs:
+        List[dict]: the records of that page that have a rectangle.
+    """
     on_page = [element for element in elements if element.get("page") == page and element.get("rect")]
     return sorted(on_page, key=lambda element: (element["rect"][1], element["rect"][0]))
 
 
 def _validator(count: int) -> Callable[[Any], Tuple[Any, Optional[str]]]:
-    """The check of an answer: confirmed numbers inside the list, every missing picture with a kind and a box inside the page."""
+    """
+    Purpose: Build the check of an answer: confirmed numbers inside the list, every missing picture with a kind and a box inside the page.
+    Inputs:
+        count (int): the number of elements the model was shown.
+    Outputs:
+        Callable: validate(answer) -> (value, None) when valid, (None, a fault sentence) when not, as ugs_ask.ask expects.
+    """
     schema = json.loads(SCHEMAS_FILE.read_text(encoding="utf-8"))["figure_check"]
     kinds = schema["properties"]["visuals"]["items"]["properties"]["kind"]["enum"]
 
     def validate(answer: Any) -> Tuple[Any, Optional[str]]:
+        """
+        Purpose: Check one answer of the model against the list it was shown.
+        Inputs:
+            answer (Any): the decoded JSON answer.
+        Outputs:
+            tuple: ({confirmed: sorted numbers, visuals: kind, box, caption, reason}, None) or (None, the fault).
+        """
         if not isinstance(answer, dict) or not isinstance(answer.get("confirmed"), list) or not isinstance(answer.get("visuals"), list):
             return None, "the answer needs a list `confirmed` and a list `visuals`"
         confirmed = answer["confirmed"]
@@ -130,7 +161,13 @@ def _validator(count: int) -> Callable[[Any], Tuple[Any, Optional[str]]]:
 
 
 def _overlap_share(box: List[float], rect: List[float]) -> float:
-    """The share of the area of `box` that lies inside `rect` (both x0 y0 x1 y1)."""
+    """
+    Purpose: Measure how much of a box lies inside a rectangle.
+    Inputs:
+        box (List[float]): x0 y0 x1 y1. rect (List[float]): x0 y0 x1 y1, in the same unit.
+    Outputs:
+        float: the share of the area of `box` inside `rect`, 0.0 for an empty box or no overlap.
+    """
     width = min(box[2], rect[2]) - max(box[0], rect[0])
     height = min(box[3], rect[3]) - max(box[1], rect[1])
     area = (box[2] - box[0]) * (box[3] - box[1])
@@ -138,7 +175,13 @@ def _overlap_share(box: List[float], rect: List[float]) -> float:
 
 
 def _next_number(elements: List[Dict[str, Any]], added: List[Dict[str, Any]]) -> int:
-    """The number after the highest F-vNN id already in the element list or among the elements added."""
+    """
+    Purpose: Give the number after the highest F-uvNN id already in the element list or among the elements added.
+    Inputs:
+        elements (List[dict]): the element records. added (List[dict]): the records added by this check.
+    Outputs:
+        int: the next number; an id the rules renamed is still counted through its `vision_id`.
+    """
     numbers = []
     for element in list(elements) + list(added):
         for key in ("element_id", "vision_id"):  # the id the model's picture had before the preparation rules renamed it
@@ -149,7 +192,13 @@ def _next_number(elements: List[Dict[str, Any]], added: List[Dict[str, Any]]) ->
 
 
 def _page_lines(page: Any) -> List[str]:
-    """The text lines of a page with their white space collapsed, to confirm a caption the model read."""
+    """
+    Purpose: List the text lines of a page, to confirm a caption the model read.
+    Inputs:
+        page (fitz.Page): the page.
+    Outputs:
+        List[str]: each line with its white space collapsed.
+    """
     lines = []
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
@@ -158,7 +207,13 @@ def _page_lines(page: Any) -> List[str]:
 
 
 def _crop(page: Any, rect: List[float], path: Path, dpi: int) -> Tuple[int, int]:
-    """Write the part of a page inside `rect` as a PNG and give its size in pixels."""
+    """
+    Purpose: Write the part of a page inside a rectangle as a PNG.
+    Inputs:
+        page (fitz.Page): the page. rect (List[float]): x0 y0 x1 y1 in points. path (Path): the PNG to write. dpi (int): the resolution.
+    Outputs:
+        Tuple[int, int]: the width and height in pixels.
+    """
     import fitz
     path.parent.mkdir(parents=True, exist_ok=True)
     pixmap = page.get_pixmap(dpi=int(dpi), clip=fitz.Rect(*rect))
@@ -211,6 +266,19 @@ def check_report(pdf_path: Path, elements: List[Dict[str, Any]], pages: List[int
     from figure_image import fit_for_model
 
     doc: Dict[str, Any] = {"pages": dict((state or {}).get("pages", {})), "added": list((state or {}).get("added", []))}
+    # A picture saved by an earlier call whose crop is gone (the report was prepared again) is not trusted: its page is asked
+    # again. One whose crop was moved by the rules of the preparation is in the element list by its vision id and stays.
+    placed = {element.get("vision_id") for element in elements}
+    kept, stale = [], set()
+    for record in doc["added"]:
+        if (figures_dir / record["file"]).is_file() or record["element_id"] in placed:
+            kept.append(record)
+        else:
+            stale.add(str(record["page"]))
+    doc["added"] = kept
+    for number in stale:
+        doc["pages"].pop(number, None)
+    doc["requested"] = list(pages)
     template = PROMPT_FILE.read_text(encoding="utf-8")
     schema = json.loads(SCHEMAS_FILE.read_text(encoding="utf-8"))["figure_check"]
     document = fitz.open(str(pdf_path))
@@ -297,6 +365,7 @@ def _settle_page(page: Any, number: int, listed: List[Dict[str, Any]], answer: D
                                  "found_kind": visual["kind"], "drawing_area_ratio": 1.0, "pixel_size": list(pixels),
                                  "title_kind_mismatch": None, "title_kind_source": None})
             record["added"].append(element_id)
+            rects.append(box)  # a second box over the same picture, in the same answer, is a duplicate
     return record
 
 
@@ -307,4 +376,7 @@ def _with_counts(doc: Dict[str, Any]) -> Dict[str, Any]:
     counts = {"pages_done": len(done), "not_run": sum(1 for p in pages if p["status"] == NOT_RUN),
               "added": len(doc["added"]), "duplicates": sum(p["duplicates"] for p in done),
               "ignored": sum(p["ignored"] for p in done), "unconfirmed": sum(p["unconfirmed"] for p in done)}
-    return {"pages": doc["pages"], "added": doc["added"], "counts": counts, "complete": counts["not_run"] == 0}
+    requested = doc.get("requested") or []
+    every_page = all(doc["pages"].get(str(number), {}).get("status") == DONE for number in requested)
+    return {"pages": doc["pages"], "added": doc["added"], "counts": counts, "requested": requested,
+            "complete": counts["not_run"] == 0 and every_page}

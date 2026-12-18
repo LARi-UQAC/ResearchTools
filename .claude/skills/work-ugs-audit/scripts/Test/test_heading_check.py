@@ -224,8 +224,10 @@ class HeadingCheckTests(unittest.TestCase):
     def test_no_tolerance_of_the_text_layer_is_a_literal_of_the_module(self):
         # code review round 1 (2026-12-17, R0): the row overlap, the similarity length, the prefix length, the cut of a line
         # shown to the model and the asks again are values of the configuration file, with a provenance
-        shipped = heading_check.read_settings()
-        for key in ("row_overlap", "similar_length", "min_prefix_chars", "line_shown_chars", "retries"):
+        shipped = heading_check.read_tolerances()
+        self.assertEqual(set(shipped), set(heading_check.TOLERANCE_KEYS))
+        self.assertTrue(set(heading_check.TOLERANCE_KEYS).isdisjoint(heading_check.read_settings()))  # not part of an injected dict
+        for key in heading_check.TOLERANCE_KEYS:
             self.assertGreater(shipped[key], 0, key)
         for name in ("ROW_OVERLAP", "SIMILAR_LENGTH", "MIN_PREFIX_CHARS", "LINE_SHOWN_CHARS"):
             self.assertFalse(hasattr(heading_check, name), name)
@@ -234,7 +236,7 @@ class HeadingCheckTests(unittest.TestCase):
             document = json.loads(heading_check.ugs_config.default_path().read_text(encoding="utf-8"))
             document.pop("headings.row_overlap")
             broken.write_text(json.dumps(document), encoding="utf-8")
-            heading_check.read_settings(broken)
+            heading_check.read_tolerances(broken)
         self.assertIn("headings.row_overlap", str(caught.exception))
 
 

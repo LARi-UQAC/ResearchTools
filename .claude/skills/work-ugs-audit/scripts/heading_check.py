@@ -32,8 +32,9 @@ import ugs_sections
 
 PROMPT_FILE = SCRIPTS_DIR.parent / "prompts" / "heading_check.md"
 SCHEMAS_FILE = SCRIPTS_DIR.parent / "prompts" / "schemas.json"
-SETTING_KEYS = ("size_ratio", "max_words", "edge_share", "repeat_share", "max_candidates", "dpi", "match_ratio", "row_overlap",
-                "similar_length", "min_prefix_chars", "line_shown_chars", "retries")
+SETTING_KEYS = ("size_ratio", "max_words", "edge_share", "repeat_share", "max_candidates", "dpi", "match_ratio")
+# The tolerances of the text layer that no caller injects: they are read once from the shipped configuration (R0).
+TOLERANCE_KEYS = ("row_overlap", "similar_length", "min_prefix_chars", "line_shown_chars", "retries")
 _SHIPPED: Dict[str, Any] = {}
 VERDICT_LAYOUT, VERDICT_SUSPECT, VERDICT_ABSENT = "layout", "suspect", "absent"
 BOLD_FLAG = 16  # the bold bit of a PyMuPDF span
@@ -42,10 +43,23 @@ NON_WORD_RE = re.compile(r"[^0-9a-z]+")
 
 
 def _setting(key: str) -> Any:
-    """One value of the shipped configuration (headings.<key>), read once; the tolerances of the text layer live in the file (R0)."""
+    """One tolerance of the shipped configuration (headings.<key>), read once; the tolerances of the text layer live in the file (R0)."""
     if not _SHIPPED:
-        _SHIPPED.update(read_settings())
+        _SHIPPED.update(read_tolerances())
     return _SHIPPED[key]
+
+
+def read_tolerances(path: Optional[Path] = None) -> Dict[str, Any]:
+    """
+    Purpose: Read the tolerances of the text layer (TOLERANCE_KEYS) from the configuration file.
+    Inputs:
+        path (Path or None): the configuration JSON; None reads ugs_config.default_path().
+    Outputs:
+        dict: row_overlap, similar_length (shares), min_prefix_chars, line_shown_chars and retries (numbers).
+    Raises:
+        ValueError: the file is unreadable or a key is absent, not a number or not positive (the message names the key).
+    """
+    return _read_keys(TOLERANCE_KEYS, path)
 
 
 def read_settings(path: Optional[Path] = None) -> Dict[str, Any]:
@@ -64,13 +78,18 @@ def read_settings(path: Optional[Path] = None) -> Dict[str, Any]:
         ValueError: the file is unreadable or a key is absent, not a number or not positive (R3, the message names the file).
     --------------------------------------------------------------------------
     """
+    return _read_keys(SETTING_KEYS, path)
+
+
+def _read_keys(keys: Tuple[str, ...], path: Optional[Path]) -> Dict[str, Any]:
+    """The `headings.<key>` values of `keys` from the configuration file, each a positive number (R3: a missing one is named)."""
     config_path = ugs_config.default_path() if path is None else Path(path)
     try:
         config = ugs_config.load(config_path)
     except (OSError, ValueError) as exc:
         raise ValueError(f"the heading check settings are unreadable ({config_path.name}): {exc}") from None
     settings: Dict[str, Any] = {}
-    for key in SETTING_KEYS:
+    for key in keys:
         value = config.get(f"headings.{key}")
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
             raise ValueError(f"key 'headings.{key}' is missing or not a positive number in {config_path.name}")

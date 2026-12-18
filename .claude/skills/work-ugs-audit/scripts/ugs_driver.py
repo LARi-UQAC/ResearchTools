@@ -1158,6 +1158,48 @@ def _owner_path(work: Path, loop: int) -> Path:
     return work / f"loop-{loop}" / OWNER_FILE_NAME
 
 
+def _clear_standing_confirm(work: Path, loop: int, relocated: set, wanted: set) -> None:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Take the `confirm` lines of the owner file off the reports a relocate has just put back for review, so a later plain
+        run does not confirm a map the owner never saw (code review round 2, 2026-12-17).
+
+    Details:
+        The line is kept as a comment, `# cleared by --relocate: confirm R03`, so nothing is lost and the owner writes it
+        again after reading the new map. A bare `confirm` (every report) becomes one explicit `confirm` line for each report
+        of the command that was not relocated. The choices of the owner are not touched.
+
+    Inputs:
+        work (Path): the work folder. loop (int): the loop number. relocated (set): the report ids relocated.
+        wanted (set): the report ids of the command.
+
+    Outputs:
+        None. The owner file is rewritten only when a line changed.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    path = _owner_path(work, loop)
+    if not path.is_file():
+        return
+    out, changed = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        words = line.split()
+        if words[:1] == ["confirm"] and len(words) <= 2:
+            target = words[1] if len(words) == 2 else None
+            if target is None or target in relocated:
+                out.append(f"# cleared by --relocate: {line.strip()}")
+                if target is None:
+                    out.extend(f"confirm {report_id}" for report_id in sorted(wanted - relocated))
+                changed = True
+                continue
+        out.append(line)
+    if changed:
+        path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
 def _owner_template(example: str, loop: int) -> str:
     """The text of a new owner file: how to write a choice, and a commented example to copy."""
     return (f"# Your choices for the sections of the reports, loop {loop}. The program never rewrites this file, except to add\n"
@@ -1883,6 +1925,8 @@ def cmd_sections(args, call, window, count) -> int:
         # new map, then confirms again, in the file or with `--confirm` in this very command.
         standing = set(wanted) if "*" in confirm_for else set(confirm_for)
         confirm_for = standing - set(relocate)
+        if standing & set(relocate) and not args.dry_run:
+            _clear_standing_confirm(work, current, set(relocate), set(wanted))
     if args.confirm:
         confirm_for = set(confirm_for) | ({"*"} if args.only is None else {args.only})
     if args.dry_run:

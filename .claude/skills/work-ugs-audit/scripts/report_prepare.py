@@ -1490,8 +1490,31 @@ def classify_added_elements(reports_dir: Path, work_dir: Path, report_id: str, r
         language = json.loads((work_dir / report_id / settings["reports.meta_file_name"]).read_text(encoding="utf-8"))["language"]
     except (OSError, ValueError, KeyError) as error:
         raise PrepareError(f"{report_id} was not prepared: its meta file is unreadable") from error
-    elements, _attempts = _find_report_elements(pdf_file, work_dir / report_id, settings, context, hooks, language, [], {},
-                                                found=records)
+    # The rules work on a copy of the crops in a temporary folder, and the results are copied back: the raw crops stay where
+    # they are until the caller has written elements.json, so an interruption leaves a state the same call repeats exactly
+    # (code review round 2, 2026-12-17).
+    real_figures = work_dir / report_id / settings["reports.figures_folder"]
+    with tempfile.TemporaryDirectory(dir=work_dir, prefix=".classify-") as scratch_name:
+        scratch_report = Path(scratch_name) / report_id
+        scratch_figures = scratch_report / settings["reports.figures_folder"]
+        scratch_figures.mkdir(parents=True)
+        if real_figures.is_dir():  # an empty placeholder per file already there, so a target name that is taken stays taken
+            for existing in real_figures.rglob("*"):
+                if existing.is_file():
+                    (scratch_figures / existing.relative_to(real_figures)).parent.mkdir(parents=True, exist_ok=True)
+                    (scratch_figures / existing.relative_to(real_figures)).touch()
+        for record in records:
+            source = real_figures / str(record.get("file") or "")
+            if record.get("file") and source.is_file():
+                shutil.copy2(source, scratch_figures / record["file"])
+        elements, _attempts = _find_report_elements(pdf_file, scratch_report, settings, context, hooks, language, [], {},
+                                                    found=records)
+        for record in elements:
+            made = scratch_figures / str(record.get("file") or "")
+            if record.get("file") and made.is_file() and made.stat().st_size > 0:
+                target = real_figures / record["file"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(made, target)
     return elements
 
 

@@ -171,6 +171,36 @@ class FigureCheckTests(unittest.TestCase):
         state = self.run_check(Model(answer([visual()]), answer()), elements=[renamed])
         self.assertEqual(state["added"][0]["element_id"], "F-uv04")
 
+    def test_a_saved_picture_whose_crop_is_gone_is_asked_again_and_a_classified_one_is_not(self):
+        # code review round 2 (2026-12-17): a report prepared again wipes the figures folder, the saved state must not be trusted
+        first = self.run_check(Model(answer([visual()]), answer()))
+        shutil.rmtree(self.figures)
+        model = Model(answer([visual()]), answer())
+        again = self.run_check(model, state=first)
+        self.assertEqual(len(model.prompts), 1)  # page 1 was asked again, page 2 was not
+        self.assertTrue((self.figures / again["added"][0]["file"]).is_file())
+        self.assertEqual([r["element_id"] for r in again["added"]], ["F-uv01"])
+        classified = {"element_id": "T-iv01", "vision_id": "F-uv01", "element_type": "table_image", "page": 1,
+                      "rect": [98, 293, 398, 483], "title": None}
+        shutil.rmtree(self.figures)
+        quiet = Model(answer())
+        kept = self.run_check(quiet, elements=[classified], state=first)
+        self.assertEqual(len(quiet.prompts), 0)  # its crop was moved by the rules of the preparation: the page stays done
+        self.assertEqual([r["element_id"] for r in kept["added"]], ["F-uv01"])
+
+    def test_the_same_picture_named_twice_in_one_answer_is_added_once(self):
+        # code review round 2: the second box lies inside the first one the model named
+        twice = answer([visual(), visual(box=[0.18, 0.39, 0.62, 0.58])])
+        state = self.run_check(Model(twice, answer()))
+        self.assertEqual((len(state["added"]), state["counts"]["duplicates"]), (1, 1))
+
+    def test_a_state_saved_before_the_last_page_is_not_complete_and_the_end_is(self):
+        saved = []
+        model = Model(answer(), answer())
+        figure_check.check_report(self.pdf, [], [1, 2], model, SETTINGS, FIT, self.images, self.figures,
+                                  on_page=lambda doc: saved.append(doc["complete"]))
+        self.assertEqual(saved, [False, True])
+
     def test_a_model_that_cannot_be_reached_stops_the_step_and_keeps_what_was_done(self):
         saved = []
         model = Model(answer([visual()]), NotRun("unreachable", "down"))

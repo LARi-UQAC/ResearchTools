@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -1305,6 +1306,97 @@ def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None
     work_dir.mkdir(parents=True, exist_ok=True)
     _write_atomic(ids_file, json.dumps(ids, indent=2, ensure_ascii=False))
     return results
+
+
+def _counts_by_type(elements: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Count the element records by type, for the one-line report of a refresh (numbers only)."""
+    counts: Dict[str, int] = {}
+    for element in elements:
+        counts[element.get("element_type")] = counts.get(element.get("element_type"), 0) + 1
+    return counts
+
+
+def _table_signature(elements: List[Dict[str, Any]]) -> list:
+    """The tables of a record list as (type, page, Markdown), sorted: what the page texts were written from."""
+    return sorted((element["element_type"], element.get("page"), element.get("markdown") or "")
+                  for element in elements if element.get("element_type") in ("table", TABLE_IMAGE_TYPE))
+
+
+def refresh_elements(reports_dir: Path, work_dir: Path, report_id: str, hooks: Optional[PrepHooks] = None,
+                     dry_run: bool = False) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Find again the elements of one prepared report with the rules of the first search, after the element
+        finder was corrected, without touching its page files.
+
+    Details:
+        The search runs in a temporary report folder. The result replaces elements.json, the figures folder and the
+        element fields of report_meta.json only when the tables are exactly those of the first search, because the
+        page files hold their Markdown. A different table list is a refusal that names the report: that report is
+        prepared again instead. Nothing is written on a refusal, a failure or a dry run.
+
+    Inputs:
+        reports_dir (Path): the folder holding the PDF reports.
+        work_dir (Path): the work folder, directly inside the reports folder.
+        report_id (str): the id of the prepared report, for example R02.
+        hooks (PrepHooks | None): the injected effects; None means the real OCR and element finder.
+        dry_run (bool): True computes and reports the counts and writes nothing.
+
+    Outputs:
+        dict: report_id, old and new (the element count by type) and written (False on a dry run).
+
+    Raises:
+        PrepareError: the report is not prepared or its PDF is missing, the tables would change, or the search fails.
+    --------------------------------------------------------------------------
+    """
+    _check_work_dir(reports_dir, work_dir)
+    _route_library_messages()
+    settings = _load_settings()
+    context = _load_context()
+    if hooks is None:
+        hooks = _default_hooks(settings["text.ocr_dpi"])
+    ids = _load_ids(work_dir / IDS_FILE_NAME)
+    if report_id not in ids:
+        raise PrepareError(f"{report_id} is not a prepared report of this work folder")
+    pdf_file = reports_dir / ids[report_id]
+    if not pdf_file.is_file():
+        raise PrepareError(f"the PDF of {report_id} is missing from the reports folder")
+    report_dir = work_dir / report_id
+    meta_path = report_dir / settings["reports.meta_file_name"]
+    elements_path = report_dir / settings["reports.elements_file_name"]
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        old = json.loads(elements_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise PrepareError(f"{report_id} was not prepared: its meta or elements file is unreadable") from error
+    declared = {key: value for key, value in meta.items() if key.startswith("declared_")}
+    front_skip = [page for page, mode in front_pages.page_modes(meta["front_roles"], context["front_matter"]).items()
+                  if mode != front_pages.FULL_MODE]
+    skip_pages = sorted({entry["page"] for entry in meta["excluded_pages"]} | set(front_skip))
+
+    with tempfile.TemporaryDirectory(dir=work_dir, prefix=".refresh-") as scratch_name:
+        scratch = Path(scratch_name)
+        new, attempts = _find_report_elements(pdf_file, scratch, settings, context, hooks, meta["language"],
+                                              skip_pages, declared)
+        if _table_signature(new) != _table_signature(old):
+            raise PrepareError(f"{report_id}: the tables would change, so its pages would no longer match: "
+                               "prepare this report again instead")
+        result = {"report_id": report_id, "old": _counts_by_type(old), "new": _counts_by_type(new),
+                  "written": not dry_run}
+        if dry_run:
+            return result
+        figures_dir = report_dir / settings["reports.figures_folder"]
+        if figures_dir.exists():
+            shutil.rmtree(figures_dir)
+        kept = scratch / settings["reports.figures_folder"]
+        if kept.exists():
+            shutil.move(str(kept), str(figures_dir))
+        _write_atomic(elements_path, json.dumps(new, indent=2, ensure_ascii=False))
+        meta.update({"figure_attempts": attempts, "tables_dropped": _tables_dropped(scratch),
+                     **count_check.compare_counts(declared, new)})
+        _write_atomic(meta_path, json.dumps(meta, indent=2, ensure_ascii=False))
+    return result
 
 
 def skipped_count(reports_dir: Path) -> int:

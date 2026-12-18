@@ -1491,6 +1491,82 @@ def cmd_equations(args, call, window, count) -> int:
     return EXIT_OK if all(summary["status"] == "done" for summary in summaries) else EXIT_NOT_RUN
 
 
+ELEMENT_DEPENDENT_STEPS = ("figures", "review", "assemble")  # the ledger lines that read elements.json (plan 45)
+
+
+def _reopen_after_elements(work: Path, loop: int, report_id: str) -> List[str]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Reopen the steps of one report that read its element list, after that list changed: the figures, the review and
+        the assembly. The figures state of the loop is kept beside as `figures.before-refresh.json`.
+
+    Inputs:
+        work (Path): the work folder.
+        loop (int): the current loop.
+        report_id (str): the report.
+
+    Outputs:
+        List[str]: the labels reopened, in ledger order; those that were not done are left as they are.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    ledger_path = work / "ledger.md"
+    text = read_ledger(ledger_path)
+    marks = {step["label"]: step["mark"] for step in parse_ledger(text) if step["report_id"] == report_id}
+    reopened = [label for label in ELEMENT_DEPENDENT_STEPS if marks.get(label) in ("x", "!")]
+    for label in reopened:
+        text = set_mark(text, report_id, label, " ")
+    write_ledger(ledger_path, text)
+    saved = work / f"loop-{loop}" / report_id / "figures.json"
+    if saved.exists():
+        saved.replace(saved.with_name("figures.before-refresh.json"))
+    return reopened
+
+
+def cmd_elements(args) -> int:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Find again the elements (figures, tables, logos) of prepared reports after the element finder was corrected,
+        without touching their page files, and reopen the steps that read them (plan 45).
+
+    Inputs:
+        args (Namespace): `work`, `reports` (default the folder that holds the work folder), `only` (a comma list of
+            report ids, default every report), `dry_run`.
+
+    Outputs:
+        code (int): 0 done, 2 when a report was refused (its tables would change, or it is unknown); the other reports
+        are still done. One JSON line per report: old and new counts by type, written, reopened labels.
+
+    Raises:
+        DriverError: not a prepared folder, or an unknown report id.
+    --------------------------------------------------------------------------
+    """
+    work = _work_dir(Path(args.work))
+    reports = Path(args.reports) if args.reports else work.parent
+    ids = _read_json(work / report_prepare.IDS_FILE_NAME, "id map")
+    wanted = sorted(ids) if not args.only else [part.strip() for part in args.only.split(",") if part.strip()]
+    unknown = [report_id for report_id in wanted if report_id not in ids]
+    if unknown:
+        raise DriverError("unknown report id " + ", ".join(unknown))
+    loop = _current_loop(work)
+    worst = EXIT_OK
+    for report_id in wanted:
+        try:
+            result = report_prepare.refresh_elements(reports, work, report_id, dry_run=args.dry_run)
+        except report_prepare.PrepareError as error:
+            _emit({"step": "elements", "report_id": report_id, "status": "refused", "reason": str(error)})
+            worst = EXIT_REFUSAL
+            continue
+        changed = result["old"] != result["new"]
+        reopened = _reopen_after_elements(work, loop, report_id) if result["written"] and changed else []
+        _emit({"step": "elements", **result, "reopened": reopened})
+    return worst
+
+
 def _waiting_text(summary: dict) -> str:
     """One report of the sections-review message: its items with no section and its pages no item holds, as ids and numbers."""
     parts = []
@@ -2098,6 +2174,13 @@ def _parser() -> argparse.ArgumentParser:
     equations.add_argument("--pages", default=None, help="a comma list of page numbers, for example 13,14")
     equations.add_argument("--check", action="store_true",
                            help="read the equations back from the page files and say, as numbers, whether each stands there once as settled")
+    elements = sub.add_parser("elements", help="find the figures, tables and logos of prepared reports again after the "
+                                               "element finder was corrected, without touching their pages, and reopen "
+                                               "the figures, review and assemble steps that read them")
+    elements.add_argument("--work", required=True)
+    elements.add_argument("--reports", default=None, help="the reports folder; default the folder that holds the work folder")
+    elements.add_argument("--only", default=None, help="a comma list of report ids, for example R02,R03; default every report")
+    elements.add_argument("--dry-run", action="store_true", help="say the counts found and write nothing")
     annex = sub.add_parser("annex", help="put an annex you edited (annex.html of the loop folder) back at the end of the "
                                          "annotated report, with no model call")
     annex.add_argument("--work", required=True)
@@ -2198,6 +2281,8 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
             return cmd_annex(args)
         if args.command == "equations":
             return cmd_equations(args, call, window, count)
+        if args.command == "elements":
+            return cmd_elements(args)
         if args.command == "preflight":
             return cmd_preflight(args, call, window, count)
         if args.command == "auto":

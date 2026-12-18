@@ -1856,6 +1856,89 @@ class EquationsCommandTests(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
+class ElementsCommandTests(unittest.TestCase):
+    """Plan 45: `elements` finds the elements of prepared reports again and reopens what depended on them."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        self.rubric_file = self.tmp / "rubric.json"
+        self.rubric_file.write_text(json.dumps(RUBRIC), encoding="utf-8")
+        import fitz
+        doc = fitz.open()
+        first = doc.new_page(width=612, height=792)
+        first.insert_text((72, 100), f"Introduction text of the fictitious report. {MARKER}", fontsize=11)
+        page = doc.new_page(width=612, height=792)
+        page.insert_text((72, 100), "Le montage experimental est decrit ici avec le schema suivant.", fontsize=11)
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 100, 80), False)
+        pix.set_rect(pix.irect, (200, 30, 30))
+        page.insert_image(fitz.Rect(100, 300, 400, 480), stream=pix.tobytes("png"))
+        page.insert_text((200, 495), "Figure 1 : Montage", fontsize=11)
+        doc.save(str(self.reports / "student1.pdf"))
+        doc.close()
+        self.drv(["prepare", "--reports", str(self.reports), "--rubric", str(self.rubric_file), "--type", "lab_report"])
+        for patcher in (patch("ugs_driver.time.sleep"),):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def drv(self, argv):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(argv, call=None, fetch=None, window=100000, count=lambda text: len(text.split()))
+        return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line.strip().startswith("{")]
+
+    def stale(self):
+        """Make the report look as it did before the finder was corrected: no element, the late steps done."""
+        (self.work / "R01" / "elements.json").write_text("[]", encoding="utf-8")
+        ledger_path = self.work / "ledger.md"
+        text = ugs_ledger.read(ledger_path)
+        for label in ("figures", "review", "assemble"):
+            text = ugs_ledger.set_mark(text, "R01", label, "x")
+        ugs_ledger.write(ledger_path, text)
+        loop_dir = self.work / "loop-1" / "R01"
+        loop_dir.mkdir(parents=True, exist_ok=True)
+        (loop_dir / "figures.json").write_text('{"figures": []}', encoding="utf-8")
+
+    def marks(self):
+        return {step["label"]: step["mark"] for step in parse_ledger(ugs_ledger.read(self.work / "ledger.md"))
+                if step["report_id"] == "R01"}
+
+    def test_the_elements_are_found_again_and_the_dependent_steps_are_reopened(self):
+        self.stale()
+        code, lines = self.drv(["elements", "--work", str(self.work), "--only", "R01"])
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"step": "elements", "report_id": "R01", "old": {}, "new": {"figure": 1},
+                                    "written": True, "reopened": ["figures", "review", "assemble"]})
+        elements = json.loads((self.work / "R01" / "elements.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["element_type"] for e in elements], ["figure"])
+        marks = self.marks()
+        self.assertEqual([marks[label] for label in ("figures", "review", "assemble")], [" ", " ", " "])
+        loop_dir = self.work / "loop-1" / "R01"
+        self.assertFalse((loop_dir / "figures.json").exists())
+        self.assertTrue((loop_dir / "figures.before-refresh.json").exists())
+
+    def test_a_dry_run_and_an_unchanged_result_touch_nothing(self):
+        self.stale()
+        before = {str(p): p.read_bytes() for p in self.work.rglob("*") if p.is_file()}
+        code, lines = self.drv(["elements", "--work", str(self.work), "--only", "R01", "--dry-run"])
+        self.assertEqual((code, lines[0]["written"], lines[0]["new"]), (0, False, {"figure": 1}))
+        self.assertEqual({str(p): p.read_bytes() for p in self.work.rglob("*") if p.is_file()}, before)
+        self.drv(["elements", "--work", str(self.work), "--only", "R01"])
+        self.assertEqual(self.marks()["assemble"], " ")
+        again = self.drv(["elements", "--work", str(self.work), "--only", "R01"])[1][0]
+        self.assertEqual((again["old"], again["new"], again["reopened"]), ({"figure": 1}, {"figure": 1}, []))
+
+    def test_an_unknown_report_is_refused(self):
+        code, lines = self.drv(["elements", "--work", str(self.work), "--only", "R09"])
+        self.assertEqual(code, 2)
+        self.assertEqual(lines[0]["status"], "refused")
+
+
 class SectionsCommandTests(unittest.TestCase):
     """Plan 41 (owner, 2026-12-07): the owner sees the map of item to section and confirms it before any grading."""
 

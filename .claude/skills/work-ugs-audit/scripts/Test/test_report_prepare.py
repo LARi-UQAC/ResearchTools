@@ -1210,6 +1210,101 @@ class InImageTitleTests(unittest.TestCase):
         self.assertIn("in_image_title_band_ratio", str(raised.exception))
 
 
+class RefreshElementsTests(unittest.TestCase):
+    """Plan 45: the elements of a prepared report are found again with the rules of the first search (pages untouched)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        self.pdf = self.reports / "report.pdf"
+        make_report(self.pdf, [{"text": COVER_TEXT}, {"text": BODY_TEXT}, {"text": SIGNATURE_TEXT}])
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    @staticmethod
+    def _finder(figures=0, table_markdown=None):
+        """A finder giving the given number of figures on page 2, and one table when markdown is given."""
+        def finder(pdf, figures_dir, skip_pages, overrides=None):
+            figures_dir.mkdir(parents=True, exist_ok=True)
+            records = []
+            for number in range(1, figures + 1):
+                (figures_dir / f"F{number:02d}.png").write_bytes(b"png")
+                records.append({"element_id": f"F{number:02d}", "element_type": "figure", "page": 2,
+                                "file": f"F{number:02d}.png", "title": {"text": f"Figure {number}: Schema"}})
+            if table_markdown:
+                records.append({"element_id": "T01", "element_type": "table", "page": 2, "rect": [72, 200, 300, 260],
+                                "markdown": table_markdown, "title": None, "file": None})
+            return records
+        return finder
+
+    def _prepare(self, **finder_args):
+        prepare(self.reports, self.work, hooks=_hooks(find_elements=self._finder(**finder_args)))
+
+    def _refresh(self, dry_run=False, report_id="R01", **finder_args):
+        return report_prepare.refresh_elements(self.reports, self.work, report_id,
+                                               hooks=_hooks(find_elements=self._finder(**finder_args)), dry_run=dry_run)
+
+    def _read(self, name):
+        return json.loads((self.work / "R01" / name).read_text(encoding="utf-8"))
+
+    def test_the_new_figures_are_written_and_the_pages_and_ids_do_not_change(self):
+        self._prepare()
+        before = _snapshot(self.work)
+        result = self._refresh(figures=2)
+        after = _snapshot(self.work)
+        self.assertEqual(result["old"], {})
+        self.assertEqual(result["new"], {"figure": 2})
+        self.assertTrue(result["written"])
+        self.assertEqual(len(self._read("elements.json")), 2)
+        self.assertEqual(self._read("report_meta.json")["extracted_figures"], 2)
+        self.assertTrue((self.work / "R01" / "figures" / "F02.png").exists())
+        pages = {key: value for key, value in before.items() if key.startswith("R01" + os.sep + "pages") or key == "ids.json"}
+        self.assertTrue(pages)
+        for key, value in pages.items():
+            self.assertEqual(after[key], value, key)
+
+    def test_a_dry_run_names_the_counts_and_writes_nothing(self):
+        self._prepare()
+        before = _snapshot(self.work)
+        result = self._refresh(dry_run=True, figures=3)
+        self.assertEqual((result["new"], result["written"]), ({"figure": 3}, False))
+        self.assertEqual(_snapshot(self.work), before)
+
+    def test_a_change_of_the_tables_is_refused_and_nothing_is_written(self):
+        self._prepare(table_markdown="| a | b |\n| --- | --- |\n| 1 | 2 |")
+        before = _snapshot(self.work)
+        with self.assertRaises(PrepareError) as raised:
+            self._refresh(figures=1, table_markdown="| a | b |\n| --- | --- |\n| 9 | 9 |")
+        self.assertIn("R01", str(raised.exception))
+        self.assertIn("tables", str(raised.exception))
+        self.assertEqual(_snapshot(self.work), before)
+
+    def test_an_unchanged_table_is_accepted_with_a_new_figure(self):
+        table = "| a | b |\n| --- | --- |\n| 1 | 2 |"
+        self._prepare(table_markdown=table)
+        result = self._refresh(figures=1, table_markdown=table)
+        self.assertEqual(result["new"], {"figure": 1, "table": 1})
+
+    def test_an_unknown_report_is_refused_by_its_id(self):
+        self._prepare()
+        with self.assertRaises(PrepareError) as raised:
+            self._refresh(report_id="R09")
+        self.assertIn("R09", str(raised.exception))
+
+    def test_a_failing_search_leaves_the_report_as_it_was(self):
+        self._prepare(figures=1)
+        before = _snapshot(self.work)
+
+        def broken(pdf, figures_dir, skip_pages, overrides=None):
+            raise PrepareError("the element finder failed")
+        with self.assertRaises(PrepareError):
+            report_prepare.refresh_elements(self.reports, self.work, "R01", hooks=_hooks(find_elements=broken))
+        self.assertEqual(_snapshot(self.work), before)
+
+
 def element_labels_markers():
     """
     Purpose: Load the shipped element markers for the in-image tests.

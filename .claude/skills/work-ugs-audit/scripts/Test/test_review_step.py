@@ -95,6 +95,16 @@ class ReviewStepTests(unittest.TestCase):
         return review_step.review_report(RUBRIC, pages, GRADE, sections, figures, None, equations, self.tmp, calls.map, ctx or make_ctx(), "en",
                                          SETTINGS, QUOTE, CHECKS, 0.5, "0.001", state, lambda current: self.saved.append(json.dumps(current)))
 
+    def test_the_model_roles_change_in_the_order_of_the_phases_and_five_times_at_most(self):
+        # Plan 44 Task 7 asked for at most three role changes per report. The general text needs the confirmed reviews,
+        # then an audit and a rework, so the measured order is chunks (grader), elements (vision), confirmation (auditor),
+        # text (grader), audit (auditor), rework (grader): 5 changes, ruled 2026-12-17 (about two more model loads per report).
+        calls = Calls(chunk=[[WRONG]])
+        self.run_review(calls)
+        order = [role for position, role in enumerate(calls.log) if position == 0 or calls.log[position - 1] != role]
+        self.assertEqual(order, ["grader", "vision", "auditor", "grader", "auditor", "grader"])
+        self.assertLessEqual(len(order) - 1, 5)
+
     def test_a_confirmed_problem_takes_a_fifth_of_its_element_and_is_not_applied_in_report_only(self):
         calls = Calls(chunk=[[WRONG]])
         state = self.run_review(calls)

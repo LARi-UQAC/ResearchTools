@@ -1391,6 +1391,20 @@ class ReviewIntegrationTests(unittest.TestCase):
         self.assertEqual(ugs_assemble.review_fields(None, "5", True), empty)
         self.assertEqual(ugs_assemble.review_fields(self.STATE, None, True), empty)
 
+    ITEMS_STATE = {"deductions": {"I01": {"points": "1.000", "score_before": "3.000", "score_after": "2.000"},
+                                  "I03": {"points": "0.500"}}}
+
+    def test_the_score_of_an_item_before_and_after_the_review_is_kept_beside_the_total(self):
+        # plan 44 Task 5: grade.json stays the grader's own file, so the per-item numbers of the review sit in totals.json
+        report_only = ugs_assemble.review_item_scores(self.ITEMS_STATE, False)
+        self.assertEqual(report_only, {"I01": {"score_before_review": "3.000", "review_deductions": "1.000",
+                                               "score_after_review": "3.000"}})
+        applied = ugs_assemble.review_item_scores(self.ITEMS_STATE, True)
+        self.assertEqual(applied["I01"]["score_after_review"], "2")
+
+    def test_no_review_gives_no_item_scores(self):
+        self.assertEqual(ugs_assemble.review_item_scores(None, True), {})
+
     def test_only_confirmed_problems_become_notes_on_their_place(self):
         labels = {"review_comment": "Confirmed ({code}): {text}"}
         notes = ugs_assemble.review_annotations(self.STATE, labels)

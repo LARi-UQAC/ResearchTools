@@ -293,6 +293,28 @@ def review_fields(state: Optional[dict], total: str, apply_deductions: bool) -> 
             "total_after_review": format(after.normalize(), "f")}
 
 
+def review_item_scores(state: Optional[dict], apply_deductions: bool) -> Dict[str, Dict[str, str]]:
+    """
+    Purpose: Give, for each item the review charged, the score before the review, the points it took and the score after
+        (plan 44 Task 5): the score after equals the score before in report-only mode, so nothing downstream moves.
+    Details: grade.json is the grader's own file and is never rewritten by the review, so these numbers sit in totals.json.
+        A deduction saved without the item scores (an older review.json) is left out.
+    Inputs:
+        state (dict | None): review.json.
+        apply_deductions (bool): review.apply_deductions.
+    Outputs:
+        Dict[str, Dict[str, str]] - item id to score_before_review, review_deductions and score_after_review, as text.
+    """
+    found: Dict[str, Dict[str, str]] = {}
+    for item_id, deduction in ((state or {}).get("deductions") or {}).items():
+        if "score_before" not in deduction or "points" not in deduction:
+            continue
+        after = Decimal(str(deduction["score_before"])) - Decimal(str(deduction["points"])) if apply_deductions else None
+        found[item_id] = {"score_before_review": deduction["score_before"], "review_deductions": deduction["points"],
+                          "score_after_review": format(after.normalize(), "f") if after is not None else deduction["score_before"]}
+    return found
+
+
 LANGUAGE_PENALTY_KEYS = ("language_penalty_percent", "language_penalty_points", "total_after_penalty")
 LANGUAGE_COUNT_FILE_NAME = "language_count.json"
 
@@ -1233,6 +1255,7 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     review = review_state(report_dir)
     apply_review = ugs_review.load_settings()["apply_deductions"]
     totals.update(review_fields(review, totals.get("total"), apply_review))
+    totals["review_items"] = review_item_scores(review, apply_review)
     # Plan 44: the language penalty is taken from the total after the review (the same total in report-only mode).
     base = dict(totals, total=totals["total_after_review"]) if totals.get("total_after_review") is not None else totals
     count_doc = with_pages_expected(language_count_document(language_data, rubric, base), coverage)

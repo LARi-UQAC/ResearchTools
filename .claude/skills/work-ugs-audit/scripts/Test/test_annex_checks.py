@@ -303,7 +303,9 @@ class TestAssembleChecks(unittest.TestCase):
         self._assemble(["Figure 2.1 shows the layout."])
         checks = self._checks()
         # N5 adds the citation_placement row after the five cross-reference checks.
-        self.assertEqual([c["id"] for c in checks], list(CHECK_IDS) + ["citation_placement", "figure_counts", "table_counts", "untitled_elements", "title_kind", "title_placement", "page_coverage", "appendices"])
+        self.assertEqual([c["id"] for c in checks], list(CHECK_IDS) + ["citation_placement", "figure_counts", "table_counts", "untitled_elements", "title_kind", "title_placement", "page_coverage", "figure_check", "appendices"])
+        # Plan 45: with no figure_check.json the vision validation did not run, and the row is not applicable.
+        self.assertEqual({c["id"]: c for c in checks}["figure_check"]["status"], "not_applicable")
         self.assertEqual(checks[0]["status"], "ok")
         labels = _labels("en")
         with fitz.open(str(self.loop_dir / "annotated.pdf")) as doc:

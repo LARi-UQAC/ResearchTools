@@ -912,6 +912,46 @@ class PreparationTests(unittest.TestCase):
         self.assertIn("test", text.lower())
 
 
+class PrepareOnlyTests(unittest.TestCase):
+    """prepare(only=...) prepares the named reports again and leaves the others as they are (2026-12-18)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        make_report(self.reports / "first.pdf", [{"text": COVER_TEXT}, {"text": BODY_TEXT}])
+        make_report(self.reports / "second.pdf", [{"text": COVER_TEXT}, {"text": BODY_TEXT}])
+        prepare(self.reports, self.work, hooks=_hooks())
+        for report_id in ("R01", "R02"):
+            (self.work / report_id / "pages" / "p002.md").write_text("STALE", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def page(self, report_id):
+        """Return the text of page 2 of a prepared report."""
+        return (self.work / report_id / "pages" / "p002.md").read_text(encoding="utf-8")
+
+    def test_only_the_named_report_is_prepared_again(self):
+        results = prepare(self.reports, self.work, hooks=_hooks(), only=["R02"])
+        self.assertEqual([result["report_id"] for result in results], ["R02"])
+        self.assertEqual(self.page("R01"), "STALE")
+        self.assertIn("Le réseau", self.page("R02"))
+
+    def test_the_id_map_keeps_every_report(self):
+        prepare(self.reports, self.work, hooks=_hooks(), only=["R02"])
+        ids = json.loads((self.work / "ids.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(ids), ["R01", "R02"])
+
+    def test_an_unknown_id_is_refused_and_nothing_is_written(self):
+        with self.assertRaises(PrepareError) as raised:
+            prepare(self.reports, self.work, hooks=_hooks(), only=["R09"])
+        self.assertIn("R09", str(raised.exception))
+        self.assertEqual(self.page("R01"), "STALE")
+        self.assertEqual(self.page("R02"), "STALE")
+
+
 class PageRolesCheckTests(unittest.TestCase):
     """Owner, 2026-12-18: the vision model, not a threshold, says where the content begins; its roles replace the script's
     before the pages are written and the elements are searched. The model is a script here (R21)."""

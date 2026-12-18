@@ -813,5 +813,44 @@
         "type": "boolean"
       }
     }
+  },
+  "picture_notes": {
+    "type": "object",
+    "required": [
+      "pictures"
+    ],
+    "properties": {
+      "pictures": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "description"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "chart",
+                "block_diagram",
+                "flowchart",
+                "uml_diagram",
+                "screenshot",
+                "drawing",
+                "table_image",
+                "equation_image",
+                "logo",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
   }
 }

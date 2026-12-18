@@ -18,7 +18,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 FIGURE_REVIEW_DIR = SCRIPTS_DIR.parent.parent / "figure-review"
@@ -1297,7 +1297,8 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
 
 
 def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None,
-            page_roles_call: Optional[Callable[[Path, List[str], Path], Dict[str, Any]]] = None) -> list[dict]:
+            page_roles_call: Optional[Callable[[Path, List[str], Path], Dict[str, Any]]] = None,
+            only: Optional[Iterable[str]] = None) -> list[dict]:
     """
     Purpose: Give every PDF of the reports folder a stable id and prepare its pages, metadata and elements.
     Details: Ids follow the sorted file names. A rerun keeps the ids already given, and a report added later takes
@@ -1309,14 +1310,16 @@ def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None
         hooks (PrepHooks | None): the injected effects; None means the real OCR and element extraction.
         page_roles_call (Callable | None): the vision check of the first pages, call(pdf, texts, image_dir) -> the document of
             page_roles_check.check_report; None keeps the roles of the script and says so in report_meta.json.
+        only (Iterable[str] | None): report ids to prepare again (2026-12-18, after the element finder was corrected);
+            every other report is left as it is. None prepares every PDF.
     Outputs:
-        list[dict]: one dict per PDF with 'report_id', 'pages' (count), 'empty_pages' (1-based numbers) and, for a
+        list[dict]: one dict per PDF (per report of `only` when it is given) with 'report_id', 'pages' (count), 'empty_pages' (1-based numbers) and, for a
         refused report, 'refused' (see _prepare_report).
         Side effects: writes ids.json and, per report, its page files, excluded folder, elements.json and
         report_meta.json in work_dir.
     Raises:
         PrepareError: when the work folder is not directly inside the reports folder, the id map is unreadable, the
-            configuration or a data file is incomplete, or a PDF cannot be read.
+            configuration or a data file is incomplete, a PDF cannot be read, or `only` names an id with no report.
         OcrPreflightError: when OCR cannot run for a language of the map (the message names the tool or the data).
     """
     _check_work_dir(reports_dir, work_dir)
@@ -1345,6 +1348,12 @@ def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None
             id_of_name[pdf_file.name] = report_id
             next_number += 1
         assignments.append((pdf_file, report_id))
+    if only is not None:
+        wanted = set(only)
+        unknown = sorted(wanted - {report_id for _pdf, report_id in assignments})
+        if unknown:
+            raise PrepareError("unknown report id " + ", ".join(unknown))
+        assignments = [(pdf_file, report_id) for pdf_file, report_id in assignments if report_id in wanted]
 
     try:
         hooks.preflight(_ocr_languages(context["ocr"]["language_codes"]))

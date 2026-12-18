@@ -532,6 +532,36 @@ class TestSectionPages(unittest.TestCase):
         self.assertIn("Gamma three", call.calls[0])
 
 
+class TestPromptName(unittest.TestCase):
+    """Plan 47 Task 2 (owner, 2026-12-18): a caller may name another prompt template, the revision of loop 2; the default
+    is the grade prompt. Fictitious text (R34)."""
+
+    def setUp(self):
+        self.ctx = make_ctx()
+        self.ctx.prompts["revise_item"] = ("Revise {{ITEM}} on {{SECTIONS}}. Levels: {{LEVELS}}. "
+                                           "Lang: {{LANGUAGE_OF_REPORT}}. Note: {{CALIBRATION_NOTE}}")
+        self.item = {"id": "I01", "title": "Intro", "max_points": 10}
+        self.pages = ["Alpha one text here.", "Beta two text here."]
+
+    def test_the_named_prompt_is_the_one_sent(self):
+        call = FakeCall([_rated([_present(page=1, quote="Alpha one text here")])])
+        grade_item(self.item, self.pages, call, self.ctx, "en", "", section_pages=[1], prompt_name="revise_item")
+        self.assertTrue(call.calls[0].startswith("Revise "))
+
+    def test_the_default_prompt_is_the_grade_prompt(self):
+        call = FakeCall([_rated([_present(page=1, quote="Alpha one text here")])])
+        grade_item(self.item, self.pages, call, self.ctx, "en", "", section_pages=[1])
+        self.assertTrue(call.calls[0].startswith("Grade "))
+
+    def test_an_unknown_prompt_name_is_a_named_error_and_no_call_is_made(self):
+        from ugs_text import PromptError
+        call = FakeCall([_rated([_present()])])
+        with self.assertRaises(PromptError) as raised:
+            grade_item(self.item, self.pages, call, self.ctx, "en", "", section_pages=[1], prompt_name="no_such_prompt")
+        self.assertIn("no_such_prompt", str(raised.exception))
+        self.assertEqual(call.calls, [])
+
+
 class TestPagesSent(unittest.TestCase):
     """Plan 43 task 1 (owner, 2026-12-07): a grade record names the pages shown to the model, so nothing has to be
     guessed about what the model saw. Fictitious text (R34)."""

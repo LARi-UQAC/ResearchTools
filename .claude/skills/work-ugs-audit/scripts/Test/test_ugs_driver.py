@@ -270,6 +270,20 @@ class TestUgsDriver(unittest.TestCase):
         self.assertEqual(self.ledger(), first)
         self.assertEqual(first.count("## R01"), 1)
 
+    def test_prepare_only_prepares_the_named_reports_again(self):
+        self.add_reports([9, 9])
+        self.prepare()
+        code, lines, _ = self.prepare(["--only", "R02"])
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, [{"report_id": "R02", "pages": 1, "step": "prepare", "status": "done"}])
+
+    def test_prepare_only_with_an_unknown_id_is_refused(self):
+        self.add_reports([9])
+        self.prepare()
+        code, _, output = self.prepare(["--only", "R09"])
+        self.assertEqual(code, 2)
+        self.assertIn("R09", output)
+
     def test_refused_prepare_is_not_marked_done(self):
         self.add_reports([9])
         make_report(self.reports / "student2.pdf", [{"text": "Zxq wvb plm kkr."}])

@@ -22,7 +22,7 @@ for _p in (_LOOP_ENGINEER_SCRIPTS, _LOOP_ENGINEER_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from ugs_text import StepContext, fill, page_blocks, prompt_section, select_pages
+from ugs_text import PromptError, StepContext, fill, page_blocks, prompt_section, select_pages
 from ugs_events import page_range
 from ugs_bridge import NotRun
 from ugs_config import default_path
@@ -1223,7 +1223,8 @@ def _grade_item(
     missing_max_chars: Optional[int] = None,
     settings: Optional[Dict[str, Any]] = None,
     section_pages: Optional[List[int]] = None,
-    sent: Optional[List[int]] = None
+    sent: Optional[List[int]] = None,
+    prompt_name: str = "grade_item"
 ) -> dict:
     """
     Purpose: Grade a single rubric item (the body of grade_item; `sent` receives the pages shown to the model).
@@ -1246,13 +1247,18 @@ def _grade_item(
             pages do not fit the window gives a not_run record `section_too_large`, never fewer pages. None keeps the
             earlier selection (the whole report when it fits, else the pages with a matching heading).
         sent: list of int or None - Filled in place with the 1-based pages shown to the model, empty when none was sent.
+        prompt_name: str - The template of ctx.prompts used for the question; the grade prompt by default, the revision
+            prompt of loop 2 (plan 47) otherwise. It must take the same five slots.
     Outputs:
         dict - The grade record: item_id, status, score, comment, evidence, missing, audit, flag, model_score,
             validation, attempts, level and elements.
     Raises:
         NotRun: If the model fails with an unretryable error (an unreachable daemon, for example).
+        PromptError: If ctx.prompts holds no template of the name prompt_name (R8: no silent fallback to another prompt).
     """
     item_id = item["id"]
+    if prompt_name not in ctx.prompts:
+        raise PromptError(f"unknown prompt '{prompt_name}'")
     if missing_max_chars is None:
         missing_max_chars = read_missing_max_chars(default_path())
     settings = read_grade_settings() if settings is None else settings
@@ -1261,7 +1267,7 @@ def _grade_item(
     budget_tokens = ctx.window_tokens - ctx.reserve_tokens
 
     # Estimate overhead: token count of filled prompt with empty sections
-    prompt_template = ctx.prompts["grade_item"]
+    prompt_template = ctx.prompts[prompt_name]
     overhead_prompt = fill(prompt_template, {
         "ITEM": _item_text(item),
         "SECTIONS": "",
@@ -1423,7 +1429,8 @@ def grade_item(
     report_id: Optional[str] = None,
     missing_max_chars: Optional[int] = None,
     settings: Optional[Dict[str, Any]] = None,
-    section_pages: Optional[List[int]] = None
+    section_pages: Optional[List[int]] = None,
+    prompt_name: str = "grade_item"
 ) -> dict:
     """
     Purpose: Grade a single rubric item and record the pages shown to the model (plan 43), so nothing about what the
@@ -1440,7 +1447,7 @@ def grade_item(
     """
     sent: List[int] = []
     record = _grade_item(item, pages, call, ctx, language, calibration_note, report_id, missing_max_chars, settings,
-                         section_pages, sent)
+                         section_pages, sent, prompt_name)
     record["pages_sent"] = list(sent)
     return record
 

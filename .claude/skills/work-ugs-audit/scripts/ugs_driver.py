@@ -574,11 +574,12 @@ def cmd_prepare(args, call, window, count) -> int:
         is not touched.
 
     Inputs:
-        args (Namespace): `reports`, `rubric`, `type`, `work`, `dry_run`
+        args (Namespace): `reports`, `rubric`, `type`, `work`, `dry_run`, and `only` (optional): a comma list of report
+            ids to prepare again, the others being left as they are
         call, window, count: injected model call, window and counter (tests), or None
 
     Outputs:
-        code (int): 0, after one JSON line per report.
+        code (int): 0, after one JSON line per report prepared.
 
     Raises:
         DriverError: a refusal. NotRun: the grader could not run (a text rubric).
@@ -600,7 +601,8 @@ def cmd_prepare(args, call, window, count) -> int:
         _emit({"dry_run": True, "step": "prepare", "reports": len([p for p in reports.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"])})
         return EXIT_OK
     try:
-        results = report_prepare.prepare(reports, work, page_roles_call=_page_roles_call(config, work, call))
+        only = [part.strip() for part in args.only.split(",") if part.strip()] if getattr(args, "only", None) else None
+        results = report_prepare.prepare(reports, work, page_roles_call=_page_roles_call(config, work, call), only=only)
     except (report_prepare.PrepareError, TablesError) as error:  # TablesError names the missing key (R3)
         raise DriverError(str(error)) from None
     work.mkdir(parents=True, exist_ok=True)
@@ -2233,6 +2235,8 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--rubric", required=True)
     prep.add_argument("--type", required=True)
     prep.add_argument("--work", default=None)
+    prep.add_argument("--only", default=None,
+                      help="a comma list of report ids to prepare again, for example R02,R07; default every report")
     run = sub.add_parser("run")
     run.add_argument("--work", required=True)
     run.add_argument("--reports", default=None, help="required unless --continue")

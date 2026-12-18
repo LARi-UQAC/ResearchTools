@@ -701,14 +701,14 @@ targets and, when out of band, offers a second loop that revises the first (owne
 nothing and revises the others with the whole batch in its context, the pages around each section and a text description of each
 picture, and a disagreement of the auditor goes once to the grader, which decides the final grade.
 
-The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch`, `status`, `auto`, `preflight` and `reopen`, each
+The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch`, `status`, `auto`, `preflight`, `reopen` and `annex`, each
 with `--dry-run` and `--json`. Exit codes: 0 done, 1 a model step could not run (resume later), 2 refusal, 3 batch out of band. The work
 folder is `_correction/`, inside the reports folder. Three model roles, `ugs-grader`, `ugs-auditor` and `ugs-vision`, are
 adopted once by the owner with `model_resolver.py --adopt-role <role> <tag> --reason "<measurement>"`; there is no
 fallback and no cloud grading. The `work-ugs-audit` agent drives the driver through the `/work-ugs-audit` command and
 reads only the rubric and the step ledger.
 
-**The two commands to know, in PowerShell or cmd** (from the folder `.claude/skills/work-ugs-audit/scripts` of the clone, or with its full path; no agent and no Claude session is needed):
+**The commands to know, in PowerShell or cmd** (from the folder `.claude/skills/work-ugs-audit/scripts` of the clone, or with its full path; no agent and no Claude session is needed):
 
 1. Start or resume the corrections of a folder of reports. Run the same line again after any stop, it resumes where it stopped:
 
@@ -726,8 +726,24 @@ reads only the rubric and the step ledger.
    ```
 
    Any other block of a ledger line (a figure, an audit, a model that was unreachable) is reopened with
-   `.\report-ugs-correction.bat run --work "C:\Courses\Reports2026\_corr" --continue --retry-blocked --plain`. After editing the annex of a
-   corrected report (`loop-1\R01\annex.html`), `.\report-ugs-correction.bat annex --work "C:\Courses\Reports2026\_corr" --report R01` puts it back.
+   `.\report-ugs-correction.bat run --work "C:\Courses\Reports2026\_corr" --continue --retry-blocked --plain`.
+
+3. Correct the annex of a report by hand and put it in place of the automatic one. The `assemble` step writes the annex of each
+   report as an HTML file beside its annotated PDF, `<work folder>\loop-1\R01\annex.html` (`loop-2` for a report corrected in the
+   second loop). Open that file in a text editor, change the text, save it, close the annotated PDF in your viewer, then run:
+
+   ```powershell
+   .\report-ugs-correction.bat annex --work "C:\Courses\Reports2026\_corr" --report R01
+   ```
+
+   The command makes no model call. It removes the old annex pages from a copy of `annotated.pdf`, lays out your HTML, appends it,
+   and the copy replaces `annotated.pdf` only when it is whole, so a failure leaves the report with its automatic annex. Windows
+   cannot replace a PDF that a viewer holds open, and the error says so. Three options: `--loop N` (default: the current loop, so
+   give `--loop 1` for a report corrected in the first loop once the second loop has started), `--html FILE` (lay out another
+   file, which then becomes `annex.html`), and `--dry-run` (check that the files are there and say where the annex starts,
+   write nothing). Edit after the last `assemble` of the report: a new `assemble` (after `elements` reopened it, for example)
+   writes the automatic annex again, in the PDF and over `annex.html`. Keep your own copy of the edited file and give it with
+   `--html` to put it back.
 
 **Files:** `.claude/skills/work-ugs-audit/SKILL.md`, `scripts/` (one module per step, `ugs_bridge.py`, `ugs_text.py`,
 `report_prepare.py`, `rubric_check.py`, `batch_stats.py`, `pdf_annotate.py`, `pdf_annex.py`, `ref_check.py`), `assets/`
@@ -786,11 +802,9 @@ refuses a report whose tables would change, because the page files hold their Ma
 now also holds a table with one row per equation (numbered, explained with its variables, text coherent), and the review gives
 the "Non" of the table citation table when it found a table wrong and the auditor confirmed it.
 
-The annex is also kept as a file you can edit. `assemble` writes `loop-N/R01/annex.html` (the annex as it was laid out) and
-`annex.json` (the page where the annex starts and its page count) beside `annotated.pdf`. Edit the HTML in a text editor, then
-run `ugs_driver.py annex --work DIR --report R01`: the old annex pages are removed from a copy of the annotated report, the
-edited annex is laid out and appended, and the copy replaces `annotated.pdf` only when it is whole. `--html FILE` uses another
-file. A new `assemble` rewrites `annex.html`, so edit after the last one. Every equation is also read by a second independent
+The annex is also kept as a file you can edit: `assemble` writes `loop-N/R01/annex.html` (the annex as it was laid out) and
+`annex.json` (the page where the annex starts and its page count) beside `annotated.pdf`, and command 3 above puts the
+edited file back. Every equation is also read by a second independent
 vision model chosen through the resolver role `ugs-equation-reader`, in addition to MinerU2.5, and the page text keeps a reading
 only when enough readers agree with the text layer (`equations.min_confirmations`, provisional).
 

@@ -112,6 +112,15 @@ Add `--only R03` for a single report and `--dry-run` to see what would be reopen
 `ugs_driver.py preflight --work $work --reports $reports` checks in seconds that every page fits the context window. The
 `.bat` cannot lift a block: it resumes, and a resume reuses the blocked records.
 
+To correct the annex of a report by hand, edit `<work folder>\loop-1\R01\annex.html` in a text editor, close the annotated PDF,
+then put your annex in place of the automatic one (no model call, and the report keeps its automatic annex if anything fails):
+
+```powershell
+.\report-ugs-correction.bat annex --work "<reports folder>\_correction" --report R01
+```
+
+Options and the rule to edit after the last `assemble` are in the [`work-ugs-audit`](06-skills.md) skill.
+
 **File:** `.claude/commands/work-ugs-audit.md`
 
 ## `/test [module]` — Run project tests

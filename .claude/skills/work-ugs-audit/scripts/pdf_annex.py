@@ -44,7 +44,8 @@ COLUMN_KEYS = ("item", "score", "status")
 PERCENT_TOTAL = 100
 # The detail keys crossref_checks writes (missing, out_of_order, repeated, skipped); the annex labels each one.
 CHECK_DETAIL_KEYS = ("missing", "out_of_order", "repeated", "skipped", "count", "declared", "extracted", "extra", "ids",
-                     "content_pages", "evaluated_pages", "not_evaluated", "language_missing")
+                     "content_pages", "evaluated_pages", "not_evaluated", "language_missing", "pages_checked", "visuals_added",
+                     "unconfirmed", "pages_not_run")
 # N7 (plan 20): the two wrong-title codes, each with its comment in annex_labels.json (title_kind_comments).
 TITLE_KIND_CODES = ("table_titled_figure", "figure_titled_table")
 # Plan 24 Task 3: the title placement check id and its three codes (title_placement_comments in annex_labels.json).
@@ -53,7 +54,9 @@ TITLE_PLACEMENT_CODES = ("figure_misplaced", "table_misplaced", "in_image")
 # N5: the count of a check is one whole number, not a list; it is printed as "<label> : <n>".
 COUNT_DETAIL_KEY = "count"
 # Plan 6 E2: the declared and extracted counts of a figure or table row are whole numbers too.
-WHOLE_COUNT_DETAIL_KEYS = (COUNT_DETAIL_KEY, "declared", "extracted", "content_pages", "evaluated_pages")
+WHOLE_COUNT_DETAIL_KEYS = (COUNT_DETAIL_KEY, "declared", "extracted", "content_pages", "evaluated_pages", "pages_checked",
+                           "visuals_added", "unconfirmed")
+FIGURE_CHECK_ID = "figure_check"  # the row of the vision validation of the pictures (plan 45)
 CHECK_STATUS_KEYS = (STATUS_OK, STATUS_NOT_OK, STATUS_NOT_APPLICABLE)
 
 # One placeholder: an upper-case name between double braces. Filled in a single pass (see build_html).
@@ -267,7 +270,7 @@ def _load_check_labels(block: dict, path: Path, where: str) -> dict:
         "checks_title": _require_text(block, "checks_title", path, where),
         "check_column": _require_text(block, "check_column", path, where),
         "numbers_column": _require_text(block, "numbers_column", path, where),
-        "check_values": _text_map(block, "check_values", path, where, tuple(CHECK_IDS) + (CITATION_CHECK_ID,) + tuple(COUNT_CHECK_IDS) + (APPENDIX_CHECK_ID, UNTITLED_CHECK_ID, TITLE_KIND_CHECK_ID, TITLE_PLACEMENT_CHECK_ID, PAGE_COVERAGE_CHECK_ID)),
+        "check_values": _text_map(block, "check_values", path, where, tuple(CHECK_IDS) + (CITATION_CHECK_ID,) + tuple(COUNT_CHECK_IDS) + (APPENDIX_CHECK_ID, UNTITLED_CHECK_ID, TITLE_KIND_CHECK_ID, TITLE_PLACEMENT_CHECK_ID, PAGE_COVERAGE_CHECK_ID, FIGURE_CHECK_ID)),
         "check_status_values": _text_map(block, "check_status_values", path, where, CHECK_STATUS_KEYS),
         "check_detail_values": _text_map(block, "check_detail_values", path, where, CHECK_DETAIL_KEYS),
         "excluded_reason_values": _text_map(block, "excluded_reason_values", path, where, None),

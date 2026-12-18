@@ -124,6 +124,8 @@ class FakeModel:
             return {"findings": [], "cohesion": "ok", "project_management": {"positive": [], "improve": []}}
         if {"findings", "coherence"} <= properties:
             return {"findings": [], "coherence": "sound", "explained": True}
+        if properties == {"confirmed", "visuals"}:  # plan 45: the figure check, a page with nothing missing
+            return {"confirmed": [], "visuals": []}
         if properties == {"verdicts"}:
             return {"verdicts": []}
         if properties == {"text"}:

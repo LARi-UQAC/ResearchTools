@@ -238,6 +238,26 @@ Local actions. While it runs, each local role emits action records built by `ugs
 the report id, the item id, a page range, the base name of an output file, a mark. No prompt, reply, quote or report
 text is recorded. `rt-observe` shows them as the steps of the role's lane.
 
+## Figure check (first phase of the step `figures`, plan 45)
+
+Owner, 2026-12-17: the script that finds the pictures can miss one (measured the same day: a page-background rectangle hid the
+pictures of three reports of a batch), an evaluation item may rest on that picture alone, so the local vision model must validate
+the work of PyMuPDF on every page, at the cost of slowness. Before the figures are judged, `figure_check.py` shows the vision
+role the image of EVERY page that is not excluded, text pages included, with the list of what the script found there (type, place
+as fractions of the page, title), and asks which listed elements it sees and which pictures are missing from the list. A picture
+it names becomes an element `found_by: vision` (id `F-uv01`, cropped from the page into `figures/untitled/`, no title, a caption
+only when a line of the page holds it exactly), then put through the rules of the preparation (`report_prepare.classify_added_elements`: an untitled picture whose OCR rebuilds a grid becomes a table drawn as an image `T-iv01`, and the title kind is decided as for any element), written once to `elements.json` with its `vision_id`, and the figures step judges it like any other. The text of a table read this way reaches the element and the review, not the pages already graded.
+A logo and a speck (under `figure_check.min_box_share` of the page) are ignored and counted, a box covered by an element of the
+script (`figure_check.overlap_max_share`) is a duplicate and the script's rectangle wins, and nothing the script found is ever
+removed: an element the model does not see is only counted as unconfirmed. An answer that stays unusable after
+`figure_check.retries` asks again makes the page `not_run` with its code, and the ledger line `figures` is blocked as
+`figure_check=<n>` with no figure judged: no page is skipped silently (R8). State in `loop-N/Rxx/figure_check.json` (per page
+status, numbers and ids), resumed page by page; a validated vision role is required, and `run --retry-blocked` asks the blocked
+pages again. The annex table of checks has one row (pages checked, pictures added, program elements not confirmed, pages not
+checked). Cost: one vision call per page, measured on the relaunch of the 6MIG841 batch (see the ledger of plan 45). Limit: a
+table or an equation drawn as an image that the script missed is added as a figure with `found_kind` naming what the model said,
+since the table and equation steps work from the script's own list.
+
 ## Technical review (step `review`, plan 44)
 
 Between the audit and the assembly. The grader role reads the pages of each item, a section cut into chunks when it does

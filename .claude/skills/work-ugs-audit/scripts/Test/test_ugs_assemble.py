@@ -1344,6 +1344,27 @@ class TestEquationTableDocument(unittest.TestCase):
         self.assertEqual(ugs_assemble.equation_table_document(None, None), {"rows": []})
 
 
+class TestFigureCheckRow(unittest.TestCase):
+    """Plan 45 Task 3: one row of the table of checks says how far the vision model validated the pictures the script found."""
+
+    STATE = {"complete": True, "pages": {}, "added": [{"element_id": "F-v01"}],
+             "counts": {"pages_done": 8, "not_run": 0, "added": 1, "duplicates": 2, "ignored": 0, "unconfirmed": 3}}
+
+    def test_a_complete_check_is_ok_with_its_numbers_only(self):
+        row = ugs_assemble.figure_check_row(self.STATE)
+        self.assertEqual(row, {"id": "figure_check", "status": "ok",
+                               "detail": {"pages_checked": 8, "visuals_added": 1, "unconfirmed": 3}})
+
+    def test_a_page_the_model_could_not_check_makes_the_row_not_ok_and_names_the_pages(self):
+        state = dict(self.STATE, complete=False, pages={"2": {"status": "not_run", "code": "invalid"}, "5": {"status": "done"}},
+                     counts=dict(self.STATE["counts"], not_run=1))
+        row = ugs_assemble.figure_check_row(state)
+        self.assertEqual((row["status"], row["detail"]["pages_not_run"]), ("not_ok", [2]))
+
+    def test_no_state_is_not_applicable(self):
+        self.assertEqual(ugs_assemble.figure_check_row(None), {"id": "figure_check", "status": "not_applicable", "detail": {}})
+
+
 class TestCitationModelVerdicts(unittest.TestCase):
     """2026-12-08: the figure step's model verdict on whether the text presents the figure feeds the Non of the
     citation table, only for a record written by the fixed step (it carries a citing_source)."""

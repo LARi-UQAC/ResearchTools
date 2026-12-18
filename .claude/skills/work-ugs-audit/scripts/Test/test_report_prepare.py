@@ -1305,6 +1305,64 @@ class RefreshElementsTests(unittest.TestCase):
         self.assertEqual(_snapshot(self.work), before)
 
 
+class ClassifyAddedElementsTests(unittest.TestCase):
+    """Plan 45: a picture the vision model found goes through the rules of the preparation, figure or table drawn as an image."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        make_report(self.reports / "report.pdf", [{"text": COVER_TEXT}, {"text": BODY_TEXT}, {"text": SIGNATURE_TEXT}])
+        prepare(self.reports, self.work, hooks=_hooks(find_elements=lambda pdf, folder, skip, overrides=None: []))
+        self.figures = self.work / "R01" / "figures"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def record(self, number=1):
+        name = f"F-uv{number:02d}"
+        (self.figures / "untitled").mkdir(parents=True, exist_ok=True)
+        (self.figures / "untitled" / f"{name}.png").write_bytes(b"png")
+        return {"element_id": name, "vision_id": name, "element_type": "figure", "page": 2, "rect": [100, 300, 400, 500],
+                "file": f"untitled/{name}.png", "title": None, "caption": "", "found_by": "vision"}
+
+    def classify(self, records, words=None):
+        hooks = report_prepare.PrepHooks(preflight=lambda languages: None, ocr_page=_no_ocr,
+                                         find_elements=lambda *a, **k: [], ocr_words=(lambda pdf, page, rect, lang: words or []))
+        return report_prepare.classify_added_elements(self.reports, self.work, "R01", records, hooks=hooks)
+
+    @staticmethod
+    def grid(rows, cols):
+        return [(100 + c * 100, 300 + r * 15, 140 + c * 100, 310 + r * 15, f"w{r}{c}", 0, 0, 0)
+                for r in range(rows) for c in range(cols)]
+
+    def test_a_picture_whose_ocr_rebuilds_a_grid_becomes_a_table_image_with_its_file_in_the_untitled_folder(self):
+        result = self.classify([self.record()], self.grid(3, 3))
+        self.assertEqual([(r["element_type"], r["element_id"], r["file"]) for r in result],
+                         [("table_image", "T-iv01", "untitled/T-iv01.png")])
+        self.assertTrue((self.figures / "untitled" / "T-iv01.png").is_file())
+        self.assertFalse((self.figures / "untitled" / "F-uv01.png").exists())
+        self.assertEqual(result[0]["vision_id"], "F-uv01")
+
+    def test_a_picture_with_no_grid_stays_a_figure_and_keeps_its_file(self):
+        result = self.classify([self.record()], [])
+        self.assertEqual([(r["element_type"], r["element_id"], r["file"]) for r in result],
+                         [("figure", "F-uv01", "untitled/F-uv01.png")])
+        self.assertTrue((self.figures / "untitled" / "F-uv01.png").is_file())
+
+    def test_a_table_image_never_overwrites_a_file_already_there(self):
+        (self.figures / "T-iv01.png").write_bytes(b"other")
+        result = self.classify([self.record()], self.grid(3, 3))
+        self.assertEqual((result[0]["element_type"], result[0]["status"]), ("figure", "untitled_name_taken"))
+        self.assertEqual((self.figures / "T-iv01.png").read_bytes(), b"other")
+
+    def test_an_unprepared_report_is_refused_by_its_id(self):
+        with self.assertRaises(PrepareError) as raised:
+            report_prepare.classify_added_elements(self.reports, self.work, "R09", [], hooks=_hooks())
+        self.assertIn("R09", str(raised.exception))
+
+
 def element_labels_markers():
     """
     Purpose: Load the shipped element markers for the in-image tests.

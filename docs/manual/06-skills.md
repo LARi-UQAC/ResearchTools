@@ -775,7 +775,7 @@ many were dropped or added. To apply this to a folder already prepared, run
 `.\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --relocate`, then your choices of
 `sections_owner.txt` apply again and the same command as before starts the corrections.
 
-Figures are found by a script, never by a model: the images and the drawings of each page are grouped and matched with a
+Figures are found by a script, and since 2026-12-17 the local vision model checks the script's work on every page that is not excluded, text pages included: it names any picture the script missed, which is then judged like any other, and a page it cannot check blocks the figures step by name (this costs one vision call per page and is accepted, because an item may rest on that picture alone). The script finds the figures first: the images and the drawings of each page are grouped and matched with a
 title such as "Figure 3". Since 2026-12-17 a single rectangle that covers almost the whole page (the page background of some
 exports) is ignored, because it used to merge with the pictures into one page-sized region that was dropped and left a report
 with no figure to judge. After a fix of this kind, `ugs_driver.py elements --work DIR --dry-run` says, as counts by type, what a

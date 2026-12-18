@@ -58,7 +58,8 @@ class TestRunReport(unittest.TestCase):
                        "items": [{"id": "I01", "title": "Item 1", "max_points": 10}]}
         self.ledger_path = self.work_dir / "ledger.md"
         self.ledger_path.write_text(add_report(new_ledger("Test Ledger"), "R01", ["I01"]), encoding="utf-8")
-        self.services = {"rubric": self.rubric, "entries": [], "criteria_doc": {}, "hints": {},
+        fit = {key: {"value": 100} for key in ("max_long_edge", "photo_colors", "jpeg_quality")}
+        self.services = {"rubric": self.rubric, "entries": [], "criteria_doc": {"extraction": fit}, "hints": {},
                          "vision_ok": True, "settings": {}}
         self.ctx = MagicMock()
         self.call = MagicMock()
@@ -347,7 +348,8 @@ class TestRunReport(unittest.TestCase):
         self.assertNotIn("SECRET", str(result))
         self.assertEqual(set(result), {"report_id", "status", "steps"})
 
-    def test_figure_step_passes_element_records_to_figures_report(self):
+    @patch("ugs_run.figure_check.check_report", return_value={"pages": {}, "added": [], "complete": True, "counts": {"not_run": 0}})
+    def test_figure_step_passes_element_records_to_figures_report(self, _check):
         records = [{"element_id": "F01", "element_type": "figure", "page": 1,
                     "rect": [72.0, 100.0, 500.0, 300.0], "file": "F01.png", "title": None, "legend": "",
                     "notes": [], "caption": "Figure 1: A fictitious plant.", "markdown": None}]
@@ -356,13 +358,92 @@ class TestRunReport(unittest.TestCase):
             self.run_it()
         self.assertEqual(mocks["figures"].call_args.kwargs["elements"], records)
 
-    def test_figure_step_reads_prepared_figures_folder(self):
+    @patch("ugs_run.figure_check.check_report", return_value={"pages": {}, "added": [], "complete": True, "counts": {"not_run": 0}})
+    def test_figure_step_reads_prepared_figures_folder(self, _check):
         (self.work_dir / "R01" / "elements.json").write_text("[]", encoding="utf-8")
         with self.steps() as mocks:
             self.run_it()
         report_dir = mocks["figures"].call_args.args[1]
         self.assertEqual(report_dir, self.work_dir / "R01")
         self.assertNotEqual(report_dir, self.work_dir / "loop-1" / "R01")
+
+    def write_elements(self, records):
+        (self.work_dir / "R01" / "elements.json").write_text(json.dumps(records), encoding="utf-8")
+
+    @staticmethod
+    def check_doc(added=(), not_run=0):
+        return {"pages": {}, "added": list(added), "complete": not_run == 0,
+                "counts": {"pages_done": 1, "not_run": not_run, "added": len(added), "duplicates": 0, "ignored": 0, "unconfirmed": 0}}
+
+    def test_the_figure_check_runs_first_and_its_pictures_join_the_element_list_the_figures_step_gets(self):
+        found = {"element_id": "F01", "element_type": "figure", "page": 1, "rect": [1, 2, 3, 4], "title": None}
+        added = {"element_id": "F-uv01", "element_type": "figure", "page": 1, "rect": [5, 6, 7, 8], "title": None,
+                 "found_by": "vision", "file": "untitled/F-uv01.png"}
+        self.write_elements([found])
+        with patch("ugs_run.figure_check.check_report", return_value=self.check_doc([added])) as check, \
+                patch("ugs_run.report_prepare.classify_added_elements", side_effect=lambda *args: args[3]) as rules, self.steps() as mocks:
+            result = self.run_it()
+        self.assertEqual(rules.call_args.args[3], [added])  # the rules of the preparation see only the new pictures
+        self.assertEqual(result["steps"]["figures"], "done")
+        self.assertEqual(check.call_args.args[1], [found])
+        self.assertEqual(check.call_args.args[2], [1])
+        self.assertEqual(mocks["figures"].call_args.kwargs["elements"], [found, added])
+        saved = json.loads((self.work_dir / "R01" / "elements.json").read_text(encoding="utf-8"))
+        self.assertEqual([record["element_id"] for record in saved], ["F01", "F-uv01"])
+        state = json.loads((self.work_dir / "loop-1" / "R01" / "figure_check.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["counts"]["added"], 1)
+
+    def test_a_page_the_model_could_not_check_blocks_the_figures_line_by_name_and_the_figures_are_not_judged(self):
+        self.write_elements([])
+        with patch("ugs_run.figure_check.check_report", return_value=self.check_doc(not_run=2)), self.steps() as mocks:
+            result = self.run_it()
+        self.assertEqual(result["steps"]["figures"], "blocked")
+        self.assertIn("- [!] figures - figure_check=2", self.ledger())
+        self.assertEqual(mocks["figures"].call_count, 0)
+        self.assertEqual(result["steps"]["audit"], "done")
+
+    def test_the_figure_check_is_not_run_without_a_validated_vision_role_or_an_element_file(self):
+        with patch("ugs_run.figure_check.check_report") as check, self.steps():
+            self.run_it()  # no elements.json
+            self.write_elements([])
+            self.services["vision_ok"] = False
+            self.run_it(loop=2)
+        self.assertEqual(check.call_count, 0)
+
+    def test_a_resume_gives_the_saved_state_and_a_picture_already_in_the_list_is_not_added_twice(self):
+        added = {"element_id": "F-uv01", "element_type": "figure", "page": 1, "rect": [5, 6, 7, 8], "title": None, "found_by": "vision"}
+        self.write_elements([added])
+        folder = self.work_dir / "loop-1" / "R01"
+        folder.mkdir(parents=True)
+        (folder / "figure_check.json").write_text(json.dumps(self.check_doc([added])), encoding="utf-8")
+        with patch("ugs_run.figure_check.check_report", return_value=self.check_doc([added])) as check, self.steps() as mocks:
+            self.run_it()
+        self.assertEqual(check.call_args.kwargs["state"]["added"], [added])
+        self.assertEqual(mocks["figures"].call_args.kwargs["elements"], [added])
+
+    def test_a_picture_the_rules_made_a_table_image_is_written_as_that_and_not_added_again_on_a_resume(self):
+        raw = {"element_id": "F-uv01", "vision_id": "F-uv01", "element_type": "figure", "page": 1, "rect": [5, 6, 7, 8], "title": None}
+        settled = dict(raw, element_id="T-iv01", element_type="table_image", file="untitled/T-iv01.png")
+        self.write_elements([])
+        with patch("ugs_run.figure_check.check_report", return_value=self.check_doc([raw])), \
+                patch("ugs_run.report_prepare.classify_added_elements", return_value=[settled]) as rules, self.steps():
+            self.run_it()
+            self.run_it(loop=2)
+        saved = json.loads((self.work_dir / "R01" / "elements.json").read_text(encoding="utf-8"))
+        self.assertEqual([(r["element_id"], r["element_type"]) for r in saved], [("T-iv01", "table_image")])
+        self.assertEqual(rules.call_count, 1)  # the second run finds the picture already in the list by its vision id
+
+    def test_the_excluded_pages_are_not_checked_and_every_other_page_is(self):
+        make_report(self.pdf_path, [{"text": "cover"}, {"text": "body"}, {"text": "more"}])
+        pages_dir = self.work_dir / "R01" / "pages"
+        for number in (2, 3):
+            (pages_dir / f"p{number:03d}.md").write_text(f"text {number}", encoding="utf-8")
+        (self.work_dir / "R01" / "report_meta.json").write_text(json.dumps({"language": "fr", "excluded_pages": [{"page": 1, "reason": "cover"}],
+                                                                              "front_roles": {"body_start": 1}}), encoding="utf-8")
+        self.write_elements([])
+        with patch("ugs_run.figure_check.check_report", return_value=self.check_doc()) as check, self.steps():
+            self.run_it()
+        self.assertEqual(check.call_args.args[2], [2, 3])
 
     def test_a_step_that_raised_is_retried_on_resume(self):
         with self.steps() as mocks:

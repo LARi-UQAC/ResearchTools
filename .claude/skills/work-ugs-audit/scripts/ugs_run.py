@@ -21,9 +21,11 @@ from ugs_audit import audit_report
 from ugs_sections import (build_headings, locate_sections, locate_uncovered, locate_uncovered_pages, apply_assignments, unresolved, needs_review,
                           uncovered_pages)
 from ugs_language import language_report
+import figure_check
 import front_pages
 import page_coverage
 import quote_match
+import report_prepare
 import review_checks
 import review_step
 import ugs_grade
@@ -634,8 +636,59 @@ def _figure_inputs(job: _Job) -> Tuple[Optional[List[Dict[str, Any]]], Path]:
     return load_elements(elements_path), prepared
 
 
+def _run_figure_check(job: _Job) -> Optional[int]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The first phase of the figures step (plan 45, owner 2026-12-17): the vision model looks at every page that is not
+        excluded, with the list of what the script found, and the pictures it names that the script missed join the element
+        list, so the figures step judges them like any other.
+
+    Details:
+        Skipped when the vision role is not validated (the figures line is blocked for that already) or when the report has
+        no element file. The state is saved after each page in `figure_check.json` of the loop, so a resume asks only the
+        pages not done. The pictures added are written once to the report's elements.json, never twice.
+
+    Inputs:
+        job (_Job): the shared state of the report.
+
+    Outputs:
+        Optional[int]: None when the check is complete or skipped, else the number of pages the model could not check.
+
+    Raises:
+        NotRun: the vision model could not be reached.
+        ValueError: a setting of the check or of the image size is missing (named).
+    --------------------------------------------------------------------------
+    """
+    prepared = job.work_dir / job.report_id
+    elements_path = prepared / load_config(default_config_path())[ELEMENTS_NAME_KEY]
+    if not job.services["vision_ok"] or not elements_path.exists():
+        return None
+    elements = load_elements(elements_path)
+    excluded = _excluded_pages(job)
+    pages = [number for number in range(1, len(job.pages) + 1) if number not in excluded]
+    state_path = job.loop_dir / figure_check.STATE_FILE
+    figures_folder = load_config(default_config_path())["reports.figures_folder"]
+    doc = figure_check.check_report(job.src_pdf, elements, pages, job.call_for("figures"), figure_check.read_settings(),
+                                    figure_check.fit_from(job.services["criteria_doc"]), prepared / "model_images",
+                                    prepared / figures_folder, state=_load_json(state_path),
+                                    on_page=lambda current: job.save(state_path, current))
+    job.save(state_path, doc)
+    known = {element.get("element_id") for element in elements} | {element.get("vision_id") for element in elements}
+    new = [record for record in doc["added"] if record["element_id"] not in known]
+    if new:
+        # The same rules as the preparation decide what each picture is (figure or table drawn as an image, title kind).
+        new = report_prepare.classify_added_elements(job.work_dir.parent, job.work_dir, job.report_id, new)
+        _write_json(elements_path, elements + new)
+    return None if doc["complete"] else doc["counts"]["not_run"]
+
+
 def _step_figures(job: _Job) -> str:
     """Figures: partial file saved and each figure line marked after each figure, then the `figures` line."""
+    unchecked = _run_figure_check(job)
+    if unchecked is not None:  # a page nobody looked at is a named block, never a smaller figure count (R8)
+        job.mark("figures", "!", f"figure_check={unchecked}")
+        return "blocked"
     figures_path = job.loop_dir / "figures.json"
     saved = _load_json(figures_path) or {}
     doc = {"report_id": job.report_id, "figures": list(saved.get("figures", [])),

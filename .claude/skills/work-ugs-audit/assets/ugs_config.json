@@ -408,6 +408,30 @@
     "value": 110,
     "provenance": "chosen by the session 2026-12-17: the resolution of the page image shown to the vision model to tell a heading from a body line; a heading is a large feature, lower than the 150 dpi of the equation pages"
   },
+  "figure_check.dpi": {
+    "value": 130,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the resolution of the page image shown to the vision model to find a picture the script missed; a picture is a large feature, so a little above the 110 dpi of the headings"
+  },
+  "figure_check.crop_dpi": {
+    "value": 150,
+    "provenance": "taken from equations.dpi (plan 44, pdf2md skill): the resolution at which a picture the model found is cropped from its page for the figure step"
+  },
+  "figure_check.overlap_max_share": {
+    "value": 0.5,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the share of a box the model names that an element the script found may cover before the box is the same picture; the script's own rectangle wins"
+  },
+  "figure_check.pad_fraction": {
+    "value": 0.01,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the margin, as a fraction of the page, added around a box the model names, since a model places a box a little tight"
+  },
+  "figure_check.min_box_share": {
+    "value": 0.005,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the share of the page area under which a named box is a speck or a bullet, not a picture, and is ignored and counted"
+  },
+  "figure_check.retries": {
+    "value": 2,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): asks again after an unusable answer; after them the page is not run and the step is blocked by name, never skipped (R8, R10)"
+  },
   "sections.uncovered_text_chars": {
     "value": 6000,
     "provenance": "chosen by the session 2026-12-17 (owner: pages no item holds are recognised by their words, not only by a heading): the characters of text shown to the model for one run of pages no item section holds, shared between its pages; about 1500 tokens, far under the grader window. Not measured"

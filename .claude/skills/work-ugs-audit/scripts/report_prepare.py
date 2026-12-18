@@ -1061,7 +1061,8 @@ def _check_work_dir(reports_dir: Path, work_dir: Path) -> None:
 
 
 def _find_report_elements(pdf_file: Path, report_dir: Path, settings: dict, context: dict, hooks: PrepHooks,
-                          language: str, skip_pages: List[int], declared: Dict[str, Any]) -> tuple:
+                          language: str, skip_pages: List[int], declared: Dict[str, Any],
+                          found: Optional[List[Dict[str, Any]]] = None) -> tuple:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -1082,9 +1083,11 @@ def _find_report_elements(pdf_file: Path, report_dir: Path, settings: dict, cont
         language (str): the report language, "fr" or "en".
         skip_pages (List[int]): the 1-based pages left out (excluded and front pages).
         declared (Dict[str, Any]): the declared counts of front_matter.declared_counts.
+        found (List[dict] | None): records found by the vision model after the search; when given, no search is made and the
+            same classification rules are applied to them, their files being in the figures folder of the report.
 
     Outputs:
-        tuple: (the element records, the attempts of the count loop).
+        tuple: (the element records, the attempts of the count loop; none for `found`).
 
     Raises:
         PrepareError: a table-image setting is missing, the Tesseract codes are unknown, or the extraction fails.
@@ -1137,15 +1140,38 @@ def _find_report_elements(pdf_file: Path, report_dir: Path, settings: dict, cont
         return _classify_untitled_records(records, folder, pdf_file, ocr_words, tesseract_language,
                                           image_settings, untitled_rows, untitled_cols)
 
+    def settle(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Purpose: Decide the title kind of the final records, then read the tables drawn as images.
+        Inputs:
+            records (list[dict]): the final records of the search.
+        Outputs:
+            list[dict] - the records, with title_kind_mismatch and the table-image Markdown set.
+        Raises:
+            PrepareError: when the Tesseract codes are unknown.
+        """
+        records = _decide_title_kinds(records, pdf_file, _memoized_page_ocr(hooks.ocr_words), tesseract_language,
+                                      image_settings, titled_rows, titled_cols, untitled_rows, untitled_cols,
+                                      titled_words, titled_text_share, text_min_chars)  # review A: final records only; D and 6: the keys
+        return _read_table_images(records, pdf_file, memo_hooks, language, context["ocr"]["language_codes"], image_settings)
+
+    if found is not None:
+        # Pictures the vision model found after the search (plan 45): the same rules decide whether each is a figure or a
+        # table drawn as an image, and the title kind is decided the same way, with no new search.
+        figures_dir = report_dir / settings["reports.figures_folder"]
+        elements = settle(classify(found, figures_dir))
+        for record in elements:  # an element with no title keeps its file in the untitled folder, as after a search
+            if record.get("title") is None and record.get("file") and not str(record["file"]).startswith(UNTITLED_FOLDER + "/"):
+                source = figures_dir / record["file"]
+                if source.exists():
+                    (figures_dir / UNTITLED_FOLDER).mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(source), str(figures_dir / UNTITLED_FOLDER / source.name))
+                record["file"] = f"{UNTITLED_FOLDER}/{source.name}"
+        return elements, []
     elements, figure_attempts = _extract_elements_with_loop(pdf_file, report_dir, settings["reports.figures_folder"],
                                                             skip_pages, memo_hooks, declared["declared_figures"],
                                                             classify=classify, declared=declared)
-    elements = _decide_title_kinds(elements, pdf_file, _memoized_page_ocr(hooks.ocr_words), tesseract_language,
-                                   image_settings, titled_rows, titled_cols, untitled_rows, untitled_cols,
-                                   titled_words, titled_text_share, text_min_chars)  # review A: final records only; D and 6: the keys
-    elements = _read_table_images(elements, pdf_file, memo_hooks, language, context["ocr"]["language_codes"],
-                                  image_settings)
-    return elements, figure_attempts
+    return settle(elements), figure_attempts
 
 
 def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: dict, context: dict,
@@ -1397,6 +1423,56 @@ def refresh_elements(reports_dir: Path, work_dir: Path, report_id: str, hooks: O
                      **count_check.compare_counts(declared, new)})
         _write_atomic(meta_path, json.dumps(meta, indent=2, ensure_ascii=False))
     return result
+
+
+def classify_added_elements(reports_dir: Path, work_dir: Path, report_id: str, records: List[Dict[str, Any]],
+                            hooks: Optional[PrepHooks] = None) -> List[Dict[str, Any]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Apply the rules of the preparation to pictures the vision model found after the search (plan 45): an untitled
+        picture whose OCR rebuilds a grid becomes a table drawn as an image, and the title kind is decided as for any other
+        element, so a picture the script missed is not treated differently from one it found.
+
+    Details:
+        The files of the records are in the figures folder of the report (untitled/F-uvNN.png). A table image takes the id
+        T-ivNN and its file is moved beside the other untitled ones; a target file that exists is never overwritten, the
+        record stays a figure with a fixed status. The page files are not rewritten, so the text of a table read this way
+        reaches the element and the review but not the pages that were already graded.
+
+    Inputs:
+        reports_dir (Path): the folder holding the PDF reports.
+        work_dir (Path): the work folder, directly inside the reports folder.
+        report_id (str): the id of the prepared report.
+        records (List[dict]): the records of the pictures found by the model (found_by vision).
+        hooks (PrepHooks | None): the injected effects; None means the real OCR.
+
+    Outputs:
+        List[dict]: the records after the rules, in the same order.
+
+    Raises:
+        PrepareError: the report is not prepared or its PDF is missing, or an OCR setting is unknown.
+    --------------------------------------------------------------------------
+    """
+    _check_work_dir(reports_dir, work_dir)
+    _route_library_messages()
+    settings = _load_settings()
+    context = _load_context()
+    if hooks is None:
+        hooks = _default_hooks(settings["text.ocr_dpi"])
+    ids = _load_ids(work_dir / IDS_FILE_NAME)
+    if report_id not in ids:
+        raise PrepareError(f"{report_id} is not a prepared report of this work folder")
+    pdf_file = reports_dir / ids[report_id]
+    if not pdf_file.is_file():
+        raise PrepareError(f"the PDF of {report_id} is missing from the reports folder")
+    try:
+        language = json.loads((work_dir / report_id / settings["reports.meta_file_name"]).read_text(encoding="utf-8"))["language"]
+    except (OSError, ValueError, KeyError) as error:
+        raise PrepareError(f"{report_id} was not prepared: its meta file is unreadable") from error
+    elements, _attempts = _find_report_elements(pdf_file, work_dir / report_id, settings, context, hooks, language, [], {},
+                                                found=records)
+    return elements
 
 
 def skipped_count(reports_dir: Path) -> int:

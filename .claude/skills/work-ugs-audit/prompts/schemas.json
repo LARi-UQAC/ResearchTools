@@ -706,5 +706,65 @@
         }
       }
     }
+  },
+  "figure_check": {
+    "type": "object",
+    "required": [
+      "confirmed",
+      "visuals"
+    ],
+    "properties": {
+      "confirmed": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "visuals": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "box",
+            "caption",
+            "reason"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "chart",
+                "diagram",
+                "screenshot",
+                "drawing",
+                "table_image",
+                "equation_image",
+                "logo",
+                "other"
+              ]
+            },
+            "box": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "caption": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
   }
 }

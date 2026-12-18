@@ -454,6 +454,21 @@ class TestCitationTables(unittest.TestCase):
             pdf_annex.render_citation_tables(self.DOC, labels)
 
 
+class TestFigureCheckRowInTheAnnex(unittest.TestCase):
+    """Plan 45 Task 3: the row of the figure check prints its numbers with a label in each language."""
+
+    CHECKS = [{"id": "figure_check", "status": "not_ok",
+               "detail": {"pages_checked": 8, "visuals_added": 1, "unconfirmed": 3, "pages_not_run": [2]}}]
+
+    def test_the_row_and_its_numbers_are_labelled_in_french_and_in_english(self):
+        french = pdf_annex.render_checks(self.CHECKS, pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "fr"))
+        english = pdf_annex.render_checks(self.CHECKS, pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "en"))
+        self.assertIn("Pages vérifiées", french)
+        self.assertIn("Pages checked", english)
+        self.assertIn("8", french)
+        self.assertIn("2", english)
+
+
 class TestEquationTable(unittest.TestCase):
     """Plan 44 Task 8b (owner, 2026-12-08): the fourth validation table lists every equation, numbered or not, explained
     with its variables or not, text coherent or not; Non in the last two columns is the model's alone."""

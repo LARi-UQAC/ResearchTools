@@ -99,7 +99,8 @@
       "untitled_elements": "Éléments sans titre (figures ou tableaux non légendés)",
       "title_kind": "Titre conforme au type d'élément (figure ou tableau)",
       "title_placement": "Titres placés selon la règle (figure : centré dessous ; tableau : à gauche dessus)",
-      "page_coverage": "Pages utilisées dans l'évaluation"
+      "page_coverage": "Pages utilisées dans l'évaluation",
+      "figure_check": "Images trouvées par le programme et validées par le modèle de vision (toutes les pages)"
     },
     "check_status_values": {
       "ok": "Conforme",
@@ -119,7 +120,11 @@
       "content_pages": "Pages de contenu",
       "evaluated_pages": "Pages évaluées",
       "not_evaluated": "Pages non évaluées",
-      "language_missing": "Pages sans correction de langue"
+      "language_missing": "Pages sans correction de langue",
+      "pages_checked": "Pages vérifiées",
+      "visuals_added": "Images ajoutées par le modèle",
+      "unconfirmed": "Éléments du programme non confirmés",
+      "pages_not_run": "Pages non vérifiées"
     },
     "excluded_reason_values": {
       "cover": "page couverture",
@@ -263,7 +268,8 @@
       "untitled_elements": "Elements without a title (unlabelled figures or tables)",
       "title_kind": "Title matches the element type (figure or table)",
       "title_placement": "Titles placed by the rule (figure: centered below; table: left-aligned above)",
-      "page_coverage": "Pages used in the evaluation"
+      "page_coverage": "Pages used in the evaluation",
+      "figure_check": "Pictures found by the program and validated by the vision model (every page)"
     },
     "check_status_values": {
       "ok": "Passed",
@@ -283,7 +289,11 @@
       "content_pages": "Content pages",
       "evaluated_pages": "Pages evaluated",
       "not_evaluated": "Pages not evaluated",
-      "language_missing": "Pages with no language check"
+      "language_missing": "Pages with no language check",
+      "pages_checked": "Pages checked",
+      "visuals_added": "Pictures added by the model",
+      "unconfirmed": "Program elements not confirmed",
+      "pages_not_run": "Pages not checked"
     },
     "excluded_reason_values": {
       "cover": "cover page",

@@ -58,7 +58,7 @@ def check_scores(rubric: dict, grade: dict) -> None:
         raise ScoreNotReproduced("stored score not reproduced for items: " + ", ".join(differing)
                                  + "; remedy: " + ScoreNotReproduced.REMEDY)
 from pdf_annotate import annotate
-from pdf_annex import render_language_count, render_equation_table
+from pdf_annex import render_language_count, render_equation_table, FIGURE_CHECK_ID
 from pdf_annex import render_review, AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, render_citation_tables, item_comment
 from ref_check import check_all, _default_resolver
 from ugs_text import REF_HEADING_RE, split_body_and_references
@@ -378,6 +378,26 @@ def page_coverage_row(document: Optional[dict]) -> dict:
     if language and (language["not_run"] or language["missing"]):
         detail["language_missing"] = sorted(set(language["not_run"]) | set(language["missing"]))
     return {"id": page_coverage.PAGE_COVERAGE_CHECK_ID, "status": "ok" if document["complete"] else "not_ok", "detail": detail}
+
+
+def figure_check_row(state: Optional[dict]) -> dict:
+    """
+    Purpose: Build the row of the table of checks that says how far the vision model validated the work of the script on the
+        pictures of the report (plan 45): the pages checked, the pictures it added, the script elements it did not confirm and
+        the pages it could not check.
+    Inputs:
+        state: Optional[dict] - figure_check.json of the loop, None when the check did not run (no validated vision role).
+    Outputs:
+        dict: id, status (ok when every page was checked, not_ok when one was not, not_applicable without a state) and the
+        numbers: pages_checked, visuals_added, unconfirmed and, when a page was not checked, pages_not_run.
+    """
+    if state is None:
+        return {"id": FIGURE_CHECK_ID, "status": "not_applicable", "detail": {}}
+    counts = state["counts"]
+    detail = {"pages_checked": counts["pages_done"], "visuals_added": counts["added"], "unconfirmed": counts["unconfirmed"]}
+    if not state["complete"]:
+        detail["pages_not_run"] = sorted(int(number) for number, page in state["pages"].items() if page["status"] == "not_run")
+    return {"id": FIGURE_CHECK_ID, "status": "ok" if state["complete"] else "not_ok", "detail": detail}
 
 
 def page_coverage_error_row(error: "page_coverage.PageNotSentError") -> dict:
@@ -1333,6 +1353,8 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     checks.append(title_kind_row(figures_data))
     checks.append(title_placement_row(elements))  # plan 24 task 3
     checks.append(page_coverage_error_row(coverage_error) if coverage_error else page_coverage_row(coverage))  # plan 43 task 4
+    figure_check_path = report_dir / "figure_check.json"  # plan 45: the vision validation of the pictures
+    checks.append(figure_check_row(json.loads(figure_check_path.read_text(encoding="utf-8")) if figure_check_path.is_file() else None))
     checks.append(appendix_row(pages, report_meta))
     _atomic_write_text(report_dir / CHECKS_FILE_NAME, json.dumps(checks, indent=2))
     body_start = ((report_meta.get("front_roles") or {}).get("body_start") or 1) if isinstance(report_meta, dict) else 1

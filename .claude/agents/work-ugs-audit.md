@@ -43,7 +43,10 @@ into ids and pages, takes the rubric as the professor wrote it (a Markdown grid 
 by the code and every section keeps its exact text, so nothing is shortened) and writes the ledger. Say how many
 reports and rubric items there are, from the JSON lines, and go straight on: the professor gives the rubric and
 there is no confirmation step. A `rubric_model_split` warning line means the model had to split an unnumbered
-rubric; say so in the result. A refusal (exit 2) names its reason: relay it and stop.
+rubric; say so in the result. A refusal (exit 2) names its reason: relay it and stop. On a real run the prepare line of each report also
+carries `page_roles` (the vision model says what each first page is, with no threshold: `first_content`, the number of pages it checked and
+the pages where it differs from the script). Report those numbers. A report with `status` `not_run` or no `page_roles` key kept the script's
+roles (the vision role was not validated or a page could not be read): say so and name the report.
 
 **Step 2 - Vision probe.** Run the vision probe for the vision role (`vision_probe.py`) on an image of a
 figure whose printed words are known, with an expected file `{"kind": ..., "words": [...]}`. It works for any

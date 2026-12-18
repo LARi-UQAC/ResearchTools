@@ -36,7 +36,9 @@ from ugs_grade import normalize_rubric
 import rubric_split
 from ugs_run import STEPS, DEFAULT_LANGUAGE, run_report, prepare_report_sections
 import formula_ocr
+import figure_check
 import page_coverage
+import page_roles_check
 import page_scope
 import pdf_annex
 import ugs_assemble
@@ -519,6 +521,46 @@ def _prepare_token_warnings(config: dict, work: Path, results: list, rubric: dic
              f"{check['limit']} one page may take (window {ctx.window_tokens}); it cannot be graded as it is")
 
 
+def _page_roles_call(config: dict, work: Path, call: Optional[Callable]) -> Optional[Callable]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Build the vision check of the first pages of a report for a real preparation (owner, 2026-12-18: the model, not a
+        threshold, says where the content begins). The vision role is probed first, once per work folder, and the check is
+        offered only when the probe succeeded.
+
+    Inputs:
+        config (dict): the driver configuration.
+        work (Path): the work folder, created here because the probe verdict lives in it.
+        call (Callable | None): the injected model call of a test; a test never reaches a model, so None is returned for it.
+
+    Outputs:
+        Callable | None: call(pdf_path, texts, image_dir) -> the document of page_roles_check.check_report, or None for an
+            injected call or a vision role that is not validated (a failed probe is printed, the report keeps the script's
+            roles and says so in its metadata and the run line).
+
+    Raises:
+        DriverError: the vision probe fixture is missing (run_vision_probe).
+        ValueError: a setting of the check or of the image size is missing (named).
+    --------------------------------------------------------------------------
+    """
+    if call is not None:
+        return None
+    work.mkdir(parents=True, exist_ok=True)
+    status, reason = run_vision_probe(work)
+    if status == "failed":
+        _emit({"step": "vision_probe", "status": "failed", "reason": reason})
+        return None
+    model_call, _window, _count = _inputs(None, None, None, config, work)
+    settings = page_roles_check.read_settings()
+    fit = figure_check.fit_from(load_criteria(CRITERIA_FILE))
+
+    def check(pdf_path: Path, texts: List[str], image_dir: Path) -> Dict[str, Any]:
+        return page_roles_check.check_report(pdf_path, texts, lambda prompt, schema, images=None: model_call("vision", prompt, schema, images),
+                                             settings, fit, image_dir)
+    return check
+
+
 def cmd_prepare(args, call, window, count) -> int:
     """
     --------------------------------------------------------------------------
@@ -558,7 +600,7 @@ def cmd_prepare(args, call, window, count) -> int:
         _emit({"dry_run": True, "step": "prepare", "reports": len([p for p in reports.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"])})
         return EXIT_OK
     try:
-        results = report_prepare.prepare(reports, work)
+        results = report_prepare.prepare(reports, work, page_roles_call=_page_roles_call(config, work, call))
     except (report_prepare.PrepareError, TablesError) as error:  # TablesError names the missing key (R3)
         raise DriverError(str(error)) from None
     work.mkdir(parents=True, exist_ok=True)
@@ -580,7 +622,10 @@ def cmd_prepare(args, call, window, count) -> int:
             _emit({"report_id": result["report_id"], "step": "prepare", "status": "refused",
                    "reason": result["refused"]})
         else:
-            _emit({"report_id": result["report_id"], "pages": result["pages"], "step": "prepare", "status": "done"})
+            line = {"report_id": result["report_id"], "pages": result["pages"], "step": "prepare", "status": "done"}
+            if result.get("page_roles", {}).get("status", "not_applicable") != "not_applicable":
+                line["page_roles"] = result["page_roles"]  # numbers only: where the content begins, the pages that changed
+            _emit(line)
         for warning in result.get("warnings", []):  # owner, 2026-12-06: a converted page that does not match its PDF
             _emit({"report_id": result["report_id"], "step": "page_check", "status": "warning", **warning})
             _say("Warning: " + page_check.warning_text(result["report_id"], warning))

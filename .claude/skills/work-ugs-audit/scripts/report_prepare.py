@@ -35,6 +35,7 @@ import front_pages  # noqa: E402
 import md_tables  # noqa: E402
 import page_check  # noqa: E402
 import page_roles  # noqa: E402
+import page_roles_check  # noqa: E402
 import text_quality  # noqa: E402
 import ugs_config  # noqa: E402
 from figure_extract import ELEMENT_SETTING_KEYS, _element_id, extract_elements  # noqa: E402
@@ -105,6 +106,9 @@ class PrepHooks:
     ocr_page: Callable[[Path, int, str], str]
     find_elements: Callable[[Path, Path, List[int]], List[Dict[str, Any]]]
     ocr_words: Optional[Callable[[Path, int, Sequence[float], str], List[tuple]]] = None
+    # The vision model that says what each first page is (page_roles_check); None when no validated vision role is at hand,
+    # and the report keeps the roles of the script, which the run line and the annex then say were not validated.
+    page_roles: Optional[Callable[[Path, List[str], Path], Dict[str, Any]]] = None
 
 
 def _is_pdf(file_path: Path) -> bool:
@@ -1225,9 +1229,22 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
 
     small_images = page_roles.small_image_counts(pdf_file, settings["pages.small_image_max_area_ratio"])
     excluded = page_roles.excluded_pages(new_texts, small_images, context["markers"])
-    reasons = {entry["page"]: entry["reason"] for entry in excluded}
     try:
         front_roles = front_pages.find_front_roles(new_texts, language, context["front_matter"], small_images)
+    except front_pages.FrontMatterConfigError as error:
+        raise PrepareError(str(error)) from None
+    # Owner, 2026-12-18: no threshold decides where the content begins. The script's roles are a first reading; the vision model
+    # looks at the pages from page 1 and names each one, and its answer replaces the script's before anything uses them.
+    script_roles, script_excluded = front_roles, excluded
+    page_check_doc, changed = None, []
+    if hooks.page_roles is not None:
+        page_check_doc = hooks.page_roles(pdf_file, new_texts, report_dir / "model_images")
+        front_roles, excluded, changed = page_roles_check.settle(page_check_doc, front_roles, excluded, len(new_texts))
+        _write_atomic(report_dir / page_roles_check.STATE_FILE, json.dumps(
+            {**page_check_doc, "script_front_roles": script_roles, "script_excluded": script_excluded, "changed": changed},
+            indent=2, ensure_ascii=False))
+    reasons = {entry["page"]: entry["reason"] for entry in excluded}
+    try:
         declared = front_matter.declared_counts(new_texts, front_roles, language, context["front_matter"])
     except front_pages.FrontMatterConfigError as error:
         raise PrepareError(str(error)) from None
@@ -1271,13 +1288,16 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
     meta = {"language": language, "excluded_pages": excluded, "text_quality": quality,
             "page_warnings": page_warnings,
             "tables_dropped": _tables_dropped(report_dir),
-            "unreadable_pages": unreadable_pages, "front_roles": front_roles, **declared,
+            "unreadable_pages": unreadable_pages, "front_roles": front_roles,
+            "page_roles_check": page_roles_check.summary_row(page_check_doc, changed), **declared,
             "figure_attempts": figure_attempts, **count_check.compare_counts(declared, elements)}
     _write_atomic(report_dir / settings["reports.meta_file_name"], json.dumps(meta, indent=2, ensure_ascii=False))
-    return {"report_id": report_id, "pages": len(texts), "empty_pages": empty_pages, "warnings": page_warnings}
+    return {"report_id": report_id, "pages": len(texts), "empty_pages": empty_pages, "warnings": page_warnings,
+            "page_roles": meta["page_roles_check"]}
 
 
-def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None) -> list[dict]:
+def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None,
+            page_roles_call: Optional[Callable[[Path, List[str], Path], Dict[str, Any]]] = None) -> list[dict]:
     """
     Purpose: Give every PDF of the reports folder a stable id and prepare its pages, metadata and elements.
     Details: Ids follow the sorted file names. A rerun keeps the ids already given, and a report added later takes
@@ -1287,6 +1307,8 @@ def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None
         reports_dir (Path): the folder holding the PDF reports.
         work_dir (Path): the work folder, directly inside the reports folder.
         hooks (PrepHooks | None): the injected effects; None means the real OCR and element extraction.
+        page_roles_call (Callable | None): the vision check of the first pages, call(pdf, texts, image_dir) -> the document of
+            page_roles_check.check_report; None keeps the roles of the script and says so in report_meta.json.
     Outputs:
         list[dict]: one dict per PDF with 'report_id', 'pages' (count), 'empty_pages' (1-based numbers) and, for a
         refused report, 'refused' (see _prepare_report).
@@ -1305,6 +1327,8 @@ def prepare(reports_dir: Path, work_dir: Path, hooks: Optional[PrepHooks] = None
     id_digits = settings["reports.id_digits"]
     if hooks is None:
         hooks = _default_hooks(settings["text.ocr_dpi"])
+    if page_roles_call is not None:
+        hooks = dataclasses.replace(hooks, page_roles=page_roles_call)
 
     ids_file = work_dir / IDS_FILE_NAME
     ids = _load_ids(ids_file)

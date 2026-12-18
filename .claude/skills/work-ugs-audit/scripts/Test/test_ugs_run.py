@@ -445,6 +445,24 @@ class TestRunReport(unittest.TestCase):
             self.run_it()
         self.assertEqual(check.call_args.args[2], [2, 3])
 
+    def test_the_lines_of_a_contents_block_on_a_content_page_are_not_sent_to_the_language_step(self):
+        # Owner, 2026-12-18: half a page of contents above the text is not the student's writing.
+        (self.work_dir / "R01" / "pages" / "p001.md").write_text(
+            "Title\nContents\n1 Intro ..... 2\n2 Method ..... 4\nThe report begins here.", encoding="utf-8")
+        (self.work_dir / "R01" / "report_meta.json").write_text(json.dumps({
+            "language": "fr", "excluded_pages": [],
+            "front_roles": {"body_start": 1, "inline_contents": {"1": {"first": "Contents", "last": "2 Method ..... 4"}}}}),
+            encoding="utf-8")
+        with self.steps() as mocks:
+            self.run_it()
+        sent = mocks["language"].call_args.args[0]
+        self.assertEqual(sent[0].split("\n"), ["Title", "", "", "", "The report begins here."])
+
+    def test_a_page_without_a_contents_block_reaches_the_language_step_whole(self):
+        with self.steps() as mocks:
+            self.run_it()
+        self.assertEqual(mocks["language"].call_args.args[0], ["text on page 1"])
+
     def test_a_step_that_raised_is_retried_on_resume(self):
         with self.steps() as mocks:
             mocks["audit"].side_effect = TypeError("Something went wrong")

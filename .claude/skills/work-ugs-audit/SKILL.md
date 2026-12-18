@@ -258,6 +258,30 @@ checked). Cost: one vision call per page, measured on the relaunch of the 6MIG84
 table or an equation drawn as an image that the script missed is added as a figure with `found_kind` naming what the model said,
 since the table and equation steps work from the script's own list.
 
+## Page roles check (preparation, before the search for pictures and tables, plan 46)
+
+Owner, 2026-12-18: some reports open with a presentation page, some with a table of contents (titled `Table des matières` or
+`Sommaire`), some with lists of figures and of tables, some begin directly on the first page of content, and one carries half a
+page of contents above the text. Measured the same day on nine reports: the rules of the script (`front_pages.py`, `page_roles.py`:
+marker words, a word count, the 40 first characters of a page) graded the presentation, contents or list page as content in four
+of them. The owner ruled that no threshold decides where the content begins, so the local vision model decides. During the
+preparation, `page_roles_check.py` shows the vision role the image of each page from page 1, with its text layer so that it can
+copy a line exactly, and asks what the page is: `cover`, `version_signature`, `table_of_contents`, `list_of_figures`,
+`list_of_tables` (a page may be several lists), `executive_summary` (only when headed as one: a plain `Sommaire` is a contents
+page) or `content`. It stops at the first page it calls content, which is where the content begins; the grid decides whether an
+executive summary is evaluated, the check only names the role. The roles of the model replace the ones of the script before the
+page files are written and the elements are searched (a cover or a signature page is excluded, the other front pages need no
+item); the script's roles are kept in `page_roles.json` of the report with the pages where the two differ. A content page that also
+holds a contents block (half a page of contents then the text) is declared by the model with the first and last line of the block,
+and the block is kept only when both lines are found in the page AND an independent second question, on the text of the block
+alone, says it is a list of titles each followed by a page number: measured 2026-12-18, asked once, the model gave the first and
+the last line of a whole page of ordinary text for two reports that have no contents, so a single declaration is never trusted.
+The lines of a confirmed block are not sent to the language step. The check runs only on a real run whose vision role passed the
+probe (`run_vision_probe` is now also called by `prepare`); otherwise the report keeps the roles of the script and `report_meta.json`
+says `page_roles_check: not_applicable`, and a page the model could not answer after `page_roles_check.retries` asks again ends the
+check as `not_run` with the roles of the script kept (R8: said, never silent). The prepare line of a report carries
+`page_roles` (status, `first_content`, `pages_checked`, `changed`), numbers only.
+
 ## Technical review (step `review`, plan 44)
 
 Between the audit and the assembly. The grader role reads the pages of each item, a section cut into chunks when it does

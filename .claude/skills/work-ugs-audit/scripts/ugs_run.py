@@ -22,6 +22,7 @@ from ugs_sections import (build_headings, locate_sections, locate_uncovered, loc
                           uncovered_pages)
 from ugs_language import language_report
 import figure_check
+import page_roles_check
 import front_pages
 import page_coverage
 import quote_match
@@ -595,7 +596,10 @@ def _step_language(job: _Job) -> str:
     path = job.loop_dir / "language.json"
     saved = _load_json(path) or {}
     existing = {int(number): record for number, record in saved.get("pages", {}).items()}
-    result = language_report(job.pages, job.call_for("language"), job.ctx, job.services["entries"], job.language,
+    # A contents block that sits on a content page is not the student's writing: its lines are not sent to the model.
+    meta = _load_json(job.work_dir / job.report_id / "report_meta.json") or {}
+    pages = page_roles_check.mask_inline_contents(job.pages, meta.get("front_roles"))
+    result = language_report(pages, job.call_for("language"), job.ctx, job.services["entries"], job.language,
                              existing=existing, on_page=lambda _number, partial: job.save(path, partial),
                              page_modes=_page_modes(job.work_dir, job.report_id))
     job.save(path, result)

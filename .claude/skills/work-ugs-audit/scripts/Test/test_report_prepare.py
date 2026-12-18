@@ -912,6 +912,69 @@ class PreparationTests(unittest.TestCase):
         self.assertIn("test", text.lower())
 
 
+class PageRolesCheckTests(unittest.TestCase):
+    """Owner, 2026-12-18: the vision model, not a threshold, says where the content begins; its roles replace the script's
+    before the pages are written and the elements are searched. The model is a script here (R21)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.reports = self.tmp / "reports"
+        self.reports.mkdir()
+        self.work = self.reports / "_correction"
+        make_report(self.reports / "report.pdf", [{"text": COVER_TEXT}, {"text": BODY_TEXT}, {"text": SIGNATURE_TEXT}])
+        self.received = []
+
+    def meta(self):
+        return json.loads(self.work.joinpath("R01", "report_meta.json").read_text(encoding="utf-8"))
+
+    def prepare_with(self, doc):
+        def call(pdf_path, texts, image_dir):
+            self.received.append((pdf_path.name, len(texts), image_dir))
+            return doc
+        return prepare(self.reports, self.work, hooks=_hooks(), page_roles_call=call)
+
+    def test_a_report_that_opens_on_content_keeps_page_1_graded_although_the_script_saw_a_cover(self):
+        doc = {"pages": {"1": {"status": "done", "roles": ["content"]}}, "first_content": 1, "complete": True}
+        results = self.prepare_with(doc)
+        meta = self.meta()
+        self.assertEqual(meta["excluded_pages"], [{"page": 3, "reason": "signature_table"}])  # the cover of the script is gone
+        self.assertEqual(meta["front_roles"]["body_start"], 1)
+        self.assertIsNone(meta["front_roles"]["cover"])
+        self.assertEqual(meta["page_roles_check"], {"status": "done", "first_content": 1, "pages_checked": 1, "changed": [1]})
+        self.assertEqual(results[0]["page_roles"], meta["page_roles_check"])
+        page_one = self.work.joinpath("R01", "pages", "p001.md").read_text(encoding="utf-8")
+        self.assertNotIn("page excluded", page_one)
+        self.assertIn("Université", page_one)  # the page is graded with its own text
+
+    def test_the_hook_gets_the_pdf_the_page_texts_and_a_folder_of_the_report(self):
+        doc = {"pages": {"1": {"status": "done", "roles": ["content"]}}, "first_content": 1, "complete": True}
+        self.prepare_with(doc)
+        self.assertEqual(self.received[0][:2], ("report.pdf", 3))
+        self.assertEqual(self.received[0][2], self.work / "R01" / "model_images")
+
+    def test_the_document_and_the_script_roles_are_saved_for_the_audit(self):
+        doc = {"pages": {"1": {"status": "done", "roles": ["cover"]}, "2": {"status": "done", "roles": ["content"]}},
+               "first_content": 2, "complete": True}
+        self.prepare_with(doc)
+        saved = json.loads(self.work.joinpath("R01", "page_roles.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["first_content"], 2)
+        self.assertEqual(saved["script_front_roles"]["cover"], [1])
+        self.assertEqual(saved["changed"], [])
+
+    def test_a_check_that_could_not_finish_keeps_the_roles_of_the_script_and_says_so(self):
+        doc = {"pages": {"1": {"status": "not_run", "code": "invalid"}}, "first_content": None, "complete": False}
+        self.prepare_with(doc)
+        meta = self.meta()
+        self.assertEqual(meta["excluded_pages"], [{"page": 1, "reason": "cover"}, {"page": 3, "reason": "signature_table"}])
+        self.assertEqual(meta["page_roles_check"], {"status": "not_run", "pages_checked": 0})
+
+    def test_without_the_check_the_meta_says_not_applicable_and_no_document_is_written(self):
+        prepare(self.reports, self.work, hooks=_hooks())
+        self.assertEqual(self.meta()["page_roles_check"], {"status": "not_applicable"})
+        self.assertFalse(self.work.joinpath("R01", "page_roles.json").exists())
+
+
 class TitledGridSignalTests(unittest.TestCase):
     """Review A (decision of the session): a titled figure whose region is a grid is a table, by the script."""
 

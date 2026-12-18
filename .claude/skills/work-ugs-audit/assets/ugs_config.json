@@ -452,6 +452,14 @@
     "value": 2,
     "provenance": "chosen by the session 2026-12-17 (plan 45): asks again after an unusable answer; after them the page is not run and the step is blocked by name, never skipped (R8, R10)"
   },
+  "page_roles_check.dpi": {
+    "value": 130,
+    "provenance": "taken from figure_check.dpi (plan 45), 2026-12-18: the resolution of the page image shown to the vision model to say what a page is (cover, contents, list, content); a page of a report is read at the size a picture is"
+  },
+  "page_roles_check.retries": {
+    "value": 2,
+    "provenance": "taken from figure_check.retries (plan 45), 2026-12-18: asks again after an unusable answer; after them the check is not run for the report and the annex says so, never silent (R8, R10)"
+  },
   "sections.uncovered_text_chars": {
     "value": 6000,
     "provenance": "chosen by the session 2026-12-17 (owner: pages no item holds are recognised by their words, not only by a heading): the characters of text shown to the model for one run of pages no item section holds, shared between its pages; about 1500 tokens, far under the grader window. Not measured"

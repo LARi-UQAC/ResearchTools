@@ -766,5 +766,52 @@
         }
       }
     }
+  },
+  "page_roles": {
+    "type": "object",
+    "required": [
+      "roles",
+      "contents_block_present",
+      "contents_first_line",
+      "contents_last_line"
+    ],
+    "properties": {
+      "roles": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "enum": [
+            "cover",
+            "version_signature",
+            "table_of_contents",
+            "list_of_figures",
+            "list_of_tables",
+            "executive_summary",
+            "content"
+          ]
+        }
+      },
+      "contents_block_present": {
+        "type": "boolean"
+      },
+      "contents_first_line": {
+        "type": "string"
+      },
+      "contents_last_line": {
+        "type": "string"
+      }
+    }
+  },
+  "contents_check": {
+    "type": "object",
+    "required": [
+      "is_contents"
+    ],
+    "properties": {
+      "is_contents": {
+        "type": "boolean"
+      }
+    }
   }
 }

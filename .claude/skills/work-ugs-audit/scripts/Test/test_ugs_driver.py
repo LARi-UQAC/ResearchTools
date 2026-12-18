@@ -921,6 +921,58 @@ class FlakyModel(FakeModel):
         return super().__call__(kind, prompt, schema, images)
 
 
+class PageRolesCallTests(unittest.TestCase):
+    """Owner, 2026-12-18: the preparation asks the vision model where the content begins, only on a real run whose vision role
+    was probed; the line of a report says it in numbers."""
+
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+
+    def test_an_injected_call_never_builds_the_check(self):
+        self.assertIsNone(ugs_driver._page_roles_call(ugs_driver._load_config(), self.work, self.model))
+
+    def test_a_real_run_whose_probe_failed_gets_no_check_and_says_so(self):
+        buffer = io.StringIO()
+        with patch.object(ugs_driver, "run_vision_probe", return_value=("failed", "not_ok")), contextlib.redirect_stdout(buffer):
+            check = ugs_driver._page_roles_call(ugs_driver._load_config(), self.work, None)
+        self.assertIsNone(check)
+        self.assertEqual(json.loads(buffer.getvalue().splitlines()[0]),
+                         {"step": "vision_probe", "status": "failed", "reason": "not_ok"})
+
+    def test_a_real_run_whose_probe_passed_gets_a_check_that_asks_the_vision_role(self):
+        asked = []
+
+        def model_call(kind, prompt, schema, images=None):
+            asked.append(kind)
+            return {"roles": ["content"], "contents_block_present": False, "contents_first_line": "", "contents_last_line": ""}
+
+        pdf = self.tmp / "one.pdf"
+        make_report(pdf, [{"text": "Introduction text of the fictitious report."}])
+        with patch.object(ugs_driver, "run_vision_probe", return_value=("ran", "")), \
+                patch.object(ugs_driver, "_inputs", return_value=(model_call, 1000, len)):
+            check = ugs_driver._page_roles_call(ugs_driver._load_config(), self.work, None)
+            doc = check(pdf, ["Introduction text of the fictitious report."], self.tmp / "images")
+        self.assertEqual(asked, ["vision"])
+        self.assertEqual(doc["first_content"], 1)
+
+    def test_the_prepare_line_of_a_report_carries_where_the_content_begins_when_the_check_ran(self):
+        self.add_reports([9])
+        done = {"pages": {"1": {"status": "done", "roles": ["content"]}}, "first_content": 1, "complete": True}
+        with patch.object(ugs_driver, "_page_roles_call", return_value=lambda pdf, texts, image_dir: done):
+            code, lines, _ = TestUgsDriver.prepare(self)
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0]["page_roles"], {"status": "done", "first_content": 1, "pages_checked": 1, "changed": []})
+
+    def test_the_prepare_line_has_no_page_roles_key_when_the_check_did_not_run(self):
+        self.add_reports([9])
+        code, lines, _ = TestUgsDriver.prepare(self)
+        self.assertNotIn("page_roles", lines[0])
+
+
 class RunProbesBeforeItReadsTheVerdictTests(unittest.TestCase):
     """The first run of a fresh work folder probes the vision role, and the same run then uses the verdict it wrote
     (2026-12-18: the services were read before the probe, so every figures line of loop 1 was blocked vision_not_ok)."""

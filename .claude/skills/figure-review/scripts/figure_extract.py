@@ -30,6 +30,7 @@ ELEMENT_SETTING_KEYS = (
     "text_box_min_spans",
     "running_band_pt",
     "group_max_gap_pt",
+    "barrier_inside_share",
     "running_size_tolerance_pt",
     "second_pass_title_distance_pt",
     "page_background_min_share",
@@ -548,17 +549,65 @@ def _split_title_blocks(page: "fitz.Page", blocks: List[tuple], markers: Dict[st
     return result
 
 
+def _inside_share(barrier: "fitz.Rect", region: "fitz.Rect") -> float:
+    """
+    Purpose: Measure how much of a barrier lies inside a region.
+    Inputs:
+        barrier: fitz.Rect - a title span or a paragraph block.
+        region: fitz.Rect - a figure region.
+    Outputs:
+        float - the share of the barrier area inside the region, from 0 to 1; 0 for a barrier of no area.
+    Raises:
+        None.
+    """
+    area = barrier.width * barrier.height
+    if area <= 0:
+        return 0.0
+    common = barrier & region
+    return 0.0 if common.is_empty else (common.width * common.height) / area
+
+
+def _swallows_barrier(a: "fitz.Rect", b: "fitz.Rect", barriers: List["fitz.Rect"], inside_share: float) -> bool:
+    """
+    Purpose: Tell whether the union of two regions would hold a title or a paragraph that belongs to neither of them,
+        which is the notch of an L-shaped pair of pictures (measured 2026-12-18: a block diagram and a flowchart one
+        point apart, with a paragraph above the first and beside the second, formed one region that swallowed the
+        paragraph and was read as a table).
+    Details: A barrier belongs to a region when more than inside_share of its area lies inside it (a caption or a
+        label printed over a picture), so the fragments of a single diagram still join. A paragraph block that only
+        brushes the edge of a picture (4 percent of its area on R02 page 2) belongs to neither.
+    Inputs:
+        a: fitz.Rect - first region.
+        b: fitz.Rect - second region.
+        barriers: List[fitz.Rect] - titles and paragraphs of the page.
+        inside_share: float - the share above which a barrier belongs to a region (barrier_inside_share).
+    Outputs:
+        bool - True when a barrier overlaps the union of a and b and belongs to neither.
+    Raises:
+        None.
+    """
+    union = _union(a, b)
+    return any(union.intersects(barrier)
+               and _inside_share(barrier, a) <= inside_share and _inside_share(barrier, b) <= inside_share
+               for barrier in barriers)
+
+
 def _group_by_barriers(regions: List[Tuple["fitz.Rect", bool]], barriers: List["fitz.Rect"],
                        gap: float, page_height: float, running_band: float,
-                       small_area: float) -> List[Tuple["fitz.Rect", bool]]:
+                       small_area: float, inside_share: float) -> List[Tuple["fitz.Rect", bool]]:
     """
     Purpose: Group the figure regions of a page: regions within gap of each other form one figure unless a
-        barrier (a title or a paragraph) lies between them or splits them side by side (plan 12 E6, review
-        series D). A short label inside a diagram is not a barrier, so the fragments of one diagram join.
+        barrier (a title or a paragraph) lies between them, splits them side by side (plan 12 E6, review
+        series D) or sits in the notch of their union (2026-12-18). A short label inside a diagram is not a
+        barrier, so the fragments of one diagram join.
     Inputs:
         regions: List[Tuple[fitz.Rect, bool]] - each region with True when it is a raster image.
         barriers: List[fitz.Rect] - the title spans and paragraph blocks of the page.
         gap: float - largest gap in points that still counts as touching (group_max_gap_pt).
+        page_height: float - the page height in points.
+        running_band: float - the header and footer band in points (running_band_pt).
+        small_area: float - the area under which a region touching the band is a logo (logo_max_area_pt2).
+        inside_share: float - the share above which a barrier belongs to a region (barrier_inside_share).
     Outputs:
         List[Tuple[fitz.Rect, bool]] - one bounding region per group, raster when any member is.
     Raises:
@@ -574,7 +623,8 @@ def _group_by_barriers(regions: List[Tuple["fitz.Rect", bool]], barriers: List["
                 if (_running(rect, page_height, running_band, small_area)
                         or _running(other, page_height, running_band, small_area)):
                     continue  # review I3: a header logo or footer frame never joins a figure
-                if _touch(rect, other, gap) and not _separated(rect, other, barriers):
+                if (_touch(rect, other, gap) and not _separated(rect, other, barriers)
+                        and not _swallows_barrier(rect, other, barriers, inside_share)):
                     merged[i] = (_union(other, rect), raster or other_raster)
                     changed = True
                     break
@@ -856,7 +906,8 @@ def _scan_page(page: "fitz.Page", page_no: int, settings: Dict[str, Any],
                if _table_overlap_ratio(rect, table_boxes) < settings["table_overlap_ratio"]]
     barriers = _title_barriers(page, markers) + _paragraph_barriers(blocks, settings["merge_max_text_words"])
     merged = _group_by_barriers(regions, barriers, settings["group_max_gap_pt"], page.rect.height,
-                                settings["running_band_pt"], settings["logo_max_area_pt2"])
+                                settings["running_band_pt"], settings["logo_max_area_pt2"],
+                                settings["barrier_inside_share"])
     min_area = settings["min_area_pt2"]
     figures = [(rect, is_raster) for rect, is_raster in merged if rect.width * rect.height >= min_area]
 

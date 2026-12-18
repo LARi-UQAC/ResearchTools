@@ -34,6 +34,7 @@ SETTINGS = {
     "text_box_min_spans": 6,
     "running_band_pt": 80,
     "group_max_gap_pt": 150,
+    "barrier_inside_share": 0.5,
     "running_size_tolerance_pt": 8,
     "second_pass_title_distance_pt": 90,
     "page_background_min_share": 0.9,
@@ -445,6 +446,45 @@ class TestExtractElements(unittest.TestCase):
         self._save(doc)
         figures = [r for r in self._extract() if r["element_type"] == "figure"]
         self.assertEqual(len(figures), 2)
+
+    def test_a_paragraph_wrapped_by_two_touching_pictures_keeps_them_apart(self):
+        # Measured 2026-12-18 on a real batch (a block diagram and a flowchart one point apart, the paragraph above
+        # the first and beside the second): the pair formed ONE region that swallowed the paragraph and was read as
+        # a table, so neither figure existed for the grader. A paragraph in the notch of the union keeps them apart.
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        page.insert_image(fitz.Rect(54, 360, 425, 754), stream=_logo_png(), keep_proportion=False)
+        page.insert_image(fitz.Rect(426, 274, 574, 628), stream=_logo_png(), keep_proportion=False)
+        page.insert_textbox(fitz.Rect(54, 280, 420, 460),
+                            "Le texte courant de ce paragraphe decrit le programme en detail et il compte bien plus de "
+                            "douze mots pour etre un vrai paragraphe de texte courant. " * 3, fontsize=10)
+        self._save(doc)
+        records = self._extract()
+        self.assertEqual(len(records), 2)
+        paragraph_centre = fitz.Point(240, 320)
+        self.assertFalse(any(fitz.Rect(record["rect"]).contains(paragraph_centre) for record in records))
+
+    def test_two_touching_pictures_with_no_paragraph_between_still_form_one_figure(self):
+        # The counterpart: the fix must not split the fragments of one picture (a diagram cut in two halves).
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        page.insert_image(fitz.Rect(100, 300, 300, 450), stream=_logo_png(), keep_proportion=False)
+        page.insert_image(fitz.Rect(301, 300, 500, 450), stream=_logo_png(), keep_proportion=False)
+        self._save(doc)
+        records = self._extract()
+        self.assertEqual(len(records), 1)
+
+    def test_a_paragraph_printed_over_one_of_two_touching_pictures_does_not_separate_them(self):
+        # The text lies inside the first picture (a legend printed over it), so it belongs to it and the pair is one.
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        page.insert_image(fitz.Rect(54, 300, 425, 600), stream=_logo_png(), keep_proportion=False)
+        page.insert_image(fitz.Rect(426, 300, 574, 600), stream=_logo_png(), keep_proportion=False)
+        page.insert_textbox(fitz.Rect(70, 320, 400, 420),
+                            "Le texte courant de ce paragraphe decrit le programme en detail et il compte bien plus de "
+                            "douze mots pour etre un vrai paragraphe de texte courant. " * 2, fontsize=10)
+        self._save(doc)
+        self.assertEqual(len(self._extract()), 1)
 
     def test_untitled_text_box_is_not_a_figure(self):
         # Series B review: a full-width untitled band that holds running text is a text box.

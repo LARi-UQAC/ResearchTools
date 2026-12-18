@@ -74,7 +74,11 @@ one record per element with a type. A table is found with PyMuPDF's table finder
 judged as a figure; its cells come back as Markdown; a table the finder returns without cells is dropped and counted
 (`tables_dropped`). Figure fragments are grouped by barriers: the regions of a page between two titles, paragraphs or
 numbered section headings form one figure, within `extraction.group_max_gap_pt`, and two figures side by side are split
-by their titles; short labels inside a diagram are not barriers. Before grouping, page furniture is set aside: a region
+by their titles; short labels inside a diagram are not barriers. Two regions are also kept apart when a title or a
+paragraph lies inside the bounding box of their union and belongs to neither (more than `extraction.barrier_inside_share`
+of its area inside a region makes it belong to it): measured 2026-12-18 on a real batch, a block diagram and a flowchart
+one point apart with a paragraph in the notch of the pair had been read as one table (proof:
+`test_figure_elements.py`, three tests on touching pictures). Before grouping, page furniture is set aside: a region
 of any kind repeated in the header or footer band on `extraction.repeat_min_pages` pages (sizes within
 `extraction.running_size_tolerance_pt`) counts as nothing, an untitled vector box full of text is a text box, and a thin
 band against a ruled table belongs to that table. Ruled tables claim their titles first, then the other regions; a

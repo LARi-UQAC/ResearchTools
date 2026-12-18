@@ -1019,7 +1019,6 @@ def cmd_run(args, call, fetch, window, count) -> int:
             if action == "call":
                 _say(f"{report_id}  {active['step']}  {target}")
     ctx = _context(config, model_window, model_count, emitter)
-    services = _services(config, work, rubric)
     note = _calibration_note(work, current, ctx.prompts)
     # Owner, 2026-12-06: before any model call, every page must fit the window. A page that does not is an error
     # named here, never a page skipped or cut; the vision probe below is the first model call of a run.
@@ -1031,6 +1030,9 @@ def cmd_run(args, call, fetch, window, count) -> int:
             _emit({"step": "vision_probe", "status": "failed", "reason": probe_reason})
     else:
         record_probe = {}
+    # Read after the probe: on a fresh work folder the verdict of this very run decides whether the figures are judged
+    # by the vision model (2026-12-18: read before, every figures line of loop 1 was blocked vision_not_ok).
+    services = _services(config, work, rubric)
     state = work / "loop_state.json"
     if not state.is_file():
         batch_stats.write_json_atomic(state, {"loop": current})

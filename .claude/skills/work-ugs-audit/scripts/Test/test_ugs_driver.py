@@ -921,6 +921,48 @@ class FlakyModel(FakeModel):
         return super().__call__(kind, prompt, schema, images)
 
 
+class RunProbesBeforeItReadsTheVerdictTests(unittest.TestCase):
+    """The first run of a fresh work folder probes the vision role, and the same run then uses the verdict it wrote
+    (2026-12-18: the services were read before the probe, so every figures line of loop 1 was blocked vision_not_ok)."""
+
+    # The helpers of TestUgsDriver, shared without rerunning its tests.
+    drv = TestUgsDriver.drv
+    add_reports = TestUgsDriver.add_reports
+    ledger = TestUgsDriver.ledger
+
+    def setUp(self):
+        TestUgsDriver.setUp(self)
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+
+    def run_with_real_probe(self, probe_ok):
+        """Runs loop 1 on the path of a real run (no injected call) with the model and the probe replaced by fakes."""
+        work = self.work
+
+        def fake_probe(folder, call_usage=None):
+            (folder / "vision_probe.json").write_text(json.dumps({"ok": probe_ok}), encoding="utf-8")
+            return ("ran", "") if probe_ok else ("failed", "not_ok")
+
+        buffer = io.StringIO()
+        with patch.object(ugs_driver, "_inputs", return_value=(self.model, 100000, lambda text: len(text.split()))), \
+                patch.object(ugs_driver, "write_loop_models"), patch.object(ugs_driver, "OllamaDeps"), \
+                patch.object(ugs_driver, "run_vision_probe", side_effect=fake_probe), contextlib.redirect_stdout(buffer):
+            return ugs_driver.main(["run", "--work", str(work), "--reports", str(self.reports), "--loop", "1"],
+                                   call=None, fetch=None, window=None, count=None)
+
+    def test_the_figures_line_is_not_blocked_when_the_probe_of_the_same_run_succeeded(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        self.assertFalse((self.work / "vision_probe.json").exists())
+        self.run_with_real_probe(True)
+        self.assertNotIn("vision_not_ok", self.ledger())
+
+    def test_the_figures_line_is_blocked_when_the_probe_of_the_same_run_failed(self):
+        self.add_reports([9])
+        TestUgsDriver.prepare(self)
+        self.run_with_real_probe(False)
+        self.assertIn("vision_not_ok", self.ledger())
+
+
 class RunContinueTests(unittest.TestCase):
     """Plan 30, Task 2: run --continue restarts with the arguments of the interrupted run; unreachable is retried."""
 

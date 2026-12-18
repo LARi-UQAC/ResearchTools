@@ -28,7 +28,10 @@ Each criterion of `assets/figure_criteria.json` says `judged_by` and `needs`.
 
 1. `figure_extract.py --pdf REPORT.pdf --out DIR --min-area N --threshold N --json` finds each figure, crops it
    to a PNG and reads its caption and text sizes. The two numbers are `extraction.min_area_pt2` and
-   `extraction.background_threshold`.
+   `extraction.background_threshold`. A drawing made of one rectangle that covers at least
+   `extraction.page_background_min_share` of the page (0.9, measured 2026-12-17) is a page background and is left out of
+   the regions; before that rule it merged with the pictures into one page-sized region that was dropped, and three reports of
+   a real batch gave no figure at all (`Test/test_figure_elements.py`).
 2. `figure_checks.py --figures FIGURES.json --pdf REPORT.pdf --criteria assets/figure_criteria.json --out
    CHECKS.json` runs the script criteria.
 3. The model judges the rest with `prompts/figure.md` (`## single` for one figure, `## set` for the style

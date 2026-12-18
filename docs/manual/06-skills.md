@@ -775,6 +775,15 @@ many were dropped or added. To apply this to a folder already prepared, run
 `.\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --relocate`, then your choices of
 `sections_owner.txt` apply again and the same command as before starts the corrections.
 
+Figures are found by a script, never by a model: the images and the drawings of each page are grouped and matched with a
+title such as "Figure 3". Since 2026-12-17 a single rectangle that covers almost the whole page (the page background of some
+exports) is ignored, because it used to merge with the pictures into one page-sized region that was dropped and left a report
+with no figure to judge. After a fix of this kind, `ugs_driver.py elements --work DIR --dry-run` says, as counts by type, what a
+new search finds; without `--dry-run` it writes it and reopens the figures, review and assemble steps of a changed report. It
+refuses a report whose tables would change, because the page files hold their Markdown: that report is prepared again. The annex
+now also holds a table with one row per equation (numbered, explained with its variables, text coherent), and the review gives
+the "Non" of the table citation table when it found a table wrong and the auditor confirmed it.
+
 The annex is also kept as a file you can edit. `assemble` writes `loop-N/R01/annex.html` (the annex as it was laid out) and
 `annex.json` (the page where the annex starts and its page count) beside `annotated.pdf`. Edit the HTML in a text editor, then
 run `ugs_driver.py annex --work DIR --report R01`: the old annex pages are removed from a copy of the annotated report, the

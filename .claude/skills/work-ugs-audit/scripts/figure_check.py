@@ -301,7 +301,7 @@ def check_report(pdf_path: Path, elements: List[Dict[str, Any]], pages: List[int
             page.get_pixmap(dpi=int(settings["dpi"])).save(str(raw))
             fitted = fit_for_model(raw, image_dir, fit["max_long_edge"], fit["photo_colors"], fit["jpeg_quality"])
             image = str(image_dir / fitted["file"])
-            answer = ugs_ask.ask(call, prompt, schema, [image], None, _validator(len(listed)), retries=int(settings["retries"]))
+            answer = ugs_ask.ask_usable(call, prompt, schema, [image], None, _validator(len(listed)), retries=int(settings["retries"]))
             if answer is None:
                 doc["pages"][str(number)] = {"status": NOT_RUN, "code": CODE_INVALID}
             else:

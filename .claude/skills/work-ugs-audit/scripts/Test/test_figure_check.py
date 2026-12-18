@@ -124,6 +124,22 @@ class FigureCheckTests(unittest.TestCase):
         self.assertEqual(len(model.prompts), 3)  # one ask, one ask again, then the next page
         self.assertEqual(state["counts"]["not_run"], 1)
 
+    def test_a_page_the_bridge_refuses_every_time_is_not_run_by_name_and_the_check_goes_on(self):
+        # Measured 2026-12-18 on a real R05 page: the bridge refused the answer on every attempt (a schema refusal raised as
+        # NotRun), the page stopped the whole batch and every resume repeated it. The page is not run, the next one is asked.
+        refusing = NotRun("invalid", "visuals: expected type ['array'], got str")
+        model = Model(refusing, refusing, answer())
+        state = self.run_check(model)
+        self.assertFalse(state["complete"])
+        self.assertEqual((state["pages"]["1"]["status"], state["pages"]["1"]["code"]), ("not_run", "invalid"))
+        self.assertEqual(state["pages"]["2"]["status"], "done")
+        self.assertEqual(state["counts"]["not_run"], 1)
+
+    def test_a_refusal_that_is_not_retryable_still_propagates(self):
+        with self.assertRaises(NotRun) as caught:
+            self.run_check(Model(NotRun("unreachable", "down")))
+        self.assertEqual(caught.exception.kind, "unreachable")
+
     def test_a_box_outside_the_page_is_refused_like_any_invalid_answer(self):
         bad = answer([visual(box=[0.0, 0.0, 2.0, 1.0])])
         state = self.run_check(Model(bad, bad, answer()))

@@ -417,7 +417,7 @@ def validate(headings: List[Dict[str, Any]], pages_md: List[str], pdf_path: Path
                 fitted = fit_for_model(raw, image_dir, fit["max_long_edge"], fit["photo_colors"], fit["jpeg_quality"])
                 image = str(image_dir / fitted["file"])
             report["asked"] += 1
-            answer = ugs_ask.ask(call, prompt, schema, [image] if image else None, None, _validator(len(asked)),
+            answer = ugs_ask.ask_usable(call, prompt, schema, [image] if image else None, None, _validator(len(asked)),
                                  retries=int(_setting("retries")) if retries is None else retries)
             if answer is None:
                 report["unanswered"] += 1

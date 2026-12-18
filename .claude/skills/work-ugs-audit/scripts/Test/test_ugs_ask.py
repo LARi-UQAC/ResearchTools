@@ -59,6 +59,25 @@ class AskTests(unittest.TestCase):
             ugs_ask.ask(down, "Q", {}, None, ctx(), ok)
         self.assertEqual(len(down.prompts), 1)
 
+    def test_a_retry_after_a_schema_refusal_names_its_fault_so_the_seeded_model_does_not_repeat_itself(self):
+        # Measured 2026-12-18 on a real R05 page: the bridge refused the same answer three times (467 tokens each), the
+        # prompt being identical and the bridge seeded. The reason holds paths and types only, never reply text.
+        call = Script(NotRun("invalid", "visuals: expected type ['array'], got str"), {"x": 1})
+        self.assertEqual(ugs_ask.ask(call, "Q", {}, None, ctx(), ok), {"x": 1})
+        self.assertEqual(call.prompts[0], "Q")
+        self.assertTrue(call.prompts[1].startswith("Q"))
+        self.assertIn("visuals: expected type", call.prompts[1])
+
+    def test_ask_usable_gives_none_when_every_attempt_was_a_retryable_refusal_and_still_raises_an_unreachable_model(self):
+        # Measured 2026-12-18: a page check stopped a whole batch because the bridge refused the answer on every attempt.
+        refusing = Script(NotRun("invalid", "x: expected type ['string'], got int"), NotRun("invalid", "same"), NotRun("invalid", "same"))
+        self.assertIsNone(ugs_ask.ask_usable(refusing, "Q", {}, None, ctx(), ok))
+        self.assertEqual(len(refusing.prompts), 3)
+        down = Script(NotRun("unreachable", "down"))
+        with self.assertRaises(NotRun):
+            ugs_ask.ask_usable(down, "Q", {}, None, ctx(), ok)
+        self.assertEqual(ugs_ask.ask_usable(Script({"x": 1}), "Q", {}, None, ctx(), ok), {"x": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -197,6 +197,14 @@ class HeadingCheckTests(unittest.TestCase):
         self.assertEqual(len(kept), 3)
         self.assertEqual((report["dropped"], report["unanswered"]), ([], 1))
 
+    def test_a_page_the_bridge_refuses_on_every_attempt_is_counted_unanswered_and_keeps_the_headings(self):
+        # Measured 2026-12-18: the bridge refused one answer on every attempt (a schema refusal raised as NotRun).
+        def call(prompt, schema, images=None):
+            raise ugs_bridge.NotRun("invalid", "lines: expected type ['array'], got str")
+        kept, report = heading_check.validate(self.headings, self.pages, self.pdf, call, SETTINGS, self.tmp / "img", self.fit())
+        self.assertEqual(len(kept), 3)
+        self.assertEqual((report["dropped"], report["unanswered"]), ([], 1))
+
     def test_a_model_that_cannot_be_reached_stops_the_check(self):
         def call(prompt, schema, images=None):
             raise ugs_bridge.NotRun("unreachable", "down")

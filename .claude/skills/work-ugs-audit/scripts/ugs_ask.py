@@ -59,6 +59,10 @@ def ask(call: Callable, prompt: str, schema: dict, images: Optional[List[str]], 
             last = error
             if error.kind == "unparsable":  # the bridge is seeded, so the same prompt gives the same cut answer again
                 note = UNREADABLE_NOTE
+            elif error.kind == "invalid":
+                # Same reason, measured 2026-12-18 on a real page: the bridge refused one answer three times. Its reason holds
+                # schema paths and types only (never reply text), so it can go back to the model as the fault.
+                note = f"\n\nYour previous answer was refused: {error.reason}. Answer again."
             continue
         answered = True
         value, fault = validate(answer)
@@ -68,3 +72,35 @@ def ask(call: Callable, prompt: str, schema: dict, images: Optional[List[str]], 
     if not answered and last is not None:
         raise last
     return None
+
+
+def ask_usable(call: Callable, prompt: str, schema: dict, images: Optional[List[str]], ctx: Optional[StepContext],
+               validate: Callable[[Any], Tuple[Any, Optional[str]]], retries: Optional[int] = None) -> Optional[Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Ask one question of a page-level check: the answer when it is valid, None when the model gave nothing usable.
+
+    Details:
+        Same loop as `ask`. The difference is the end: a retryable refusal repeated until the attempts are used (the bridge
+        refused the schema every time, the reply was cut every time, the call timed out every time) gives None here, as an
+        invalid answer does, so the check names the page it could not settle and goes on. Measured 2026-12-18 on a real
+        report: one page the bridge refused three times stopped the whole batch, and every resume repeated it, the bridge
+        being seeded. A refusal that is not retryable (the server is gone, no model adopted) still propagates.
+
+    Inputs:
+        call, prompt, schema, images, ctx, validate, retries: as `ask`.
+
+    Outputs:
+        Any | None: the validated value, None when no usable answer came.
+
+    Raises:
+        NotRun: a refusal that is not retryable.
+    --------------------------------------------------------------------------
+    """
+    try:
+        return ask(call, prompt, schema, images, ctx, validate, retries=retries)
+    except NotRun as error:
+        if not error.retryable:
+            raise
+        return None

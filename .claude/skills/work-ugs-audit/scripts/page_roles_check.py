@@ -194,7 +194,7 @@ def _settle_block(text: str, answer: Dict[str, Any], call: Callable, template: s
         return {"block_found": False, "block_confirmed": False, "block": None,
                 "declared": {"first": answer["contents_first_line"], "last": answer["contents_last_line"]}}
     lines = text.split("\n")[found[0]:found[1] + 1]
-    verdict = ugs_ask.ask(call, template.replace("{{BLOCK}}", "\n".join(lines)), schema, None, None, validate, retries=retries)
+    verdict = ugs_ask.ask_usable(call, template.replace("{{BLOCK}}", "\n".join(lines)), schema, None, None, validate, retries=retries)
     confirmed = bool(verdict and verdict["is_contents"])
     return {"block_found": True, "block_confirmed": confirmed,
             "block": {"first": answer["contents_first_line"], "last": answer["contents_last_line"]} if confirmed else None}
@@ -254,7 +254,7 @@ def check_report(pdf_path: Path, texts: List[str], call: Callable, settings: Dic
                 raw.parent.mkdir(parents=True, exist_ok=True)
                 document[number - 1].get_pixmap(dpi=int(settings["dpi"])).save(str(raw))
                 fitted = fit_for_model(raw, image_dir, fit["max_long_edge"], fit["photo_colors"], fit["jpeg_quality"])
-                answer = ugs_ask.ask(call, prompt, schema, [str(image_dir / fitted["file"])], None, validate,
+                answer = ugs_ask.ask_usable(call, prompt, schema, [str(image_dir / fitted["file"])], None, validate,
                                      retries=int(settings["retries"]))
                 if answer is None:
                     doc["pages"][str(number)] = {"status": NOT_RUN, "code": CODE_INVALID}

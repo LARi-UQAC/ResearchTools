@@ -139,6 +139,13 @@ class CheckReportTests(unittest.TestCase):
         self.assertNotIn("DDD", model.asked)  # nobody knows where the content begins past an unreadable page
         self.assertEqual(saved[-1], ["1", "2"])
 
+    def test_a_page_the_bridge_refuses_on_every_attempt_is_not_run_by_name_and_does_not_stop_the_batch(self):
+        # Measured 2026-12-18: the bridge refused one answer on every attempt (a schema refusal raised as NotRun).
+        doc, model = self.run_check([COVER, TOC, BODY1], {"AAA": says("cover"), "BBB": NotRun("invalid", "roles: expected type ['array'], got str")})
+        self.assertEqual(doc["pages"]["2"], {"status": "not_run", "code": "invalid"})
+        self.assertFalse(doc["complete"])
+        self.assertIsNone(doc["first_content"])
+
     def test_an_empty_roles_list_is_refused_and_asked_again(self):
         doc, model = self.run_check([BODY1], {"DDD": {"roles": [], "contents_first_line": "", "contents_last_line": ""}})
         self.assertFalse(doc["complete"])

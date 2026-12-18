@@ -10,6 +10,7 @@ marks that step blocked, stops this report only and is returned as status failed
 import json
 import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -31,6 +32,7 @@ import review_checks
 import review_step
 import ugs_grade
 import ugs_review
+import ugs_revise
 from ugs_figures import figures_report
 from ugs_assemble import assemble_report
 from ugs_bridge import NotRun
@@ -509,6 +511,8 @@ def _step_grade(job: _Job) -> str:
         status (str): `blocked` when any item was not run, else `done`.
     --------------------------------------------------------------------------
     """
+    if _revision_applies(job):
+        return _step_revise(job)
     grade_path = job.loop_dir / "grade.json"
     existing = _load_json(grade_path)
     items = list(existing["items"]) if existing and "items" in existing else []
@@ -529,6 +533,146 @@ def _step_grade(job: _Job) -> str:
         if record["item_id"] not in announced:
             job.mark("grade " + record["item_id"], *_grade_mark(record))
     return "blocked" if any(r["status"] == "not_run" for r in result["items"]) else "done"
+
+
+def _previous_dir(job: _Job) -> Path:
+    """The folder of this report in the previous loop."""
+    return job.work_dir / f"loop-{job.loop - 1}" / job.report_id
+
+
+def _revision_applies(job: _Job) -> bool:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Tell whether this loop revises the previous one instead of grading again (plans 47 and 48): the loop is 2 or later,
+        the configuration enables it and the previous loop left a grade for the report.
+
+    Inputs:
+        job (_Job): the shared state.
+
+    Outputs:
+        bool: True when the grade step revises, the audit reads the revision pages and the finished steps are carried over.
+
+    Raises:
+        ugs_revise.ReviseError: the revise settings are missing or malformed (named, R3).
+    --------------------------------------------------------------------------
+    """
+    if job.loop < 2 or not ugs_revise.load_settings()["enabled"]:
+        return False
+    return (_previous_dir(job) / "grade.json").is_file()
+
+
+def _step_revise(job: _Job) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The grade step of loop 2 and later: describe the pictures of the report with the vision role, then revise the items
+        of the previous loop that had a loss (ugs_revise.revise_report), saving the grade file and marking the item line
+        after each item.
+
+    Inputs:
+        job (_Job): the shared state.
+
+    Outputs:
+        status (str): `blocked` when an item is not run, else `done`.
+
+    Raises:
+        NotRun: the model could not run; the items saved before it are kept for a resume.
+    --------------------------------------------------------------------------
+    """
+    settings = ugs_revise.load_settings()
+    previous = json.loads((_previous_dir(job) / "grade.json").read_text(encoding="utf-8"))
+    report_dir = job.work_dir / job.report_id
+    described = {"notes": {}}
+    if job.services["vision_ok"]:  # a vision role that was not validated describes nothing (the figures line says so)
+        described = ugs_revise.describe_pictures(
+            job.loop_dir, job.pages, range(1, len(job.pages) + 1), job.call_for("figures"),
+            lambda number: ugs_revise.page_image_path(report_dir, number), settings, job.ctx)
+    pages = ugs_revise.augment_pages(job.pages, described["notes"])
+    note = ugs_revise.context_note(job.work_dir, job.loop - 1, job.services["rubric"], job.report_id, previous,
+                                   job.calibration_note)
+    grade_path = job.loop_dir / "grade.json"
+    existing = _load_json(grade_path)
+    items = list(existing["items"]) if existing and "items" in existing else []
+    announced = set()
+
+    def on_item(item_id: str, record: dict) -> None:
+        _upsert(items, "item_id", item_id, record)
+        job.save(grade_path, {"report_id": job.report_id, "loop": job.loop, "items": items})
+        job.mark("grade " + item_id, *_grade_mark(record))
+        announced.add(item_id)
+
+    result = ugs_revise.revise_report(job.services["rubric"], pages, previous, job.report_id, job.loop,
+                                      job.call_for("grade"), job.ctx, job.language, note, settings, _ensure_sections(job),
+                                      existing, on_item)
+    job.save(grade_path, result)
+    for record in result["items"]:  # an item saved before an interruption still gets its mark, once
+        if record["item_id"] not in announced:
+            job.mark("grade " + record["item_id"], *_grade_mark(record))
+    return "blocked" if any(r["status"] == "not_run" for r in result["items"]) else "done"
+
+
+CARRIED = "carried"
+CARRY_FILES = {"language": ("language.json", "language_count.json"), "figures": ("figures.json", "figure_check.json"),
+               "review": (review_step.STATE_NAME,)}
+
+
+def _previous_complete(step: str, previous: Path) -> bool:
+    """Whether the previous loop finished a step with nothing left to run: the output exists and counts no page or figure not run."""
+    try:
+        if step == "language":
+            return not json.loads((previous / "language.json").read_text(encoding="utf-8")).get("not_run")
+        if step == "figures":
+            check = json.loads((previous / "figure_check.json").read_text(encoding="utf-8"))
+            return bool(check.get("complete")) and (previous / "figures.json").is_file()
+        return json.loads((previous / review_step.STATE_NAME).read_text(encoding="utf-8"))["counts"]["not_run"] == 0
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _carry_over(job: _Job, step: str) -> bool:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Carry the finished output of a step over from the previous loop (plan 48): the language, figures and review
+        results do not depend on the grade, so a revision does not run them again. The ledger lines of the step are marked
+        done with the note `carried`.
+
+    Details:
+        Carried only when the loop revises, the previous output is complete, and, for the figures and the review, the
+        element list is not newer than the main output of the step (a report prepared again must be judged again).
+
+    Inputs:
+        job (_Job): the shared state.
+        step (str): `language`, `figures` or `review`.
+
+    Outputs:
+        bool: True when the files were copied and the lines marked; False when the step must run.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if not _revision_applies(job):
+        return False
+    previous = _previous_dir(job)
+    if not _previous_complete(step, previous):
+        return False
+    files = [previous / name for name in CARRY_FILES[step] if (previous / name).is_file()]
+    if step != "language":
+        elements = job.work_dir / job.report_id / load_config(default_config_path())[ELEMENTS_NAME_KEY]
+        # The main output is written last (the figure check adds pictures to the element list before the figures are judged).
+        if elements.exists() and elements.stat().st_mtime > files[0].stat().st_mtime:
+            return False
+    for path in files:
+        shutil.copyfile(path, job.loop_dir / path.name)
+    if step == "figures":
+        saved = _load_json(job.loop_dir / "figures.json") or {}
+        job.ensure_figure_lines([f["figure_id"] for f in saved.get("figures", [])])
+        for record in saved.get("figures", []):
+            job.mark("figure " + record["figure_id"], *_figure_mark(record))
+    job.mark(step, "x", CARRIED)
+    return True
 
 
 def _page_modes(work_dir: Path, report_id: str) -> Dict[int, str]:
@@ -593,6 +737,8 @@ def _step_language(job: _Job) -> str:
         NotRun: propagates from the model call; the pages answered before it are already saved.
     --------------------------------------------------------------------------
     """
+    if _carry_over(job, "language"):
+        return "done"
     path = job.loop_dir / "language.json"
     saved = _load_json(path) or {}
     existing = {int(number): record for number, record in saved.get("pages", {}).items()}
@@ -689,6 +835,8 @@ def _run_figure_check(job: _Job) -> Optional[int]:
 
 def _step_figures(job: _Job) -> str:
     """Figures: partial file saved and each figure line marked after each figure, then the `figures` line."""
+    if _carry_over(job, "figures"):
+        return "done"
     unchecked = _run_figure_check(job)
     if unchecked is not None:  # a page nobody looked at is a named block, never a smaller figure count (R8)
         job.mark("figures", "!", f"figure_check={unchecked}")
@@ -734,8 +882,11 @@ def _step_audit(job: _Job) -> str:
         _upsert(grade["items"], "item_id", item_id, record)
         job.save(grade_path, grade)
 
-    result = audit_report(job.services["rubric"], job.pages, grade, job.call_for("audit"), job.ctx, job.language,
-                          job.calibration_note, on_item, sections=_ensure_sections(job))
+    # Loop 2 and later: the auditor and the arbitration read the pages with the picture descriptions the reviser read.
+    pages = ugs_revise.load_augmented_pages(job.loop_dir, job.pages) if _revision_applies(job) else job.pages
+    result = audit_report(job.services["rubric"], pages, grade, job.call_for("audit"), job.ctx, job.language,
+                          job.calibration_note, on_item, sections=_ensure_sections(job),
+                          grade_call=job.call_for("grade"))
     job.save(grade_path, result)
     # A disagreement counts here only on an item that was graded: an item that was not graded carries a flag too, but
     # its own grade line is already blocked and the auditor never judged it (R05 of a real batch, 2026-12-07).
@@ -769,6 +920,8 @@ def _step_review(job: _Job) -> str:
         unit the model could not answer blocks the line with its count.
     """
     write(job.ledger_path, add_step_line(read(job.ledger_path), job.report_id, "review", "assemble"))
+    if _carry_over(job, "review"):
+        return "done"
     state_path = job.loop_dir / review_step.STATE_NAME
     report_dir = job.work_dir / job.report_id
     elements_path = report_dir / load_config(default_config_path())[ELEMENTS_NAME_KEY]

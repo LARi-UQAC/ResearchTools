@@ -373,6 +373,130 @@ def audit_fingerprint(record: Dict[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+ARBITRATE_PROMPT = "arbitrate_item"
+REVISION_KEYS = ("revision", "revision_pass", "revised_from")  # what a loop 2 revision leaves in a record
+
+
+def _effective(element: dict) -> str:
+    """The verdict an element counts for: the verified one when the record has it, else the model's."""
+    return element.get("effective", element.get("verdict"))
+
+
+def disagreement_note(item: dict, record: dict, audit_result: dict) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The dossier of a disagreement for the grader (owner, 2026-12-18): the grader's grade, its verdict and the auditor's
+        verdict for each element, the note the code computes from the auditor's verdicts, and the auditor's justification.
+
+    Inputs:
+        item (dict): the rubric item, for its maximum.
+        record (dict): the grade record the auditor disagreed with.
+        audit_result (dict): the auditor's result: `reason` and, when it gave them, `elements`.
+
+    Outputs:
+        text (str): the Markdown section handed to the grader in the note slot of the prompt.
+
+    Raises:
+        ValueError: the scale cannot be read (note_from_verdicts).
+    --------------------------------------------------------------------------
+    """
+    maximum = item.get("max_points", 0)
+    lines = [f"- {element.get('element')}: you {_effective(element)}, auditor {auditor_verdict}"
+             + ("" if _effective(element) == auditor_verdict else "  <- differs")
+             for element, auditor_verdict in zip(record.get("elements") or [], audit_result.get("elements") or [])]
+    parts = ["## Disagreement of the auditor",
+             f"Your grade: {record.get('score')}/{maximum}, level {record.get('level')}."]
+    if lines:
+        note = note_from_verdicts(audit_result["elements"], maximum)
+        parts += ["Your verdict and the auditor's verdict for each element:", *lines,
+                  f"The note the auditor's verdicts give: {note['score']}/{maximum}, level {note['level']}."]
+    parts.append(f"The auditor's justification: {audit_result.get('reason', '')}")
+    return "\n".join(parts)
+
+
+def arbitrate_item(item: dict, record: dict, audit_result: dict, pages: List[str], call: Callable, ctx: StepContext,
+                   language: str, calibration_note: str, report_id: Optional[str] = None,
+                   section_pages: Optional[List[int]] = None) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Put an auditor's disagreement to the grader in one call (owner, 2026-12-18). The prompt says the auditor is not
+        perfect and must be challenged, and that the disagreement must be checked seriously; the answer is a full grade
+        under the same schema, so every present or partial verdict still needs a quote the code verifies.
+
+    Inputs:
+        item (dict): the rubric item.
+        record (dict): the grade record the auditor disagreed with.
+        audit_result (dict): the auditor's result.
+        pages (list): the page texts the auditor read.
+        call (callable): the model call of the GRADE role.
+        ctx (StepContext): prompts, schemas, window, counter and retries.
+        language (str): the language of the report.
+        calibration_note (str): the note of the loop; the dossier of the disagreement is added to it.
+        report_id (str or None): the report, for the action records only.
+        section_pages (list or None): the 1-based pages the auditor read.
+
+    Outputs:
+        record (dict): the grade record of the grader's final answer (status `not_run` when it gave none).
+
+    Raises:
+        NotRun: a refusal that is not retryable.
+        PromptError: ctx holds no arbitration prompt (R8).
+    --------------------------------------------------------------------------
+    """
+    dossier = disagreement_note(item, record, audit_result)
+    note = f"{calibration_note}\n\n{dossier}" if calibration_note else dossier
+    return grade_item(item, pages, call, ctx, language, note, report_id=report_id, section_pages=section_pages,
+                      prompt_name=ARBITRATE_PROMPT)
+
+
+def _verdict_key(record: dict) -> tuple:
+    """What an arbitration can change: the score and the verdicts of the elements, in no particular order."""
+    return (round(float(record.get("score") or 0), 3), tuple(sorted(str(_effective(e)) for e in record.get("elements") or [])))
+
+
+def _finish_arbitration(record: dict, decided: dict, audit_result: dict, item: dict) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Build the record that follows an arbitration: the grader's final grade, the auditor's note beside it, and the
+        outcome. The verdicts equal to the auditor's end the disagreement; verdicts that still differ keep the flag, with the
+        auditor's reason, for the professor.
+
+    Inputs:
+        record (dict): the grade record before the arbitration.
+        decided (dict): the grader's final record, rated.
+        audit_result (dict): the auditor's result of the first audit.
+        item (dict): the rubric item.
+
+    Outputs:
+        record (dict): `arbitration` is `changed` or `maintained`; `audit` is `agree` or `disagree`; a revision's keys
+        (`revision`, `revision_pass`, `revised_from`) are carried over.
+
+    Raises:
+        ValueError: the scale cannot be read (_with_note).
+    --------------------------------------------------------------------------
+    """
+    final = dict(decided)
+    for key in REVISION_KEYS:
+        if key in record:
+            final[key] = record[key]
+    auditor = audit_result.get("elements")
+    agrees = bool(auditor) and sorted(str(_effective(e)) for e in final.get("elements") or []) == sorted(auditor)
+    new_record = _with_note(_unflagged(final), audit_result, item)
+    new_record["arbitration"] = "changed" if _verdict_key(final) != _verdict_key(record) else "maintained"
+    new_record["audit_fingerprint"] = audit_fingerprint(final)
+    new_record["audit_pages_sent"] = audit_result["pages_sent"]
+    if agrees:
+        new_record["audit"] = "agree"
+    else:
+        new_record["audit"] = "disagree"
+        new_record["flag"] = True
+        new_record["audit_reason"] = audit_result["reason"]
+    return new_record
+
+
 def audit_report(
     rubric: dict,
     pages: List[str],
@@ -382,12 +506,15 @@ def audit_report(
     language: str,
     calibration_note: str,
     on_item: Optional[Callable] = None,
-    sections: Optional[dict] = None
+    sections: Optional[dict] = None,
+    grade_call: Optional[Callable] = None
 ) -> dict:
     """
     Purpose: Audit all items in a grade report.
-    Details: An item flagged after the regrade keeps the reasons of both audits, `audit_reason` and
-        `audit_regrade_reason`; a disagreement saved without its reason is audited again once.
+    Details: A disagreement of the auditor goes to the grader once (arbitrate_item) and the grader decides the final grade
+        (owner, 2026-12-18): the item is `agree` when the final verdicts equal the auditor's, else `disagree` with the flag,
+        the auditor's reason and both notes for the professor. A record revised in loop 2 (`revised_from`) is audited and
+        arbitrated on the pages the reviser read, `pages_sent`, not on the section map.
     Inputs:
         rubric: dict - The rubric.
         pages: List[str] - The page texts.
@@ -397,9 +524,10 @@ def audit_report(
         language: str - The language of the report.
         calibration_note: str - The current calibration note.
         on_item: Optional[Callable] - Callback for each audited item.
-        sections: Optional[dict] - The result of ugs_sections.locate_sections. The auditor and the regrade see the pages
+        sections: Optional[dict] - The result of ugs_sections.locate_sections. The auditor and the arbitration see the pages
             of the section of each item; a rated item whose section is not ok has nothing to audit on and is not_run.
             None audits as before.
+        grade_call: Optional[Callable] - The model call of the grade role, used for the arbitration; None uses `call`.
     Outputs:
         dict - The new grade report.
     Raises:
@@ -442,7 +570,9 @@ def audit_report(
         # Audit
         section_pages = None
         item_pages = pages  # a boundary page of the section is cut to the part that belongs to the item (owner, 2026-12-17)
-        if sections is not None:
+        if record.get("revised_from") is not None:
+            section_pages = list(record.get("pages_sent") or [])  # plan 48: the pages the reviser read, descriptions included
+        elif sections is not None:
             item_pages = ugs_sections.pages_for_item(pages, sections, item_id)
             entry = (sections.get("items") or {}).get(item_id)
             if entry is None or entry.get("status") != "ok":
@@ -465,74 +595,28 @@ def audit_report(
                 on_item(item_id, new_record)
                 
         elif audit_result["verdict"] == "disagree":
-            # Regrade with auditor reason
-            regrade_note = f"{calibration_note}\nAuditor disagreement: {audit_result['reason']}" if calibration_note else f"Auditor disagreement: {audit_result['reason']}"
-            
+            # Owner, 2026-12-18: the disagreement goes to the grader in ONE call and the grader decides the final grade;
+            # there is no second audit. The call is the grade role's, never the auditor's own.
             try:
-                # The report id of the grade goes with the regrade, so its progress line and its action records name
-                # the report (owner, 2026-12-06: they read "None").
-                regraded_record = grade_item(
-                    item, item_pages, call, ctx, language, regrade_note, report_id=grade.get("report_id"),
-                    section_pages=section_pages
-                )
+                decided = arbitrate_item(
+                    item, record, audit_result, item_pages, grade_call or call, ctx, language, calibration_note,
+                    report_id=grade.get("report_id"), section_pages=section_pages)
             except NotRun as e:
                 if not e.retryable:
                     raise
-                # If regrade fails with retryable error, we might want to mark as not_run or keep original?
-                # Spec: "a second disagreement sends the item back to the grader once... if it disagrees again the first record is kept"
-                # If regrade fails (NotRun), what then?
-                # "The auditor call fails after its retries: the audit field is not_run and the flag stays false."
-                # This applies to auditor call. What about regrade?
-                # Let's assume if regrade fails, we treat it as if the auditor disagreed and we couldn't regrade, so we keep original and flag?
-                # Or mark as not_run?
-                # Plan says: "on disagree the grader regrades the item once... if it agrees the new record replaces the first... if it disagrees again the first record is kept with audit disagree and flag true."
-                # It doesn't explicitly say what happens if regrade fails with NotRun.
-                # Given "Local models only", and "NotRun" is a failure, let's propagate if unretryable.
-                # If retryable, we've already used our retry budget in grade_item? No, grade_item has its own retries.
-                # If grade_item raises NotRun, it means it failed completely.
-                # Let's mark as not_run and flag? Or just not_run?
-                # Let's mark as not_run to be safe, as we don't have a valid regrade.
+                decided = None
+            if decided is None or decided.get("status") != "rated":
                 new_record = _unflagged(record)
                 new_record["audit"] = "not_run"
                 items.append(new_record)
                 if on_item:
                     on_item(item_id, new_record)
                 continue
+            new_record = _finish_arbitration(record, decided, audit_result, item)
+            items.append(new_record)
+            if on_item:
+                on_item(item_id, new_record)
 
-            # Audit the regraded record
-            audit_result_2 = audit_item(item, regraded_record, item_pages, call, ctx, language, section_pages=section_pages)
-            
-            if audit_result_2["verdict"] == "agree":
-                new_record = _with_note(dict(regraded_record), audit_result_2, item)
-                new_record["audit"] = "agree"
-                new_record["audit_fingerprint"] = audit_fingerprint(regraded_record)
-                new_record["audit_pages_sent"] = audit_result_2["pages_sent"]
-                items.append(new_record)
-                if on_item:
-                    on_item(item_id, new_record)
-            elif audit_result_2["verdict"] == "not_run":
-                # Plan 34, review round 1: a second audit that did not run is a run failure, not a disagreement. The
-                # first record is kept unflagged, with no reason and no fingerprint, so the next run audits it again.
-                new_record = _unflagged(record)
-                new_record["audit"] = "not_run"
-                items.append(new_record)
-                if on_item:
-                    on_item(item_id, new_record)
-            else:
-                # Disagree again
-                new_record = _with_note(_unflagged(record), audit_result, item)
-                new_record["audit"] = "disagree"
-                new_record["audit_fingerprint"] = audit_fingerprint(record)
-                new_record["audit_pages_sent"] = audit_result["pages_sent"]
-                new_record["flag"] = True
-                # The reasons of the auditor stay in the record (model text, grade.json only, never the ledger): the
-                # first is about the record kept, the second about the regrade that was dropped.
-                new_record["audit_reason"] = audit_result["reason"]
-                new_record["audit_regrade_reason"] = audit_result_2["reason"]
-                items.append(new_record)
-                if on_item:
-                    on_item(item_id, new_record)
-                
         else:
             # not_run
             new_record = _unflagged(record)

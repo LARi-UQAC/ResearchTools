@@ -49,7 +49,7 @@ from ugs_blocked import blocked_lines, format_entry
 import ugs_preflight
 import page_check
 from ugs_retry import reopen_blocked
-from ugs_ledger import (new_ledger, add_report, set_mark, reopen_all, add_note, read as read_ledger,
+from ugs_ledger import (new_ledger, add_report, set_mark, reopen_all, reopen_report, add_note, read as read_ledger,
                         write as write_ledger, counts as ledger_counts, first_open, parse as parse_ledger)
 from batch_stats import main as batch_stats_main
 from ugs_text import StepContext, load_prompts, load_schemas, load_hints, fill
@@ -71,7 +71,7 @@ LANGUAGE_TABLE = _SKILLS / "language-review" / "assets" / "language_categories.j
 WORK_FOLDER_NAME = "_correction"
 SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections",
                 "sections_similar", "sections_uncovered", "equation_transcribe", "equation_check", "equation_read", "review_chunk", "review_element",
-                "review_confirm", "review_summary", "review_audit", "heading_check"]
+                "review_confirm", "review_summary", "review_audit", "heading_check", "picture_notes"]
 STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor", "equations": "vision",
              "review": "grader", "review_vision": "vision", "review_audit": "auditor", "equation_reader": "equation_reader"}
 SECTIONS_MAP_NAME = "sections_map.md"
@@ -1658,6 +1658,55 @@ def cmd_elements(args) -> int:
     return worst
 
 
+def cmd_reopen(args) -> int:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Try the current loop again for the named reports after a correction of the method (2026-12-18): the loop folder of
+        each report is moved aside, never deleted, and its ledger lines, but `prepare`, return to open.
+
+    Inputs:
+        args (Namespace): `work`, `only` (a comma list of report ids, default every report), `dry_run`.
+
+    Outputs:
+        code (int): 0. One JSON line per report: `moved` (a loop folder existed), `reopened` (lines that were not open).
+
+    Raises:
+        DriverError: not a prepared folder, an unknown report id, or a folder `loop-N.reopened/<report>` that already exists
+        (nothing is overwritten, and nothing is changed when any report is refused).
+    --------------------------------------------------------------------------
+    """
+    work = _work_dir(Path(args.work))
+    ids = _read_json(work / report_prepare.IDS_FILE_NAME, "id map")
+    wanted = sorted(ids) if not args.only else [part.strip() for part in args.only.split(",") if part.strip()]
+    unknown = [report_id for report_id in wanted if report_id not in ids]
+    if unknown:
+        raise DriverError("unknown report id " + ", ".join(unknown))
+    loop = _current_loop(work)
+    aside = work / f"loop-{loop}.reopened"
+    for report_id in wanted:
+        if (work / f"loop-{loop}" / report_id).exists() and (aside / report_id).exists():
+            raise DriverError(f"{aside.name}/{report_id} already exists: move it away first")
+    ledger_path = work / "ledger.md"
+    text = read_ledger(ledger_path)
+    lines = []
+    for report_id in wanted:
+        text, reopened = reopen_report(text, report_id, ["prepare"])
+        folder = work / f"loop-{loop}" / report_id
+        lines.append({"step": "reopen", "report_id": report_id, "loop": loop, "moved": folder.exists(),
+                      "reopened": reopened, "dry_run": bool(args.dry_run)})
+    if not args.dry_run:
+        for line in lines:
+            folder = work / f"loop-{loop}" / line["report_id"]
+            if folder.exists():
+                aside.mkdir(parents=True, exist_ok=True)
+                folder.replace(aside / line["report_id"])
+        write_ledger(ledger_path, text)
+    for line in lines:
+        _emit(line)
+    return EXIT_OK
+
+
 def _waiting_text(summary: dict) -> str:
     """One report of the sections-review message: its items with no section and its pages no item holds, as ids and numbers."""
     parts = []
@@ -2288,6 +2337,10 @@ def _parser() -> argparse.ArgumentParser:
     annex.add_argument("--report", required=True, help="the report id, for example R01")
     annex.add_argument("--loop", type=int, default=None, help="default: the current loop")
     annex.add_argument("--html", default=None, help="an HTML file to use instead of annex.html of the loop folder")
+    reopen = sub.add_parser("reopen", help="try the current loop again for some reports: their loop folders are moved aside")
+    reopen.add_argument("--work", required=True)
+    reopen.add_argument("--only", default=None, help="a comma list of report ids, for example R01,R02; default every report")
+    reopen.add_argument("--dry-run", action="store_true")
     batch = sub.add_parser("batch")
     batch.add_argument("--work", required=True)
     batch.add_argument("--loop", type=int, required=True)
@@ -2384,6 +2437,8 @@ def main(argv: Optional[List[str]] = None, *, call: Optional[Callable] = None, f
             return cmd_equations(args, call, window, count)
         if args.command == "elements":
             return cmd_elements(args)
+        if args.command == "reopen":
+            return cmd_reopen(args)
         if args.command == "preflight":
             return cmd_preflight(args, call, window, count)
         if args.command == "auto":

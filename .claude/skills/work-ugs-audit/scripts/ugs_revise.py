@@ -558,3 +558,85 @@ def revise_report(rubric: dict, pages: List[str], previous: dict, report_id: str
         if on_item is not None:
             on_item(item_id, record)
     return {"report_id": report_id, "loop": loop, "items": items}
+
+
+PAGE_IMAGE_PATTERN = "figure_check_p{number:03d}_raw.png"
+
+
+def page_image_path(report_dir: Path, number: int) -> Optional[Path]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The image of one page that the figure check wrote in the prepared folder of the report, for the vision pass that
+        describes the pictures. No page is rendered again here.
+
+    Inputs:
+        report_dir (Path): the prepared folder of the report (`<work>/<report id>`).
+        number (int): the 1-based page.
+
+    Outputs:
+        path (Path or None): the image, or None when the figure check made none for that page (an excluded page).
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    path = report_dir / "model_images" / PAGE_IMAGE_PATTERN.format(number=number)
+    return path if path.is_file() else None
+
+
+def load_augmented_pages(loop_dir: Path, pages: List[str]) -> List[str]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The page texts with the saved picture descriptions appended, with no model call: what the auditor and the
+        arbitration read, the same text the reviser read.
+
+    Inputs:
+        loop_dir (Path): the loop folder of the report, holding picture_notes.json when the revision described pictures.
+        pages (list): the page texts.
+
+    Outputs:
+        pages (list): new page texts; the pages unchanged when there is no saved description. A page recorded as missing
+        has no description.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    saved = _read_notes(loop_dir / PICTURE_NOTES_NAME)
+    notes = {int(number): entry["pictures"] for number, entry in saved["pages"].items()
+             if str(number).isdigit() and isinstance(entry, dict) and "pictures" in entry}
+    return augment_pages(pages, notes)
+
+
+def context_note(work_dir: Path, previous_loop: int, rubric: dict, report_id: str, previous_grade: dict,
+                 calibration_note: str) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The context of the reviser for one report (rule 2 of plan 47): the note of the loop, the table of the whole batch of
+        the previous loop and the grid of this report with its losses. Identifiers and numbers only, besides the element
+        names of the rubric.
+
+    Inputs:
+        work_dir (Path): the work folder.
+        previous_loop (int): the loop whose grades are shown.
+        rubric (dict): the rubric.
+        report_id (str): the report under revision.
+        previous_grade (dict): the grade document of this report in the previous loop.
+        calibration_note (str): the note of the loop, empty when there is none.
+
+    Outputs:
+        text (str): the note handed to revise_item.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    table, skipped = batch_table(work_dir, previous_loop, rubric, report_id)
+    batch = f"## Batch grades of loop {previous_loop}, score/max per item\n{table}"
+    if skipped:
+        batch += f"\n({skipped} report folders had no readable grade and are left out.)"
+    grid = f"## Grid of this report in loop {previous_loop}\n{grid_summary(previous_grade.get('items', []), rubric)}"
+    return "\n\n".join(part for part in (calibration_note, batch, grid) if part)

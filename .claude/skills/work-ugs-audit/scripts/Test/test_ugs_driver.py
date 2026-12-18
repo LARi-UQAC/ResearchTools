@@ -790,6 +790,77 @@ class TestUgsDriver(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.work.glob("*.tmp")), [])
 
 
+class TestReopenCommand(unittest.TestCase):
+    """`reopen` tries the current loop again for the named reports: their loop folders are moved aside, never deleted, and their
+    ledger lines (but prepare) return to open. Fictitious data only (R34)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.work = self.tmp / "_corr"
+        self.work.mkdir()
+        (self.work / "ids.json").write_text(json.dumps({"R01": "a.pdf", "R02": "b.pdf"}), encoding="utf-8")
+        (self.work / "loop_state.json").write_text('{"loop": 2}', encoding="utf-8")
+        (self.work / "rubric.json").write_text("{}", encoding="utf-8")
+        text = ugs_ledger.new_ledger("L")
+        for report_id in ("R01", "R02"):
+            text = ugs_ledger.add_report(text, report_id, ["I01"])
+            for label in ("prepare", "grade I01", "language"):
+                text = ugs_ledger.set_mark(text, report_id, label, "x")
+        (self.work / "ledger.md").write_text(text, encoding="utf-8")
+        for report_id in ("R01", "R02"):
+            (self.work / "loop-2" / report_id).mkdir(parents=True)
+            (self.work / "loop-2" / report_id / "grade.json").write_text("{}", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def reopen(self, *extra):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = ugs_driver.main(["reopen", "--work", str(self.work), *extra])
+        return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line.strip().startswith("{")]
+
+    def marks(self):
+        return {(s["report_id"], s["label"]): s["mark"] for s in parse_ledger((self.work / "ledger.md").read_text(encoding="utf-8"))}
+
+    def test_the_named_report_is_moved_aside_and_reopened_and_the_other_is_untouched(self):
+        code, lines = self.reopen("--only", "R01")
+        self.assertEqual(code, 0)
+        self.assertEqual((lines[0]["report_id"], lines[0]["moved"], lines[0]["reopened"]), ("R01", True, 2))
+        self.assertFalse((self.work / "loop-2" / "R01").exists())
+        self.assertTrue((self.work / "loop-2.reopened" / "R01" / "grade.json").is_file())
+        self.assertTrue((self.work / "loop-2" / "R02" / "grade.json").is_file())
+        marks = self.marks()
+        self.assertEqual((marks[("R01", "prepare")], marks[("R01", "grade I01")], marks[("R02", "grade I01")]), ("x", " ", "x"))
+
+    def test_a_dry_run_changes_nothing(self):
+        before = (self.work / "ledger.md").read_text(encoding="utf-8")
+        code, lines = self.reopen("--only", "R01", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertTrue(lines[0]["dry_run"])
+        self.assertEqual((self.work / "ledger.md").read_text(encoding="utf-8"), before)
+        self.assertTrue((self.work / "loop-2" / "R01").exists())
+        self.assertFalse((self.work / "loop-2.reopened").exists())
+
+    def test_an_unknown_report_is_refused_and_nothing_moves(self):
+        code, _ = self.reopen("--only", "R01,R09")
+        self.assertEqual(code, 2)
+        self.assertTrue((self.work / "loop-2" / "R01").exists())
+
+    def test_an_existing_aside_folder_is_a_refusal_never_overwritten(self):
+        (self.work / "loop-2.reopened" / "R01").mkdir(parents=True)
+        code, _ = self.reopen("--only", "R01")
+        self.assertEqual(code, 2)
+        self.assertTrue((self.work / "loop-2" / "R01" / "grade.json").is_file())
+        self.assertEqual(self.marks()[("R01", "grade I01")], "x")
+
+    def test_a_report_with_no_loop_folder_is_only_reopened(self):
+        shutil.rmtree(self.work / "loop-2" / "R02")
+        code, lines = self.reopen("--only", "R02")
+        self.assertEqual((code, lines[0]["moved"]), (0, False))
+        self.assertEqual(self.marks()[("R02", "grade I01")], " ")
+
+
 class TestOcrPreflightRefusal(unittest.TestCase):
 
     def test_preflight_refusal_is_named_when_tesseract_is_missing(self):

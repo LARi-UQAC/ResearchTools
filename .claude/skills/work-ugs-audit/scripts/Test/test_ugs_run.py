@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Put the figure-review test folder on the path for _pdf_fixtures
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "figure-review" / "scripts" / "Test"))
 
+import os
+import ugs_revise
 from ugs_run import run_report, load_or_locate_sections
 from ugs_ledger import new_ledger, add_report, read
 from ugs_bridge import NotRun
@@ -673,6 +675,138 @@ class AtomicStepWriteTest(unittest.TestCase):
                 ugs_run._write_json(path, {"v": 2})
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["grade.json"])
+
+
+
+PREVIOUS_ITEM = {"item_id": "I01", "status": "rated", "score": 5, "comment": "ok", "evidence": [], "audit": "agree",
+                 "flag": False, "elements": [{"element": "a", "verdict": "present", "effective": "present"},
+                                              {"element": "b", "verdict": "absent", "effective": "absent"}]}
+REVISED = {"report_id": "R01", "loop": 2, "items": [dict(PREVIOUS_ITEM, score=10, revision="revised")]}
+
+
+class TestRevisionLoop(TestRunReport):
+    """Plan 48 (owner, 2026-12-18): from loop 2 the grade step revises the previous loop, the audit reads the pages the
+    reviser read, and the language, figures and review outputs of the previous loop are carried over when they are
+    complete and not older than the element list."""
+
+    def setUp(self):
+        super().setUp()
+        self.previous = self.work_dir / "loop-1" / "R01"
+        self.previous.mkdir(parents=True)
+        (self.previous / "grade.json").write_text(json.dumps(grade_doc(PREVIOUS_ITEM)), encoding="utf-8")
+        self.settings = {"enabled": True, "page_margin": 2, "max_pictures_per_page": 3}
+
+    @contextlib.contextmanager
+    def revision(self, enabled=True):
+        settings = dict(self.settings, enabled=enabled)
+        with patch("ugs_revise.load_settings", return_value=settings), \
+                patch("ugs_revise.revise_report", return_value=REVISED) as rev, \
+                patch("ugs_revise.describe_pictures", return_value={"notes": {}, "missing": {}}) as pic:
+            yield {"revise": rev, "pictures": pic}
+
+    def carried_files(self, with_review=True):
+        (self.previous / "language.json").write_text(json.dumps({"pages": {}, "not_run": []}), encoding="utf-8")
+        (self.previous / "figures.json").write_text(json.dumps({"report_id": "R01", "figures": [], "report_criteria": {}}),
+                                                     encoding="utf-8")
+        (self.previous / "figure_check.json").write_text(json.dumps({"complete": True, "counts": {"not_run": 0}}), encoding="utf-8")
+        if with_review:
+            (self.previous / "review.json").write_text(json.dumps({"counts": {"not_run": 0, "confirmed": 2}}), encoding="utf-8")
+
+    def test_loop_2_revises_instead_of_grading_again(self):
+        audited = dict(REVISED, items=[dict(REVISED["items"][0], audit="agree")])
+        with self.steps(audit=audited) as m, self.revision() as r:
+            result = self.run_it(loop=2)
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(m["grade"].call_count, 0)
+        self.assertEqual(r["revise"].call_count, 1)
+        self.assertEqual(r["pictures"].call_count, 1)
+        self.assertIn("- [x] grade I01", self.ledger())
+        saved = json.loads((self.work_dir / "loop-2" / "R01" / "grade.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["items"][0]["revision"], "revised")
+
+    def test_the_reviser_gets_the_batch_in_its_note_and_the_grader_call(self):
+        with self.steps(), self.revision() as r:
+            self.run_it(loop=2, calibration_note="LOOP NOTE")
+        args = r["revise"].call_args.args
+        note = next(value for value in args if isinstance(value, str) and "LOOP NOTE" in value)
+        self.assertIn("## Batch grades", note)
+
+    def test_loop_1_still_grades_from_zero(self):
+        with self.steps() as m, self.revision() as r:
+            self.run_it(loop=1)
+        self.assertEqual(m["grade"].call_count, 1)
+        self.assertEqual(r["revise"].call_count, 0)
+
+    def test_a_disabled_revision_grades_again_in_loop_2(self):
+        with self.steps() as m, self.revision(enabled=False) as r:
+            self.run_it(loop=2)
+        self.assertEqual(m["grade"].call_count, 1)
+        self.assertEqual(r["revise"].call_count, 0)
+
+    def test_loop_2_with_no_grade_of_loop_1_grades_from_zero(self):
+        (self.previous / "grade.json").unlink()
+        with self.steps() as m, self.revision() as r:
+            self.run_it(loop=2)
+        self.assertEqual(m["grade"].call_count, 1)
+        self.assertEqual(r["revise"].call_count, 0)
+
+    def test_the_audit_is_given_the_grade_call_for_its_arbitration(self):
+        with self.steps() as m, self.revision():
+            self.run_it(loop=2, call={"grade": "GRADER", "audit": "AUDITOR", "language": "L", "figures": "V",
+                                      "review": "R", "review_vision": "RV", "review_audit": "RA"})
+        self.assertEqual(m["audit"].call_args.kwargs["grade_call"], "GRADER")
+        self.assertEqual(m["audit"].call_args.args[3], "AUDITOR")
+
+    def test_complete_outputs_of_loop_1_are_carried_and_make_no_model_call(self):
+        self.carried_files()
+        with self.steps() as m, self.revision():
+            result = self.run_it(loop=2)
+        self.assertEqual((m["language"].call_count, m["figures"].call_count, m["review"].call_count), (0, 0, 0))
+        self.assertEqual(result["steps"]["language"], "done")
+        for name in ("language.json", "figures.json", "figure_check.json", "review.json"):
+            self.assertTrue((self.work_dir / "loop-2" / "R01" / name).is_file(), name)
+        text = self.ledger()
+        self.assertIn("- [x] language - carried", text)
+        self.assertIn("- [x] figures - carried", text)
+        self.assertIn("- [x] review - carried", text)
+
+    def test_an_element_list_newer_than_the_figures_of_loop_1_is_not_carried(self):
+        self.carried_files()
+        elements = self.work_dir / "R01" / "elements.json"
+        elements.write_text("[]", encoding="utf-8")
+        newer = (self.previous / "figures.json").stat().st_mtime + 100
+        os.utime(elements, (newer, newer))
+        with self.steps() as m, self.revision(), patch("ugs_run._run_figure_check", return_value=None):
+            self.run_it(loop=2)
+        self.assertEqual(m["figures"].call_count, 1)
+        self.assertEqual(m["review"].call_count, 1)
+        self.assertEqual(m["language"].call_count, 0)
+
+    def test_an_incomplete_figure_check_is_not_carried(self):
+        self.carried_files()
+        (self.previous / "figure_check.json").write_text(json.dumps({"complete": False, "counts": {"not_run": 2}}), encoding="utf-8")
+        with self.steps() as m, self.revision():
+            self.run_it(loop=2)
+        self.assertEqual(m["figures"].call_count, 1)
+
+    def test_a_review_with_pages_not_run_is_not_carried(self):
+        self.carried_files()
+        (self.previous / "review.json").write_text(json.dumps({"counts": {"not_run": 1, "confirmed": 0}}), encoding="utf-8")
+        with self.steps() as m, self.revision():
+            self.run_it(loop=2)
+        self.assertEqual(m["review"].call_count, 1)
+
+    def test_nothing_is_carried_in_loop_1_or_when_the_revision_is_off(self):
+        self.carried_files()
+        with self.steps() as m, self.revision(enabled=False):
+            self.run_it(loop=2)
+        self.assertEqual((m["language"].call_count, m["figures"].call_count, m["review"].call_count), (1, 1, 1))
+
+
+# TestRevisionLoop reuses the fixtures of TestRunReport; its inherited tests are not run again here.
+for _name in dir(TestRunReport):
+    if _name.startswith("test_") and _name not in TestRevisionLoop.__dict__:
+        setattr(TestRevisionLoop, _name, None)
 
 
 if __name__ == "__main__":

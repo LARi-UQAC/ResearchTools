@@ -549,5 +549,52 @@ class ReviseReportTests(unittest.TestCase):
         self.assertEqual(call.calls, [])
 
 
+class RunHelpersTests(unittest.TestCase):
+    """The small helpers the run step needs: the page image, the saved descriptions, the note of the batch."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_the_page_image_is_the_one_the_figure_check_wrote(self):
+        folder = self.tmp / "model_images"
+        folder.mkdir()
+        (folder / "figure_check_p002_raw.png").write_bytes(b"x")
+        self.assertEqual(ugs_revise.page_image_path(self.tmp, 2), folder / "figure_check_p002_raw.png")
+
+    def test_a_page_with_no_image_gives_none(self):
+        self.assertIsNone(ugs_revise.page_image_path(self.tmp, 3))
+
+    def test_the_saved_descriptions_join_the_pages_and_a_missing_page_does_not(self):
+        pages = ["Plain.", f"Text\n{MARKER}", f"Text\n{MARKER}"]
+        (self.tmp / "picture_notes.json").write_text(json.dumps({"pages": {
+            "2": {"pictures": [{"kind": "flowchart", "description": "steps and a diamond"}]},
+            "3": {"missing": "invalid"}}}), encoding="utf-8")
+        out = ugs_revise.load_augmented_pages(self.tmp, pages)
+        self.assertIn("Picture 1 (flowchart): steps and a diamond", out[1])
+        self.assertEqual(out[2], pages[2])
+
+    def test_no_saved_descriptions_leave_the_pages_as_they_are(self):
+        self.assertEqual(ugs_revise.load_augmented_pages(self.tmp, ["a", "b"]), ["a", "b"])
+
+    def test_the_context_note_holds_the_loop_note_the_batch_table_and_the_grid_of_the_report(self):
+        folder = self.tmp / "loop-1" / "R01"
+        folder.mkdir(parents=True)
+        previous = {"report_id": "R01", "loop": 1, "items": [_record("I01", 8, ("present",)), _record("I02", 3, ("absent",)),
+                                                              _record("I03", 65, ("present",))]}
+        (folder / "grade.json").write_text(json.dumps(previous), encoding="utf-8")
+        text = ugs_revise.context_note(self.tmp, 1, RUBRIC, "R01", previous, "LOOP NOTE")
+        self.assertTrue(text.startswith("LOOP NOTE"))
+        self.assertIn("| R01 | 8/8 | 3/7 | 65/65 | <- this report", text)
+        self.assertIn("I02: 3/7, missing: element 1 (absent)", text)
+
+    def test_the_context_note_without_a_loop_note_has_no_leading_blank(self):
+        previous = {"report_id": "R01", "loop": 1, "items": [_record("I01", 8, ("present",))]}
+        text = ugs_revise.context_note(self.tmp, 1, RUBRIC, "R01", previous, "")
+        self.assertTrue(text.startswith("## Batch"))
+
+
 if __name__ == "__main__":
     unittest.main()

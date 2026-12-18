@@ -16,6 +16,7 @@ from ugs_ledger import (add_step_line,
     first_open,
     counts,
     reopen_all,
+    reopen_report,
     add_note,
     read,
     write,
@@ -203,6 +204,39 @@ class FigureLinesNoDuplicateTest(unittest.TestCase):
         text = set_mark(text, "R02", "figures", "x")
         text = add_figures(text, "R02", ["F1"])
         self.assertEqual(self._figure_lines(text, "R02"), ["- [ ] figure F1"])
+
+
+class TestReopenReport(unittest.TestCase):
+    """A loop is tried again for one report: its lines return to open, the others stay (2026-12-18)."""
+
+    def ledger(self):
+        text = new_ledger("L")
+        for report_id in ("R01", "R02"):
+            text = add_report(text, report_id, ["I01"])
+            for label in ("prepare", "grade I01", "language"):
+                text = set_mark(text, report_id, label, "x", "carried" if label == "language" else None)
+        return set_mark(text, "R01", "figures", "!", "vision_not_ok")
+
+    def test_the_lines_of_the_report_are_reopened_except_the_kept_ones(self):
+        text, count = reopen_report(self.ledger(), "R01", ["prepare"])
+        marks = {(s["report_id"], s["label"]): s["mark"] for s in parse(text)}
+        self.assertEqual((marks[("R01", "prepare")], marks[("R01", "grade I01")], marks[("R01", "language")],
+                          marks[("R01", "figures")]), ("x", " ", " ", " "))
+        self.assertEqual(count, 3)
+
+    def test_the_other_report_is_untouched(self):
+        text, _ = reopen_report(self.ledger(), "R01", ["prepare"])
+        marks = {(s["report_id"], s["label"]): s["mark"] for s in parse(text)}
+        self.assertEqual(marks[("R02", "grade I01")], "x")
+        self.assertIn("- [x] language - carried", text)
+
+    def test_the_notes_of_a_reopened_line_are_dropped(self):
+        text, _ = reopen_report(self.ledger(), "R01", ["prepare"])
+        self.assertNotIn("vision_not_ok", text)
+
+    def test_an_unknown_report_is_refused(self):
+        with self.assertRaises(LedgerError):
+            reopen_report(self.ledger(), "R09", ["prepare"])
 
 
 if __name__ == "__main__":

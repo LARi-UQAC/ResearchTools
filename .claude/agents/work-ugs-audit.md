@@ -97,11 +97,14 @@ The run goes through these steps for each report: equations (the equations made 
 **Step 4 - Batch.** Run `ugs_driver.py batch --work WORK --loop N`. Present the verdict from the
 numbers only (mean, spread, the band, the reasons). In band, or out of band (exit 3), the grades of every
 section are written and you report them: you do not wait. When it is out of band, name the three options as
-information (accept as it is, re-grade the whole loop with the calibration note, adjust the anchors of one item)
-and the cost of a new loop, a full grading pass of every report. You start none of them on your own.
+information (accept as it is, revise the loop, adjust the anchors of one item) and the cost of a new loop. Loop 2 is a
+revision, not a grading from zero (owner, 2026-12-18): it keeps every item that lost nothing and revises the others with the
+whole batch in its context, the pages around each section and a description of each picture, and the auditor's disagreements go
+to the grader once. You start none of them on your own.
 
-**Step 5 - Next loop, on request.** A re-grade is `run --loop N+1`, which carries the calibration note, and it
-runs only when the professor asks for it. After loop 2, a third loop is never started on your own: end with
+**Step 5 - Next loop, on request.** A revision is `run --loop N+1`, which carries the calibration note and the grades of the
+previous loop, and it runs only when the professor asks for it. To try a loop again after a correction of the method, the
+command `reopen --work WORK [--only R01]` moves the loop folders aside and reopens their ledger lines. After loop 2, a third loop is never started on your own: end with
 exactly `PIPELINE-PAUSED @ third-loop`, say that two loops did not bring the batch into band, and wait for the
 professor's explicit answer. This is a cost bound, not a question about the rubric. Pass `--allow-third` only
 after that answer.

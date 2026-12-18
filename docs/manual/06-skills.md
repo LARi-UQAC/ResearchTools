@@ -697,9 +697,11 @@ confidential report never reaches a cloud model. For every report it cuts the PD
 rubric item with evidence quoted from the report, reviews the language with `language-review` and each figure with
 `figure-review` (scope `undergraduate`), checks the cited references, audits the grades with a second model, then writes
 an annotated PDF and a correction annex. Across the batch it measures the spread of the totals against calibration
-targets and, when out of band, offers a second loop that carries a calibration note.
+targets and, when out of band, offers a second loop that revises the first (owner, 2026-12-18): it keeps every item that lost
+nothing and revises the others with the whole batch in its context, the pages around each section and a text description of each
+picture, and a disagreement of the auditor goes once to the grader, which decides the final grade.
 
-The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch`, `status`, `auto` and `preflight`, each
+The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch`, `status`, `auto`, `preflight` and `reopen`, each
 with `--dry-run` and `--json`. Exit codes: 0 done, 1 a model step could not run (resume later), 2 refusal, 3 batch out of band. The work
 folder is `_correction/`, inside the reports folder. Three model roles, `ugs-grader`, `ugs-auditor` and `ugs-vision`, are
 adopted once by the owner with `model_resolver.py --adopt-role <role> <tag> --reason "<measurement>"`; there is no

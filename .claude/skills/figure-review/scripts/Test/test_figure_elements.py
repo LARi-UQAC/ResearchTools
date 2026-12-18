@@ -36,6 +36,7 @@ SETTINGS = {
     "group_max_gap_pt": 150,
     "running_size_tolerance_pt": 8,
     "second_pass_title_distance_pt": 90,
+    "page_background_min_share": 0.9,
 }
 ELEMENT_SETTING_KEYS = tuple(SETTINGS)
 
@@ -261,6 +262,49 @@ class TestExtractElements(unittest.TestCase):
         self.assertEqual(records[0]["element_id"], "T1")
         self.assertEqual(records[0]["title"]["text"], "Tableau 1 : Mesures")
         self.assertEqual(records[0]["legend"], "")
+
+    def test_a_page_background_fill_does_not_swallow_the_figure_of_the_page(self):
+        # 2026-12-17, four reports of a real batch: an export draws the page background as one filled page-sized
+        # rectangle. It merged with the pictures into one page-sized region that was then dropped, so a page with
+        # a picture and its title gave no figure at all and the figure step judged nothing.
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        page.draw_rect(fitz.Rect(0, 0, 612, 792), color=None, fill=(1, 1, 1))
+        page.insert_text((72, 100), "Texte du rapport.", fontsize=11)
+        page.insert_image(fitz.Rect(100, 300, 400, 480), stream=_logo_png())
+        _centred_text(page, 250, 495, "Figure 1 : Montage")
+        self._save(doc)
+        records = self._extract()
+        self.assertEqual([r["element_type"] for r in records], ["figure"])
+        self.assertEqual(records[0]["title"]["text"], "Figure 1 : Montage")
+
+    def test_a_page_background_alone_is_no_element(self):
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        page.draw_rect(fitz.Rect(0, 0, 612, 792), color=None, fill=(1, 1, 1))
+        page.insert_text((72, 100), "Texte du rapport.", fontsize=11)
+        self._save(doc)
+        self.assertEqual(self._extract(), [])
+
+    def test_a_large_drawing_that_is_not_the_background_stays_a_figure(self):
+        # The share is 0.77 of the page, under page_background_min_share: a big diagram is still a figure.
+        doc = fitz.open()
+        page = doc.new_page(width=612, height=792)
+        _filled(page, 30, 60, 580, 740)
+        _centred_text(page, 300, 755, "Figure 2 : Schema")
+        self._save(doc)
+        records = self._extract()
+        self.assertEqual([r["element_type"] for r in records], ["figure"])
+
+    def test_a_missing_page_background_setting_is_named(self):
+        incomplete = {key: value for key, value in SETTINGS.items() if key != "page_background_min_share"}
+        doc = fitz.open()
+        doc.new_page(width=612, height=792)
+        self._save(doc)
+        with self.assertRaises(ValueError) as caught:  # R3: the message names the key and the file block
+            figure_extract.extract_elements(self.pdf, self.out, incomplete, MARKERS, ())
+        self.assertIn("page_background_min_share", str(caught.exception))
+        self.assertIn("figure_criteria.json", str(caught.exception))
 
     def test_ruled_table_is_not_duplicated_by_a_table_image(self):
         doc = fitz.open()

@@ -1059,50 +1059,36 @@ def _check_work_dir(reports_dir: Path, work_dir: Path) -> None:
         raise PrepareError("the work folder must be a folder directly inside the reports folder")
 
 
-def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: dict, context: dict,
-                    hooks: PrepHooks) -> dict:
+def _find_report_elements(pdf_file: Path, report_dir: Path, settings: dict, context: dict, hooks: PrepHooks,
+                          language: str, skip_pages: List[int], declared: Dict[str, Any]) -> tuple:
     """
-    Purpose: Prepare one report: detect its language, repair its damaged pages, mark its excluded pages, extract its
-        elements and write its page files, report_meta.json and elements.json.
-    Details: The order is fixed: language from the text layer, OCR repair of the damaged and text-less pages, excluded
-        pages from the repaired text, elements with the excluded pages skipped, then the table Markdown added to each
-        page that is kept. The original text of an excluded page is kept in the excluded folder. When the text layer
-        gives no language decision, the report is refused before any file of it is written, and the result carries
-        the reason under 'refused'; the other reports are still prepared.
+    --------------------------------------------------------------------------
+    Purpose:
+        Find the elements of one report (figures, tables, table images, logos) with the count loop, the untitled
+        and in-image title rules, the title kinds and the table-image reading.
+
+    Details:
+        The part of the preparation that decides what the elements are, shared by `_prepare_report` and
+        `refresh_elements`, so a re-extraction can never follow other rules than the first one. It writes the figure
+        files of the kept attempt into the figures folder of the report, but not elements.json nor report_meta.json.
+
     Inputs:
         pdf_file (Path): the PDF of the report.
-        report_id (str): the id of the report.
-        work_dir (Path): the work folder.
+        report_dir (Path): the report folder.
         settings (dict): the values of CONFIG_KEYS.
         context (dict): the hints, the OCR data and the page-role markers (see _load_context).
-        hooks (PrepHooks): the OCR page call and the element finder.
+        hooks (PrepHooks): the OCR calls and the element finder.
+        language (str): the report language, "fr" or "en".
+        skip_pages (List[int]): the 1-based pages left out (excluded and front pages).
+        declared (Dict[str, Any]): the declared counts of front_matter.declared_counts.
+
     Outputs:
-        dict: 'report_id', 'pages' (count), 'empty_pages' (1-based numbers of the pages with no text layer before
-        repair), 'warnings' (the pages whose Markdown holds far more or far fewer characters than their PDF page,
-        from page_check, also kept in report_meta.json under 'page_warnings') and, for a refused report only,
-        'refused' (the reason, which names the id and never the file).
-        Side effects: writes the page files, the excluded folder, elements.json and report_meta.json of the report
-        (none for a refused report). report_meta.json lists the empty pages still unreadable after OCR under
-        'unreadable_pages'.
+        tuple: (the element records, the attempts of the count loop).
+
     Raises:
-        PrepareError: when the text, the repair or the elements cannot be produced.
+        PrepareError: a table-image setting is missing, the Tesseract codes are unknown, or the extraction fails.
+    --------------------------------------------------------------------------
     """
-    report_dir = work_dir / report_id
-    texts = _extract_page_text(pdf_file)
-    empty_pages = [number for number, text in enumerate(texts, start=1) if not text.strip()]
-    try:
-        language = detect_language(texts, context["hints"])
-    except LanguageUndecidable as error:
-        return {"report_id": report_id, "pages": len(texts), "empty_pages": empty_pages,
-                "refused": f"{report_id}: {error}"}
-    # D4: the configured anchor length is read before any file of this report is written, so a missing key
-    # refuses the preparation with nothing on disk for it, instead of failing midway through the pages.
-    try:
-        minimum_anchor = load_min_anchor_chars()
-        overlap_settings = load_overlap_settings()
-        table_texts = load_table_text(language)
-    except TablesError as error:
-        raise PrepareError(str(error)) from None
     try:
         image_settings = table_image.load_image_settings()
         untitled_rows, untitled_cols = table_image.load_untitled_settings()
@@ -1112,28 +1098,6 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
         text_min_chars = table_image.load_text_word_min_chars()
     except table_image.TableImageError as error:
         raise PrepareError(str(error)) from None
-
-    repair_settings = {"min_replacement_chars": settings["text.min_replacement_chars"],
-                       "min_words_per_page": settings["text.min_words_per_page"],
-                       "language_codes": context["ocr"]["language_codes"]}
-    new_texts, quality = text_quality.repair_pages(pdf_file, texts, language, repair_settings, hooks.ocr_page)
-
-    small_images = page_roles.small_image_counts(pdf_file, settings["pages.small_image_max_area_ratio"])
-    excluded = page_roles.excluded_pages(new_texts, small_images, context["markers"])
-    reasons = {entry["page"]: entry["reason"] for entry in excluded}
-    try:
-        front_roles = front_pages.find_front_roles(new_texts, language, context["front_matter"], small_images)
-        declared = front_matter.declared_counts(new_texts, front_roles, language, context["front_matter"])
-    except front_pages.FrontMatterConfigError as error:
-        raise PrepareError(str(error)) from None
-
-    excluded_dir = report_dir / settings["text.excluded_folder"]
-    if excluded_dir.exists():
-        shutil.rmtree(excluded_dir)
-    # N3 (plan 16): a front page (cover, version, contents, lists) is never sent to the element finder as content.
-    front_skip = [page for page, mode in front_pages.page_modes(front_roles, context["front_matter"]).items()
-                  if mode != front_pages.FULL_MODE]
-    skip_pages = sorted(set(reasons) | set(front_skip))
     ocr_words = _memoized_ocr(hooks.ocr_words)
     memo_hooks = dataclasses.replace(hooks, ocr_words=ocr_words)
 
@@ -1180,6 +1144,76 @@ def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: di
                                    titled_words, titled_text_share, text_min_chars)  # review A: final records only; D and 6: the keys
     elements = _read_table_images(elements, pdf_file, memo_hooks, language, context["ocr"]["language_codes"],
                                   image_settings)
+    return elements, figure_attempts
+
+
+def _prepare_report(pdf_file: Path, report_id: str, work_dir: Path, settings: dict, context: dict,
+                    hooks: PrepHooks) -> dict:
+    """
+    Purpose: Prepare one report: detect its language, repair its damaged pages, mark its excluded pages, extract its
+        elements and write its page files, report_meta.json and elements.json.
+    Details: The order is fixed: language from the text layer, OCR repair of the damaged and text-less pages, excluded
+        pages from the repaired text, elements with the excluded pages skipped, then the table Markdown added to each
+        page that is kept. The original text of an excluded page is kept in the excluded folder. When the text layer
+        gives no language decision, the report is refused before any file of it is written, and the result carries
+        the reason under 'refused'; the other reports are still prepared.
+    Inputs:
+        pdf_file (Path): the PDF of the report.
+        report_id (str): the id of the report.
+        work_dir (Path): the work folder.
+        settings (dict): the values of CONFIG_KEYS.
+        context (dict): the hints, the OCR data and the page-role markers (see _load_context).
+        hooks (PrepHooks): the OCR page call and the element finder.
+    Outputs:
+        dict: 'report_id', 'pages' (count), 'empty_pages' (1-based numbers of the pages with no text layer before
+        repair), 'warnings' (the pages whose Markdown holds far more or far fewer characters than their PDF page,
+        from page_check, also kept in report_meta.json under 'page_warnings') and, for a refused report only,
+        'refused' (the reason, which names the id and never the file).
+        Side effects: writes the page files, the excluded folder, elements.json and report_meta.json of the report
+        (none for a refused report). report_meta.json lists the empty pages still unreadable after OCR under
+        'unreadable_pages'.
+    Raises:
+        PrepareError: when the text, the repair or the elements cannot be produced.
+    """
+    report_dir = work_dir / report_id
+    texts = _extract_page_text(pdf_file)
+    empty_pages = [number for number, text in enumerate(texts, start=1) if not text.strip()]
+    try:
+        language = detect_language(texts, context["hints"])
+    except LanguageUndecidable as error:
+        return {"report_id": report_id, "pages": len(texts), "empty_pages": empty_pages,
+                "refused": f"{report_id}: {error}"}
+    # D4: the configured anchor length is read before any file of this report is written, so a missing key
+    # refuses the preparation with nothing on disk for it, instead of failing midway through the pages.
+    try:
+        minimum_anchor = load_min_anchor_chars()
+        overlap_settings = load_overlap_settings()
+        table_texts = load_table_text(language)
+    except TablesError as error:
+        raise PrepareError(str(error)) from None
+    repair_settings = {"min_replacement_chars": settings["text.min_replacement_chars"],
+                       "min_words_per_page": settings["text.min_words_per_page"],
+                       "language_codes": context["ocr"]["language_codes"]}
+    new_texts, quality = text_quality.repair_pages(pdf_file, texts, language, repair_settings, hooks.ocr_page)
+
+    small_images = page_roles.small_image_counts(pdf_file, settings["pages.small_image_max_area_ratio"])
+    excluded = page_roles.excluded_pages(new_texts, small_images, context["markers"])
+    reasons = {entry["page"]: entry["reason"] for entry in excluded}
+    try:
+        front_roles = front_pages.find_front_roles(new_texts, language, context["front_matter"], small_images)
+        declared = front_matter.declared_counts(new_texts, front_roles, language, context["front_matter"])
+    except front_pages.FrontMatterConfigError as error:
+        raise PrepareError(str(error)) from None
+
+    excluded_dir = report_dir / settings["text.excluded_folder"]
+    if excluded_dir.exists():
+        shutil.rmtree(excluded_dir)
+    # N3 (plan 16): a front page (cover, version, contents, lists) is never sent to the element finder as content.
+    front_skip = [page for page, mode in front_pages.page_modes(front_roles, context["front_matter"]).items()
+                  if mode != front_pages.FULL_MODE]
+    skip_pages = sorted(set(reasons) | set(front_skip))
+    elements, figure_attempts = _find_report_elements(pdf_file, report_dir, settings, context, hooks, language,
+                                                      skip_pages, declared)
     _write_atomic(report_dir / settings["reports.elements_file_name"],
                   json.dumps(elements, indent=2, ensure_ascii=False))
 

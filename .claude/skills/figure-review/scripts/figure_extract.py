@@ -32,6 +32,7 @@ ELEMENT_SETTING_KEYS = (
     "group_max_gap_pt",
     "running_size_tolerance_pt",
     "second_pass_title_distance_pt",
+    "page_background_min_share",
 )
 # Element id prefix per element type: F01 figures, T01 tables, L01 logos.
 ELEMENT_ID_PREFIX = {"figure": "F", "table": "T", "table_image": "T", "logo": "L"}
@@ -791,6 +792,34 @@ def _usable_tables(tables: List[Any]) -> Tuple[List[Tuple["fitz.Rect", str]], in
     return kept, dropped
 
 
+def _is_page_background(path: Dict[str, Any], page_area: float, min_share: float) -> bool:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Tell whether a vector drawing is the background of its page: one rectangle covering at least min_share of it.
+
+    Details:
+        Only a drawing made of a single rectangle item counts, so a large diagram drawn as many paths, or as one
+        path of lines and curves, stays a figure whatever its size.
+
+    Inputs:
+        path (Dict[str, Any]): one entry of page.get_drawings(), with `rect` and `items`.
+        page_area (float): the page area in square points.
+        min_share (float): the share of the page above which a single rectangle is the background (settings).
+
+    Outputs:
+        bool: True for a single-rectangle drawing of at least min_share of the page.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    items = path.get("items") or []
+    if len(items) != 1 or items[0][0] not in ("re", "qu") or page_area <= 0:
+        return False
+    return path["rect"].width * path["rect"].height >= min_share * page_area
+
+
 def _scan_page(page: "fitz.Page", page_no: int, settings: Dict[str, Any],
                markers: Dict[str, Any]) -> Dict[str, Any]:
     """
@@ -814,8 +843,13 @@ def _scan_page(page: "fitz.Page", page_no: int, settings: Dict[str, Any],
     table_boxes = [rect for rect, _markdown in tables]
 
     raster = [(fitz.Rect(img["bbox"]), True) for img in page.get_image_info()]
+    page_area = page.rect.width * page.rect.height
+    # A page background is one rectangle that covers the page: measured 2026-12-17 on three reports of a real batch
+    # (a filled page-sized rectangle on every page), it merged with the pictures into one page-sized region that was
+    # dropped, so the figures of those pages were never found. It is no drawing of the report (R0: share from the file).
     vector_rects = [path["rect"] for path in page.get_drawings()
-                    if path["rect"].width > 0 or path["rect"].height > 0]
+                    if (path["rect"].width > 0 or path["rect"].height > 0)
+                    and not _is_page_background(path, page_area, settings["page_background_min_share"])]
     vector = [(rect, False) for rect in _merge_clusters(vector_rects, CLUSTER_GAP_PT)]
 
     regions = [(rect, is_raster) for rect, is_raster in raster + vector

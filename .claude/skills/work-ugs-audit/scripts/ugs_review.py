@@ -361,7 +361,8 @@ def review_element(kind: str, element: Dict[str, Any], passages: List[Dict[str, 
     schema = finding_schema(ctx.schemas["review_element"], element_ids, check_ids)
     answer, code, reason = _ask_unit(call, prompt, schema, [image] if image else None, ctx,
                                      lambda a: _validate(a, element_ids, check_ids, ("coherence",), need_fault=True))
-    base = {"kind": kind, "label": element["label"], "page": element["page"], "cited": len(passages), "rect": element.get("rect")}
+    base = {"kind": kind, "label": element["label"], "number": str(element.get("number") or ""), "page": element["page"],
+            "cited": len(passages), "rect": element.get("rect")}
     if answer is None or answer.get("coherence") not in VERDICTS:
         return dict(base, status=STATUS_NOT_RUN, code=code or CODE_INVALID, reason=reason, findings=[], dropped=0, coherence=None,
                     explained=None)

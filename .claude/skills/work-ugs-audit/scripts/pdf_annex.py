@@ -243,6 +243,12 @@ CITATION_TEXT_KEYS = ("citations_title", "citations_number_column", "citations_c
                       "citations_unlisted", "citations_none")
 
 
+# The texts of the equation validation table (plan 44 Task 8b); the values yes, no and - are those of the citation tables.
+EQUATION_TEXT_KEYS = ("equations_title", "equations_equation_column", "equations_page_column", "equations_numbered_column",
+                      "equations_explained_column", "equations_coherent_column")
+EQUATION_VALUES = ("yes", "no", "unclear")
+
+
 def _load_check_labels(block: dict, path: Path, where: str) -> dict:
     """
     Purpose: Read the labels of the cross-reference checks and of the excluded pages from one language block (R3).
@@ -281,6 +287,8 @@ def _load_check_labels(block: dict, path: Path, where: str) -> dict:
     for key in CITATION_TEXT_KEYS:
         labels[key] = _require_text(block, key, path, where)
     labels["citations_kind_values"] = _text_map(block, "citations_kind_values", path, where, CITATION_KINDS)
+    for key in EQUATION_TEXT_KEYS:
+        labels[key] = _require_text(block, key, path, where)
     return labels
 
 
@@ -1063,6 +1071,46 @@ def render_citation_tables(doc: Optional[dict], labels: dict) -> str:
     if summary is not None:
         answer = _citation_answer_text(summary, labels)
         parts.append("<p><b>" + html.escape(labels["citations_all_adequate"].replace("{answer}", answer)) + "</b></p>")
+    return "\n".join(parts)
+
+
+def render_equation_table(doc: Optional[dict], labels: dict) -> str:
+    """
+    Purpose: Render the equation validation table of the annex, after the three citation tables (plan 44 Task 8b, owner
+        2026-12-08): one row per equation with whether it is numbered, whether it is explained with its variables
+        identified and whether the text around it is coherent with it.
+    Details: Numbers and flags only, so no text of the report reaches the annex through this table. A value is Oui, - or
+        Non with the labels of the citation tables; Non in the last two columns is written only for what the local model
+        found and the auditor confirmed (see ugs_assemble.equation_table_document).
+    Inputs:
+        doc: Optional[dict] - {"rows": [{label, page, numbered, explained, coherent}]}, None when there is none.
+        labels: dict - the labels of one language, from load_labels.
+    Outputs:
+        str - an HTML heading and the table, or the label "nothing to validate" for no equation; empty when doc is None.
+    Raises:
+        AnnexError: a label is missing, or a row holds a value other than yes, no or unclear.
+    """
+    if doc is None:
+        return ""
+    for key in EQUATION_TEXT_KEYS:
+        if key not in labels:
+            raise AnnexError(f"the annex label {key!r} is missing")
+    parts = [f"<h4>{html.escape(labels['equations_title'])}</h4>"]
+    if not doc["rows"]:
+        parts.append(f"<p>{html.escape(labels['citations_none'])}</p>")
+        return "\n".join(parts)
+    rows = []
+    for row in doc["rows"]:
+        values = [row["numbered"], row["explained"], row["coherent"]]
+        if any(value not in EQUATION_VALUES for value in values):
+            raise AnnexError(f"the equation row {row.get('label')!r} holds a value other than yes, no or unclear")
+        cells = "".join(f"<td>{html.escape(_citation_answer_text(value, labels))}</td>" for value in values)
+        rows.append(f"<tr><td>{html.escape(str(row['label']))}</td><td>{row['page']}</td>{cells}</tr>")
+    parts.append(
+        "<table style=\"width:100%; border-collapse:collapse;\" border=\"1\" cellpadding=\"4\">\n"
+        f"<tr><th>{html.escape(labels['equations_equation_column'])}</th><th>{html.escape(labels['equations_page_column'])}</th>"
+        f"<th>{html.escape(labels['equations_numbered_column'])}</th><th>{html.escape(labels['equations_explained_column'])}</th>"
+        f"<th>{html.escape(labels['equations_coherent_column'])}</th></tr>\n" + "\n".join(rows) + "\n</table>")
     return "\n".join(parts)
 
 

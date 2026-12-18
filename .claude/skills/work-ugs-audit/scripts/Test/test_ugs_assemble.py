@@ -1266,6 +1266,84 @@ class TestGroupAPdfAnnotation(unittest.TestCase):
         self.assertEqual(_contents_on_page(dst), ["Drawn."])
 
 
+class TestReviewTableVerdicts(unittest.TestCase):
+    """Plan 44 Task 2d: the review of a table gives the Non of the table citation table, never the script."""
+
+    @staticmethod
+    def state(*tables, confirmed=()):
+        elements = {f"Table {n}": {"kind": "table", "number": n, "status": status, "coherence": coherence}
+                    for n, status, coherence in tables}
+        confirmation = {"I01": {"confirmed": [{"origin": f"Table {n}"} for n in confirmed]}}
+        return {"elements": elements, "confirmation": confirmation}
+
+    def test_sound_gives_pass_and_a_confirmed_wrong_gives_fail(self):
+        state = self.state(("1", "done", "sound"), ("2", "done", "wrong"), confirmed=("2",))
+        self.assertEqual(ugs_assemble.review_table_verdicts(state), {"table": {"1": "pass", "2": "fail"}})
+
+    def test_doubtful_unclear_unconfirmed_wrong_and_not_run_say_nothing(self):
+        state = self.state(("1", "done", "doubtful"), ("2", "done", "unclear"), ("3", "done", "wrong"),
+                           ("4", "not_run", None), ("", "done", "sound"))
+        self.assertEqual(ugs_assemble.review_table_verdicts(state), {})
+
+    def test_no_review_gives_nothing(self):
+        self.assertEqual(ugs_assemble.review_table_verdicts(None), {})
+
+    def test_the_verdicts_reach_the_citation_table_as_non_yes_and_the_dash_of_the_script(self):
+        pages = ["Introduction.", "Voir plus loin.", "Tableau 2 : Gains"]
+        elements = [{"element_type": "table", "element_id": "T01", "page": 3, "title": {"text": "Tableau 2 : Gains", "number": "2"},
+                     "caption": "Tableau 2 : Gains", "markdown": "| a |"}]
+
+        def text_of(state):
+            document = ugs_assemble.citation_tables_document(pages, elements, [], "fr", 1, None, state)
+            return document["kinds"]["table"]["rows"][0]["text"]
+
+        self.assertEqual(text_of(None), "unclear")  # the script alone never writes Non
+        self.assertEqual(text_of(self.state(("2", "done", "wrong"), confirmed=("2",))), "no")
+        self.assertEqual(text_of(self.state(("2", "done", "sound"))), "yes")
+        self.assertEqual(text_of(self.state(("2", "done", "wrong"))), "unclear")  # a wrong nobody confirmed costs nothing
+
+
+class TestEquationTableDocument(unittest.TestCase):
+    """Plan 44 Task 8b: the rows come from equations.json, the flags from the script and the review, Non from the model alone."""
+
+    EQUATIONS = {"pages": {"13": {"equations": [
+        {"index": 1, "after": "y = k x", "number_layer": "(1)"},
+        {"index": 2, "after": "z = a + b", "number_model": None, "number_layer": None},
+        {"index": 3, "before": "no after text, never reviewed"}]},
+        "16": {"equations": [{"index": 1, "after": "q = 2 p", "number_model": "4"}]}}}
+
+    @staticmethod
+    def review(**by_label):
+        elements = {label: dict({"kind": "equation", "status": "done"}, **values) for label, values in by_label.items()}
+        confirmed = [{"origin": label} for label, values in by_label.items() if values.get("confirmed")]
+        return {"elements": elements, "confirmation": {"I01": {"confirmed": confirmed}}}
+
+    def rows(self, state):
+        return ugs_assemble.equation_table_document(self.EQUATIONS, state)["rows"]
+
+    def test_every_equation_with_a_text_is_a_row_in_page_order_and_a_number_is_read_from_either_reader(self):
+        rows = self.rows(None)
+        self.assertEqual([(r["label"], r["page"], r["numbered"]) for r in rows],
+                         [("p13 #1", 13, "yes"), ("p13 #2", 13, "no"), ("p16 #1", 16, "yes")])
+
+    def test_without_a_review_the_model_columns_are_the_dash_never_non(self):
+        self.assertEqual({(r["explained"], r["coherent"]) for r in self.rows(None)}, {("unclear", "unclear")})
+
+    def test_sound_gives_yes_a_confirmed_wrong_gives_no_and_an_unconfirmed_wrong_the_dash(self):
+        state = self.review(**{"Equation p13 #1": {"coherence": "sound", "explained": True},
+                               "Equation p13 #2": {"coherence": "wrong", "explained": False, "confirmed": True},
+                               "Equation p16 #1": {"coherence": "wrong", "explained": None}})
+        by_label = {r["label"]: (r["explained"], r["coherent"]) for r in self.rows(state)}
+        self.assertEqual(by_label, {"p13 #1": ("yes", "yes"), "p13 #2": ("no", "no"), "p16 #1": ("unclear", "unclear")})
+
+    def test_a_review_that_did_not_run_says_nothing(self):
+        state = self.review(**{"Equation p13 #1": {"status": "not_run", "coherence": None, "explained": None}})
+        self.assertEqual(self.rows(state)[0]["coherent"], "unclear")
+
+    def test_no_equations_file_gives_no_row(self):
+        self.assertEqual(ugs_assemble.equation_table_document(None, None), {"rows": []})
+
+
 class TestCitationModelVerdicts(unittest.TestCase):
     """2026-12-08: the figure step's model verdict on whether the text presents the figure feeds the Non of the
     citation table, only for a record written by the fixed step (it carries a citing_source)."""

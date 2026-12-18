@@ -454,6 +454,51 @@ class TestCitationTables(unittest.TestCase):
             pdf_annex.render_citation_tables(self.DOC, labels)
 
 
+class TestEquationTable(unittest.TestCase):
+    """Plan 44 Task 8b (owner, 2026-12-08): the fourth validation table lists every equation, numbered or not, explained
+    with its variables or not, text coherent or not; Non in the last two columns is the model's alone."""
+
+    DOC = {"rows": [{"label": "p13 #1", "page": 13, "numbered": "yes", "explained": "yes", "coherent": "yes"},
+                    {"label": "p13 #2", "page": 13, "numbered": "no", "explained": "unclear", "coherent": "unclear"},
+                    {"label": "p16 #1", "page": 16, "numbered": "yes", "explained": "no", "coherent": "no"}]}
+
+    def _html(self, language="fr", doc=None):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, language)
+        return pdf_annex.render_equation_table(self.DOC if doc is None else doc, labels)
+
+    def test_one_row_per_equation_with_oui_dash_or_non_in_each_column(self):
+        text = self._html("fr")
+        self.assertIn("Validation des équations", text)
+        self.assertEqual(text.count("<tr>"), 4)  # the header and three equations
+        self.assertIn("<td>13</td>", text)
+        self.assertIn("Oui", text)
+        self.assertIn("Non", text)
+        self.assertIn("<td>-</td>", text)
+
+    def test_the_english_labels_are_used_for_an_english_report(self):
+        text = self._html("en")
+        self.assertIn("Validation of the equations", text)
+        self.assertIn("Yes", text)
+        self.assertNotIn("Oui", text)
+
+    def test_no_equation_prints_nothing_to_validate_and_no_document_prints_nothing(self):
+        self.assertIn("Rien à valider", self._html("fr", {"rows": []}))
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "fr")
+        self.assertEqual(pdf_annex.render_equation_table(None, labels), "")
+
+    def test_a_value_outside_yes_no_unclear_is_refused(self):
+        bad = {"rows": [{"label": "p1 #1", "page": 1, "numbered": "maybe", "explained": "yes", "coherent": "yes"}]}
+        with self.assertRaises(pdf_annex.AnnexError):
+            self._html("fr", bad)
+
+    def test_a_missing_equation_label_is_named(self):
+        labels = pdf_annex.load_labels(pdf_annex.DEFAULT_LABELS, "fr")
+        labels.pop("equations_title")
+        with self.assertRaises(pdf_annex.AnnexError) as raised:
+            pdf_annex.render_equation_table(self.DOC, labels)
+        self.assertIn("equations_title", str(raised.exception))
+
+
 class TestEveryGradeCodeHasALabel(unittest.TestCase):
     """Measured 2026-12-07 on R01: the new code evidence_weak had no label and the assemble step stopped on it."""
 

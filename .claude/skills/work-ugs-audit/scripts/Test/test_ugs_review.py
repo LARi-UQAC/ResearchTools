@@ -248,6 +248,13 @@ class ElementReviewTests(unittest.TestCase):
         self.assertEqual(self.review("equation", call, element=equation)["status"], "done")
         self.assertIn("y = k x", call.prompts[0])
 
+    def test_the_printed_number_is_kept_in_the_saved_review_of_an_element(self):
+        # plan 45: the annex tables of the citations read the verdict of an element by its printed number
+        table = {"label": "Table 2", "number": "2", "page": 1, "title": "Gains", "content": "| a | b |"}
+        self.assertEqual(self.review("table", Call(self.answer()), element=table)["number"], "2")
+        unnumbered = dict(table, number="", label="Table T01")
+        self.assertEqual(self.review("table", Call(self.answer()), element=unnumbered)["number"], "")
+
     def test_an_element_answer_refused_by_the_bridge_is_not_run_with_its_code(self):
         refusal = NotRun("invalid", "coherence not in enum")
         result = self.review("figure", Call(refusal, refusal))

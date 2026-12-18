@@ -58,7 +58,7 @@ def check_scores(rubric: dict, grade: dict) -> None:
         raise ScoreNotReproduced("stored score not reproduced for items: " + ", ".join(differing)
                                  + "; remedy: " + ScoreNotReproduced.REMEDY)
 from pdf_annotate import annotate
-from pdf_annex import render_language_count
+from pdf_annex import render_language_count, render_equation_table
 from pdf_annex import render_review, AnnexError, DEFAULT_LABELS, TITLE_KIND_CODES, TITLE_PLACEMENT_CHECK_ID, render_rows, build_html, append_annex, load_labels, render_checks, render_citation_tables, item_comment
 from ref_check import check_all, _default_resolver
 from ugs_text import REF_HEADING_RE, split_body_and_references
@@ -998,8 +998,81 @@ def citation_model_verdicts(figures_data: Optional[dict]) -> Dict[str, Dict[str,
     return {"figure": found} if found else {}
 
 
+def review_table_verdicts(state: Optional[dict]) -> Dict[str, Dict[str, str]]:
+    """
+    Purpose: Collect the verdict of the technical review on each numbered table, for the "Non" of the table citation table
+        (plan 44 Task 2d): `sound` gives pass, a `wrong` the auditor confirmed gives fail, anything else says nothing.
+    Details: doubtful, unclear, a wrong the auditor did not confirm, a review that did not run and a table with no printed
+        number are left out, so the table keeps the "-" of the script. A table is never "Non" on the script's word.
+    Inputs:
+        state: Optional[dict] - review.json of the loop, None when the step has not run.
+    Outputs:
+        Dict[str, Dict[str, str]] - {"table": {number: "pass" | "fail"}}, empty when nothing is usable.
+    Raises:
+        None.
+    """
+    elements = (state or {}).get("elements") or {}
+    confirmed = {problem.get("origin") for confirmation in ((state or {}).get("confirmation") or {}).values()
+                 for problem in confirmation.get("confirmed", [])}
+    found: Dict[str, str] = {}
+    for key, review in elements.items():
+        number = review.get("number")
+        if review.get("kind") != "table" or review.get("status") != "done" or not number:
+            continue
+        if review.get("coherence") == "sound":
+            found[str(number)] = "pass"
+        elif review.get("coherence") == "wrong" and key in confirmed:
+            found[str(number)] = "fail"
+    return {"table": found} if found else {}
+
+
+def equation_table_document(equations_doc: Optional[dict], review_data: Optional[dict]) -> dict:
+    """
+    Purpose: Build the rows of the equation validation table of the annex (plan 44 Task 8b, owner 2026-12-08): every
+        equation the equation step settled, with whether it is numbered, explained with its variables identified, and
+        whether the text around it is coherent with it.
+    Details: Numbered is a fact of the PDF: a number read from the text layer or by the model gives yes, none gives no.
+        The other two columns follow the three-valued rule of the citation tables: yes for a sound review (explained:
+        the model said so), no only when the model found a complete absence of explanation or a wrong the auditor
+        confirmed, and unclear (a dash) for doubtful, unclear, unconfirmed, not run or never reviewed. Numbers and flags
+        only, so no text of the report reaches the annex.
+    Inputs:
+        equations_doc: Optional[dict] - equations.json of the report, None when the step did not run.
+        review_data: Optional[dict] - review.json of the loop, None when the review has not run.
+    Outputs:
+        dict - {"rows": [{label, page, numbered, explained, coherent}]} in page then index order, empty without equations.
+    Raises:
+        None.
+    """
+    elements = (review_data or {}).get("elements") or {}
+    confirmed = {problem.get("origin") for confirmation in ((review_data or {}).get("confirmation") or {}).values()
+                 for problem in confirmation.get("confirmed", [])}
+    rows = []
+    pages = (equations_doc or {}).get("pages", {})
+    for page_key in sorted(pages, key=int):
+        for equation in pages[page_key].get("equations", []):
+            if not equation.get("after"):
+                continue
+            key = f"Equation p{int(page_key)} #{equation['index']}"
+            review = elements.get(key) or {}
+            ran = review.get("status") == "done"
+            coherence = review.get("coherence") if ran else None
+            if coherence == "sound":
+                coherent = "yes"
+            elif coherence == "wrong" and key in confirmed:
+                coherent = "no"
+            else:
+                coherent = "unclear"
+            explained = {True: "yes", False: "no"}.get(review.get("explained") if ran else None, "unclear")
+            numbered = "yes" if (equation.get("number_layer") or equation.get("number_model")) else "no"
+            rows.append({"label": f"p{int(page_key)} #{equation['index']}", "page": int(page_key), "numbered": numbered,
+                         "explained": explained, "coherent": coherent})
+    return {"rows": rows}
+
+
 def citation_tables_document(pages: List[str], elements: Optional[List[dict]], excluded: List[dict], language: str,
-                             body_start: int = 1, figures_data: Optional[dict] = None) -> dict:
+                             body_start: int = 1, figures_data: Optional[dict] = None,
+                             review_data: Optional[dict] = None) -> dict:
     """
     Purpose: Build the validation of every citation of a report (references, figures, tables), at least one
         sentence each (2026-12-08, owner order).
@@ -1011,6 +1084,7 @@ def citation_tables_document(pages: List[str], elements: Optional[List[dict]], e
         body_start: int - The first body page (1-based, from the front roles of the report): the pages before it, the
             contents and the lists of figures and tables, are never searched for a citation.
         figures_data: Optional[dict] - The figures.json of the report, for the model's verdict on the figures.
+        review_data: Optional[dict] - The review.json of the loop, for the review's verdict on the tables (plan 44 Task 2d).
     Outputs:
         dict - The document of citation_table.build: numbers and flags only.
     Raises:
@@ -1024,7 +1098,8 @@ def citation_tables_document(pages: List[str], elements: Optional[List[dict]], e
     skipped = [record["page"] for record in excluded] + list(range(1, max(body_start, 1)))
     prepared = crossref_checks.prepared_pages(pages, records, skipped)
     return citation_table.build(prepared, records, markers, load_citation_rules(language),
-                                citation_table.load_min_words(), settings, citation_model_verdicts(figures_data))
+                                citation_table.load_min_words(), settings,
+                                {**citation_model_verdicts(figures_data), **review_table_verdicts(review_data)})
 
 
 MODELS_FILE_NAME = "models.json"
@@ -1238,7 +1313,9 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     checks.append(appendix_row(pages, report_meta))
     _atomic_write_text(report_dir / CHECKS_FILE_NAME, json.dumps(checks, indent=2))
     body_start = ((report_meta.get("front_roles") or {}).get("body_start") or 1) if isinstance(report_meta, dict) else 1
-    citations_doc = citation_tables_document(pages, elements, excluded, language, body_start, figures_data)
+    citations_doc = citation_tables_document(pages, elements, excluded, language, body_start, figures_data, review)
+    equations_path = report_dir / "equations.json"
+    equations_doc = json.loads(equations_path.read_text(encoding="utf-8")) if equations_path.is_file() else None
     _atomic_write_text(report_dir / CITATIONS_FILE_NAME, json.dumps(citations_doc, indent=2))
 
     # Append annex
@@ -1251,6 +1328,7 @@ def assemble_report(src_pdf: Path, report_dir: Path, report_id: str, loop: int, 
     html_text = build_html(template, rows, report_id, loop, totals.get("total"), labels,
                            excluded_note=build_excluded_note(excluded, labels),
                            checks_html=render_checks(checks, labels) + "\n" + render_citation_tables(citations_doc, labels)
+                           + "\n" + render_equation_table(equation_table_document(equations_doc, review), labels)
                            + "\n" + render_review(review, apply_review, labels)
                            + "\n" + render_language_count(count_doc, {code: language_class_label(code, language) for code in (count_doc or {}).get("by_class", {})}, labels),
                            history=history)

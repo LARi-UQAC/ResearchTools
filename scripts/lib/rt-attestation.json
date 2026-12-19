@@ -27,6 +27,7 @@
       "notice": "If the status of your use changes, a notification is mandatory to comply with the licence.",
       "contact_line": "Licensing contact: ",
       "done_line": "Attestation recorded.",
+      "profile_list_line": "Existing profiles: {0}",
       "profile_author_line": "Profile {0}: author {1}, e-mail {2}",
       "profile_incomplete": "This profile has neither an ORCID iD nor a ResearchGate link.",
       "preview_line": "Preview: the attestation is not asked and nothing is written."
@@ -54,6 +55,7 @@
       "notice": "Si l'etat de l'utilisation change, une notification est obligatoire pour le respect de la licence.",
       "contact_line": "Contact pour la licence: ",
       "done_line": "Attestation enregistree.",
+      "profile_list_line": "Profils existants: {0}",
       "profile_author_line": "Profil {0}: auteur {1}, courriel {2}",
       "profile_incomplete": "Ce profil n'a ni ORCID iD ni lien ResearchGate.",
       "preview_line": "Apercu: l'attestation n'est pas demandee et rien n'est ecrit."

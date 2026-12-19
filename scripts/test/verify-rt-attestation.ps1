@@ -147,7 +147,7 @@ $RequiredKeys = @("declaration", "declaration_question", "basis_prompt", "compan
     "profile_prompt", "is_this_you", "new_profile_intro", "base_prompt", "name_prompt", "email_prompt",
     "institution_prompt", "department_prompt", "slug_prompt", "identifier_prompt", "no_identifier_stop",
     "malformed_retry", "retry_exhausted", "notice", "contact_line", "done_line", "profile_author_line",
-    "profile_incomplete", "preview_line")
+    "profile_incomplete", "profile_list_line", "preview_line")
 
 try {
     New-Item -ItemType Directory -Path $Scratch -Force | Out-Null
@@ -244,9 +244,9 @@ try {
     Invoke-Case "questions are asked only for the switches that were not given" {
         $root = New-Fixture "ask-only"
         $prompts = New-Object System.Collections.ArrayList; $lines = New-Object System.Collections.ArrayList
-        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $true -AcceptNoncommercialUse -Basis "personal" -Ask (New-Answerer @("no") $prompts) -Out (New-Collector $lines) -Now "2026-01-01T00:00:00Z"
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $true -AcceptNoncommercialUse -Basis "personal" -Ask (New-Answerer @("no", "yes") $prompts) -Out (New-Collector $lines) -Now "2026-01-01T00:00:00Z" -Profile "wick"
         Assert-True ($r.ExitCode -eq 0 -and $r.Accepted) "got $($r.ExitCode) '$($r.Reason)'"
-        Assert-True ($prompts.Count -eq 1) "expected one prompt, got $($prompts.Count)"
+        Assert-True ($prompts.Count -eq 2) "expected the pull-request and is-this-you prompts only, got $($prompts.Count)"
     }
 
     Invoke-Case "preview writes no file in the repository" {
@@ -259,6 +259,202 @@ try {
         $after = Get-TreeSnapshot $root
         Assert-True (($before -join "`n") -eq ($after -join "`n")) "preview changed the tree"
         Assert-True ($lines.Count -ge 1) "preview reported nothing"
+    }
+
+    $NowText = "2026-01-02T03:04:05Z"
+    # Answers that lead to the profile creation prompts: declaration, basis, pull requests, then
+    # an empty profile name (create), the base profile, name, e-mail, institution, department, slug.
+    $CreateHead = @("yes", "institution", "no", "", "wick", "Jane Wick", "student@example.org", "Example University", "Applied sciences", "")
+
+    function Invoke-Attest {
+        <#
+        .SYNOPSIS
+            Runs Invoke-RtAttestation with queued answers and collected output.
+        .PARAMETER Root
+            Fixture repository.
+        .PARAMETER Answers
+            Answers served to -Ask in order.
+        .PARAMETER Extra
+            Hashtable splatted onto the call (switches and values).
+        .PARAMETER Interactive
+            Value of -Interactive.
+        .OUTPUTS
+            hashtable with Result, Prompts and Lines.
+        #>
+        param([string]$Root, [string[]]$Answers = @(), [hashtable]$Extra = @{}, [bool]$Interactive = $true)
+        $prompts = New-Object System.Collections.ArrayList
+        $lines = New-Object System.Collections.ArrayList
+        $r = Invoke-RtAttestation -RepoRoot $Root -Interactive $Interactive -Ask (New-Answerer $Answers $prompts) -Out (New-Collector $lines) -Now $NowText @Extra
+        return @{ Result = $r; Prompts = $prompts; Lines = $lines }
+    }
+
+    function Get-ProfileFiles {
+        param([string]$Root)
+        return @(Get-ChildItem -LiteralPath (Join-Path $Root "profiles") -Filter "*.yaml" | ForEach-Object { $_.Name } | Sort-Object)
+    }
+
+    Invoke-Case "new profile with a valid ORCID is created, notified and recorded" {
+        $root = New-Fixture "new-orcid"
+        $run = Invoke-Attest $root ($CreateHead + @("0000-0002-1825-0097"))
+        $r = $run.Result
+        Assert-True ($r.Accepted -and $r.ExitCode -eq 0 -and $r.ProfileName -eq "jane-wick") "got $($r.ExitCode) '$($r.ProfileName)' '$($r.Reason)'"
+        $file = Join-Path $root "profiles\jane-wick.yaml"
+        Assert-True (Test-Path -LiteralPath $file) "profile file not created"
+        $first = ([IO.File]::ReadAllText($file) -split "\r?\n")[0]
+        $en = Get-RtAttestationText -RepoRoot $root -Language "en"
+        Assert-True ($first -eq ("# " + $en["notice"])) "first line is '$first'"
+        $a = Get-RtProfileAuthor $file
+        Assert-True ($a.name -eq "Jane Wick" -and $a.orcid -eq "0000-0002-1825-0097") "author not written"
+        $all = $run.Lines -join "`n"
+        Assert-True ($all.Contains($en["notice"])) "notice not printed"
+        Assert-True ($all -like "*student@example.org*") "contact not printed"
+        Assert-True (Test-Path -LiteralPath (Get-RtAttestationRecordPath $root)) "record not written"
+    }
+
+    Invoke-Case "existing complete profile answered yes is reused without a new file" {
+        $root = New-Fixture "reuse"
+        $before = Get-ProfileFiles $root
+        $run = Invoke-Attest $root @("yes", "personal", "yes", "wick", "yes")
+        Assert-True ($run.Result.Accepted -and $run.Result.ProfileName -eq "wick") "got $($run.Result.ExitCode) '$($run.Result.Reason)'"
+        Assert-True (($before -join ",") -eq ((Get-ProfileFiles $root) -join ",")) "a profile file was created"
+        Assert-True (($run.Lines -join "`n") -like "*Jane Wick*") "author name not shown"
+    }
+
+    Invoke-Case "existing profile answered no falls through to creation" {
+        $root = New-Fixture "reuse-no"
+        $run = Invoke-Attest $root @("yes", "personal", "yes", "wick", "no", "wick", "Jane Wick", "student@example.org", "Example University", "Applied sciences", "", "0000-0002-1825-0097")
+        Assert-True ($run.Result.Accepted -and $run.Result.ProfileName -eq "jane-wick") "got $($run.Result.ExitCode) '$($run.Result.Reason)'"
+        Assert-True (Test-Path -LiteralPath (Join-Path $root "profiles\jane-wick.yaml")) "new profile not created"
+    }
+
+    Invoke-Case "empty identifier stops at once and writes nothing" {
+        $root = New-Fixture "no-id"
+        $before = Get-ProfileFiles $root
+        $run = Invoke-Attest $root ($CreateHead + @(""))
+        Assert-True ($run.Result.ExitCode -eq 2 -and -not $run.Result.Accepted) "got $($run.Result.ExitCode)"
+        Assert-True (($before -join ",") -eq ((Get-ProfileFiles $root) -join ",")) "a profile file was written"
+        Assert-True (-not (Test-Path -LiteralPath (Get-RtAttestationRecordPath $root))) "a record was written"
+        $en = Get-RtAttestationText -RepoRoot $root -Language "en"
+        Assert-True (($run.Lines -join "`n").Contains($en["no_identifier_stop"])) "stop text not printed"
+        Assert-True ($run.Prompts.Count -eq $CreateHead.Count + 1) "asked again after an empty identifier"
+    }
+
+    Invoke-Case "a malformed ORCID MaxAttempts times stops and writes nothing" {
+        $root = New-Fixture "bad-id"
+        $max = (Get-RtAttestationText -RepoRoot $root -Language "en").MaxAttempts
+        $bad = @(1..$max | ForEach-Object { "0000-0002-1825-0098" })
+        $run = Invoke-Attest $root ($CreateHead + $bad)
+        Assert-True ($run.Result.ExitCode -eq 2) "got $($run.Result.ExitCode)"
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $root "profiles\jane-wick.yaml"))) "profile written"
+        Assert-True (-not (Test-Path -LiteralPath (Get-RtAttestationRecordPath $root))) "record written"
+    }
+
+    Invoke-Case "a malformed ORCID followed by a valid one is accepted" {
+        $root = New-Fixture "bad-then-good"
+        $run = Invoke-Attest $root ($CreateHead + @("0000-0002-1825-0098", "0000-0002-1825-0097"))
+        Assert-True ($run.Result.Accepted) "got $($run.Result.ExitCode) '$($run.Result.Reason)'"
+    }
+
+    Invoke-Case "a ResearchGate link alone is accepted and stored" {
+        $root = New-Fixture "rg-only"
+        $run = Invoke-Attest $root ($CreateHead + @("https://www.researchgate.net/profile/Jane-Wick-2"))
+        Assert-True ($run.Result.Accepted) "got $($run.Result.ExitCode) '$($run.Result.Reason)'"
+        $a = Get-RtProfileAuthor (Join-Path $root "profiles\jane-wick.yaml")
+        Assert-True ($a.researchgate -eq "https://www.researchgate.net/profile/Jane-Wick-2" -and $a.orcid -eq "") "identifiers not stored: '$($a.researchgate)' '$($a.orcid)'"
+    }
+
+    Invoke-Case "a taken or invalid profile name is asked again" {
+        $root = New-Fixture "slug-retry"
+        $head = @("yes", "institution", "no", "", "wick", "Jane Wick", "student@example.org", "Example University", "Applied sciences", "wick", "Bad Name", "jane-wick")
+        $run = Invoke-Attest $root ($head + @("0000-0002-1825-0097"))
+        Assert-True ($run.Result.Accepted -and $run.Result.ProfileName -eq "jane-wick") "got $($run.Result.ExitCode) '$($run.Result.Reason)'"
+    }
+
+    Invoke-Case "non-interactive run refuses a profile without an identifier and a missing or unknown profile" {
+        $root = New-Fixture "noninter-profile"
+        $ask = { param($p) throw "must not ask" }
+        $base = @{ AcceptNoncommercialUse = $true; Basis = "personal"; SubmitsPullRequests = "no" }
+        $lines = New-Object System.Collections.ArrayList
+        $before = Get-ProfileFiles $root
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $false -Profile "bare" -Ask $ask -Out (New-Collector $lines) -Now $NowText @base
+        Assert-True ($r.ExitCode -eq 2 -and $r.Reason -like "*orcid*") "bare: $($r.ExitCode) '$($r.Reason)'"
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $false -Profile "ghost" -Ask $ask -Out (New-Collector $lines) -Now $NowText @base
+        Assert-True ($r.ExitCode -eq 2 -and $r.Reason -like "*ghost*") "ghost: $($r.ExitCode) '$($r.Reason)'"
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $false -Ask $ask -Out (New-Collector $lines) -Now $NowText @base
+        Assert-True ($r.ExitCode -eq 2 -and $r.Reason -like "*-Profile*") "none: $($r.ExitCode) '$($r.Reason)'"
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $false -Profile "..\x" -Ask $ask -Out (New-Collector $lines) -Now $NowText @base
+        Assert-True ($r.ExitCode -eq 2) "traversal name not refused"
+        Assert-True (($before -join ",") -eq ((Get-ProfileFiles $root) -join ",")) "a profile file was created"
+        Assert-True (-not (Test-Path -LiteralPath (Get-RtAttestationRecordPath $root))) "a record was written"
+    }
+
+    Invoke-Case "non-interactive run with a complete profile succeeds and records" {
+        $root = New-Fixture "noninter-ok"
+        $ask = { param($p) throw "must not ask" }
+        $lines = New-Object System.Collections.ArrayList
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $false -AcceptNoncommercialUse -Basis "institution" -SubmitsPullRequests "yes" -Profile "wick" -Ask $ask -Out (New-Collector $lines) -Now $NowText
+        Assert-True ($r.Accepted -and $r.ExitCode -eq 0 -and $r.ProfileName -eq "wick") "got $($r.ExitCode) '$($r.Reason)'"
+    }
+
+    Invoke-Case "the record holds licence id, basis, flag, profile and the injected time" {
+        $root = New-Fixture "record"
+        $run = Invoke-Attest $root @("yes", "institution", "yes", "wick", "yes")
+        Assert-True $run.Result.Accepted "not accepted: '$($run.Result.Reason)'"
+        $rec = Read-RtAttestationRecord (Get-RtAttestationRecordPath $root)
+        Assert-True ($rec.licence_id -eq "Example-1.0") "licence_id '$($rec.licence_id)'"
+        Assert-True ($rec.basis -eq "institution") "basis"
+        Assert-True ($rec.submits_pull_requests -eq $true) "flag"
+        Assert-True ($rec.profile -eq "wick") "profile"
+        Assert-True ($rec.accepted_at -eq $NowText) "accepted_at"
+    }
+
+    Invoke-Case "a valid record with the same licence id asks and prints nothing" {
+        $root = New-Fixture "silent"
+        [void](Invoke-Attest $root @("yes", "personal", "no", "wick", "yes"))
+        $ask = { param($p) throw "must not ask: $p" }
+        $out = { param($l) throw "must not print: $l" }
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $true -Ask $ask -Out $out -Now $NowText
+        Assert-True ($r.Accepted -and $r.ExitCode -eq 0 -and $r.ProfileName -eq "wick") "got $($r.ExitCode) '$($r.ProfileName)' '$($r.Reason)'"
+    }
+
+    Invoke-Case "a changed licence id asks again" {
+        $root = New-Fixture "relicence"
+        [void](Invoke-Attest $root @("yes", "personal", "no", "wick", "yes"))
+        Write-TestFile (Join-Path $root "LICENSE") "SPDX-License-Identifier: Example-2.0`n`nText.`n"
+        $run = Invoke-Attest $root @("yes", "personal", "no", "wick", "yes")
+        Assert-True ($run.Prompts.Count -ge 1) "nothing was asked"
+        $rec = Read-RtAttestationRecord (Get-RtAttestationRecordPath $root)
+        Assert-True ($rec.licence_id -eq "Example-2.0") "record not refreshed"
+    }
+
+    Invoke-Case "a record whose profile file is gone asks again" {
+        $root = New-Fixture "gone-profile"
+        [void](Invoke-Attest $root @("yes", "personal", "no", "wick", "yes"))
+        Remove-Item -LiteralPath (Join-Path $root "profiles\wick.yaml")
+        $run = Invoke-Attest $root @("yes", "personal", "no", "")
+        Assert-True ($run.Prompts.Count -ge 1) "nothing was asked"
+    }
+
+    Invoke-Case "preview with every switch creates no profile file and no record" {
+        $root = New-Fixture "preview-all"
+        $before = Get-TreeSnapshot $root
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $false -Preview -AcceptNoncommercialUse -Basis "personal" -SubmitsPullRequests "no" -Profile "wick" -Ask { param($p) throw "no" } -Out { param($l) } -Now $NowText
+        Assert-True ($r.ExitCode -eq 0) "preview exit $($r.ExitCode)"
+        Assert-True (($before -join "`n") -eq ((Get-TreeSnapshot $root) -join "`n")) "preview changed the tree"
+    }
+
+    Invoke-Case "an empty -Now outside a preview throws naming -Now" {
+        $root = New-Fixture "now-empty"
+        Assert-Throws { Invoke-RtAttestation -RepoRoot $root -Interactive $false -AcceptNoncommercialUse -Basis personal -SubmitsPullRequests no -Profile wick -Ask { param($p) } -Out { param($l) } -Now "" } "-Now" "empty -Now accepted"
+    }
+
+    Invoke-Case "French strings drive the flow with -Language fr" {
+        $root = New-Fixture "french"
+        $fr = Get-RtAttestationText -RepoRoot $root -Language "fr"
+        $run = Invoke-Attest $root @("oui", "personal", "non", "wick", "oui") @{ Language = "fr" }
+        Assert-True ($run.Result.Accepted) "got $($run.Result.ExitCode) '$($run.Result.Reason)'"
+        Assert-True ($run.Prompts[0] -eq $fr["declaration_question"]) "first prompt is not the French question"
+        Assert-True (($run.Lines -join "`n").Contains($fr["notice"])) "French notice not printed"
     }
 }
 finally {

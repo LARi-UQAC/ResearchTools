@@ -50,7 +50,7 @@ function Get-RtAttestationText {
         "profile_prompt", "is_this_you", "new_profile_intro", "base_prompt", "name_prompt", "email_prompt",
         "institution_prompt", "department_prompt", "slug_prompt", "identifier_prompt", "no_identifier_stop",
         "malformed_retry", "retry_exhausted", "notice", "contact_line", "done_line", "profile_author_line",
-        "profile_incomplete", "preview_line")
+        "profile_incomplete", "profile_list_line", "preview_line")
     $text = @{}
     foreach ($key in $required) {
         if (-not ($lang.PSObject.Properties.Name -contains $key) -or [string]::IsNullOrWhiteSpace([string]$lang.$key)) {
@@ -138,6 +138,59 @@ function New-RtAttestationResult {
     return [pscustomobject]@{ Accepted = $Accepted; ExitCode = $ExitCode; ProfileName = $ProfileName; Reason = $Reason }
 }
 
+function Get-RtProfileNames {
+    <#
+    .SYNOPSIS
+        Lists the profile names of the repository.
+    .PARAMETER RepoRoot
+        Repository root that holds the folder profiles.
+    .OUTPUTS
+        string[]. File names without extension, the template left out.
+    #>
+    param([Parameter(Mandatory)][string]$RepoRoot)
+    $dir = Join-Path $RepoRoot "profiles"
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    return @(Get-ChildItem -LiteralPath $dir -Filter "*.yaml" -File |
+        ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) } |
+        Where-Object { $_ -ne "_template" } | Sort-Object)
+}
+
+function Get-RtProfileMissingKey {
+    <#
+    .SYNOPSIS
+        Names what a profile lacks to be complete.
+    .PARAMETER Author
+        Result of Get-RtProfileAuthor.
+    .OUTPUTS
+        string. Empty when the profile is complete, else the missing key (author.name, or
+        author.orcid or author.researchgate).
+    #>
+    param([Parameter(Mandatory)]$Author)
+    if ([string]::IsNullOrWhiteSpace($Author.name)) { return "author.name" }
+    if ([string]::IsNullOrWhiteSpace($Author.orcid) -and [string]::IsNullOrWhiteSpace($Author.researchgate)) {
+        return "author.orcid or author.researchgate"
+    }
+    return ""
+}
+
+function ConvertTo-RtSlug {
+    <#
+    .SYNOPSIS
+        Turns a person's name into a default profile name.
+    .PARAMETER Name
+        Full name.
+    .OUTPUTS
+        string. Lowercase ASCII letters and digits, words joined by one hyphen.
+    #>
+    param([string]$Name)
+    $folded = $Name.Normalize([System.Text.NormalizationForm]::FormD)
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($c in $folded.ToCharArray()) {
+        if ([System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($c) -ne [System.Globalization.UnicodeCategory]::NonSpacingMark) { [void]$sb.Append($c) }
+    }
+    return (($sb.ToString().ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-'))
+}
+
 function Invoke-RtAttestation {
     <#
     .SYNOPSIS
@@ -166,7 +219,11 @@ function Invoke-RtAttestation {
         Report only, ask nothing and write nothing.
     .OUTPUTS
         pscustomobject with Accepted (bool), ExitCode (int), ProfileName (string) and
-        Reason (string). Never throws for a refusal.
+        Reason (string). 0 accepted, 2 refusal by design, 1 any other failure. A refusal
+        never writes a profile file or a record.
+    .DESCRIPTION
+        Throws naming -Now when it is empty and the run is neither a preview nor covered by
+        a valid record.
     #>
     [CmdletBinding()]
     param(
@@ -182,20 +239,84 @@ function Invoke-RtAttestation {
         [string]$Now = "",
         [switch]$Preview
     )
-    $text = Get-RtAttestationText -RepoRoot $RepoRoot -Language $Language
-    $contact = Get-RtContactAddress -RepoRoot $RepoRoot
-    $maxAttempts = [int]$text["MaxAttempts"]
-
-    $refuse = {
-        param([string]$Reason, [string]$Message)
-        & $Out $Message
-        & $Out ($text["contact_line"] + $contact)
-        return (New-RtAttestationResult -Accepted $false -ExitCode 2 -Reason $Reason)
+    try {
+        $text = Get-RtAttestationText -RepoRoot $RepoRoot -Language $Language
+        $contact = Get-RtContactAddress -RepoRoot $RepoRoot
+        $licenceId = Get-RtLicenceId -RepoRoot $RepoRoot
+        $recordPath = Get-RtAttestationRecordPath -RepoRoot $RepoRoot
+        $record = Read-RtAttestationRecord -Path $recordPath
+        if ($null -ne $record -and $record.licence_id -eq $licenceId) {
+            $recorded = [string]$record.profile
+            $recordedFile = Join-Path (Join-Path $RepoRoot "profiles") ($recorded + ".yaml")
+            if ($recorded -match '^[A-Za-z0-9_-]+$' -and (Test-Path -LiteralPath $recordedFile)) {
+                if ((Get-RtProfileMissingKey -Author (Get-RtProfileAuthor -ProfilePath $recordedFile)) -eq "") {
+                    return (New-RtAttestationResult -Accepted $true -ExitCode 0 -ProfileName $recorded)
+                }
+            }
+        }
+    } catch {
+        return (New-RtAttestationResult -Accepted $false -ExitCode 1 -Reason $_.Exception.Message)
     }
-
     if ($Preview) {
         & $Out $text["preview_line"]
         return (New-RtAttestationResult -Accepted $false -ExitCode 0 -Reason "preview")
+    }
+    if ([string]::IsNullOrWhiteSpace($Now)) { throw "rt-attestation: -Now is required (the acceptance time is injected, R19)" }
+
+    try {
+        return (Invoke-RtAttestationFlow -RepoRoot $RepoRoot -Interactive $Interactive -Text $text -Contact $contact `
+            -LicenceId $licenceId -RecordPath $recordPath -AcceptNoncommercialUse:$AcceptNoncommercialUse `
+            -Basis $Basis -SubmitsPullRequests $SubmitsPullRequests -Profile $Profile -Ask $Ask -Out $Out -Now $Now)
+    } catch {
+        & $Out $_.Exception.Message
+        return (New-RtAttestationResult -Accepted $false -ExitCode 1 -Reason $_.Exception.Message)
+    }
+}
+
+function Invoke-RtAttestationFlow {
+    <#
+    .SYNOPSIS
+        The questions and the writes of the attestation, once no valid record covers the run.
+    .PARAMETER RepoRoot
+        Repository root.
+    .PARAMETER Interactive
+        True when a person can answer.
+    .PARAMETER Text
+        Strings from Get-RtAttestationText.
+    .PARAMETER Contact
+        Licensing contact address.
+    .PARAMETER LicenceId
+        Identifier read from LICENSE.
+    .PARAMETER RecordPath
+        Where the record is written.
+    .PARAMETER AcceptNoncommercialUse
+        Declaration given as a switch.
+    .PARAMETER Basis
+        Basis given as a switch, or empty.
+    .PARAMETER SubmitsPullRequests
+        yes or no given as a switch, or empty.
+    .PARAMETER Profile
+        Profile name given as a switch, or empty.
+    .PARAMETER Ask
+        Prompt block.
+    .PARAMETER Out
+        Output block.
+    .PARAMETER Now
+        Acceptance time text.
+    .OUTPUTS
+        pscustomobject, as Invoke-RtAttestation.
+    #>
+    param(
+        [string]$RepoRoot, [bool]$Interactive, [hashtable]$Text, [string]$Contact, [string]$LicenceId, [string]$RecordPath,
+        [switch]$AcceptNoncommercialUse, [string]$Basis, [string]$SubmitsPullRequests, [string]$Profile,
+        [scriptblock]$Ask, [scriptblock]$Out, [string]$Now
+    )
+    $maxAttempts = [int]$Text["MaxAttempts"]
+    $refuse = {
+        param([string]$Reason, [string]$Message)
+        & $Out $Message
+        & $Out ($Text["contact_line"] + $Contact)
+        return (New-RtAttestationResult -Accepted $false -ExitCode 2 -Reason $Reason)
     }
 
     # Declaration.
@@ -203,10 +324,9 @@ function Invoke-RtAttestation {
         if (-not $Interactive) {
             return (& $refuse "-AcceptNoncommercialUse is required in a non-interactive run" "-AcceptNoncommercialUse is required in a non-interactive run")
         }
-        & $Out $text["declaration"]
-        $answer = & $Ask $text["declaration_question"]
-        if (-not (Test-RtAnswerYes $answer)) {
-            return (& $refuse "the declaration of noncommercial use was not accepted" $text["declined_stop"])
+        & $Out $Text["declaration"]
+        if (-not (Test-RtAnswerYes (& $Ask $Text["declaration_question"]))) {
+            return (& $refuse "the declaration of noncommercial use was not accepted" $Text["declined_stop"])
         }
     }
 
@@ -214,22 +334,20 @@ function Invoke-RtAttestation {
     $basisValue = $Basis.Trim().ToLowerInvariant()
     $validBasis = @("personal", "institution", "company")
     if ($basisValue -eq "") {
-        if (-not $Interactive) {
-            return (& $refuse "-Basis is required in a non-interactive run" "-Basis is required in a non-interactive run")
-        }
+        if (-not $Interactive) { return (& $refuse "-Basis is required in a non-interactive run" "-Basis is required in a non-interactive run") }
         for ($i = 0; $i -lt $maxAttempts -and $basisValue -eq ""; $i++) {
-            $candidate = ([string](& $Ask $text["basis_prompt"])).Trim().ToLowerInvariant()
-            if ($validBasis -contains $candidate) { $basisValue = $candidate } else { & $Out $text["malformed_retry"] }
+            $candidate = ([string](& $Ask $Text["basis_prompt"])).Trim().ToLowerInvariant()
+            if ($validBasis -contains $candidate) { $basisValue = $candidate } else { & $Out $Text["malformed_retry"] }
         }
-        if ($basisValue -eq "") { return (& $refuse "-Basis: no valid answer" $text["retry_exhausted"]) }
+        if ($basisValue -eq "") { return (& $refuse "-Basis: no valid answer" $Text["retry_exhausted"]) }
     } elseif ($validBasis -notcontains $basisValue) {
         return (& $refuse "-Basis must be personal, institution or company" "-Basis must be personal, institution or company")
     }
-    if ($basisValue -eq "company") { return (& $refuse "-Basis company is not covered by the licence" $text["company_stop"]) }
+    if ($basisValue -eq "company") { return (& $refuse "-Basis company is not covered by the licence" $Text["company_stop"]) }
 
     # Pull-request answer.
-    $prValue = $SubmitsPullRequests.Trim()
     $submits = $null
+    $prValue = $SubmitsPullRequests.Trim()
     if ($prValue -ne "") {
         if (Test-RtAnswerYes $prValue) { $submits = $true } elseif (Test-RtAnswerNo $prValue) { $submits = $false }
         else { return (& $refuse "-SubmitsPullRequests must be yes or no" "-SubmitsPullRequests must be yes or no") }
@@ -237,13 +355,103 @@ function Invoke-RtAttestation {
         return (& $refuse "-SubmitsPullRequests is required in a non-interactive run" "-SubmitsPullRequests is required in a non-interactive run")
     } else {
         for ($i = 0; $i -lt $maxAttempts -and $null -eq $submits; $i++) {
-            $candidate = [string](& $Ask $text["pr_prompt"])
+            $candidate = [string](& $Ask $Text["pr_prompt"])
             if (Test-RtAnswerYes $candidate) { $submits = $true }
             elseif (Test-RtAnswerNo $candidate) { $submits = $false }
-            else { & $Out $text["malformed_retry"] }
+            else { & $Out $Text["malformed_retry"] }
         }
-        if ($null -eq $submits) { return (& $refuse "-SubmitsPullRequests: no valid answer" $text["retry_exhausted"]) }
+        if ($null -eq $submits) { return (& $refuse "-SubmitsPullRequests: no valid answer" $Text["retry_exhausted"]) }
     }
 
-    return (New-RtAttestationResult -Accepted $true -ExitCode 0)
+    # Profile choice.
+    $profileName = ""
+    $chosen = $Profile.Trim()
+    if ($chosen -eq "" -and -not $Interactive) {
+        return (& $refuse "-Profile is required in a non-interactive run" "-Profile is required in a non-interactive run")
+    }
+    if ($chosen -eq "") {
+        & $Out ($Text["profile_list_line"] -f ((Get-RtProfileNames -RepoRoot $RepoRoot) -join ", "))
+        $chosen = ([string](& $Ask $Text["profile_prompt"])).Trim()
+    }
+    $names = Get-RtProfileNames -RepoRoot $RepoRoot
+    $attempt = 1
+    while ($chosen -ne "" -and ($names -notcontains $chosen)) {
+        if (-not $Interactive -or $Profile.Trim() -ne "" -or $attempt -ge $maxAttempts) {
+            $why = "-Profile '$chosen' is not a profile of this repository"
+            return (& $refuse $why $why)
+        }
+        & $Out $Text["malformed_retry"]
+        $chosen = ([string](& $Ask $Text["profile_prompt"])).Trim()
+        $attempt++
+    }
+    if ($chosen -ne "") {
+        $author = Get-RtProfileAuthor -ProfilePath (Join-Path (Join-Path $RepoRoot "profiles") ($chosen + ".yaml"))
+        $missing = Get-RtProfileMissingKey -Author $author
+        if ($missing -ne "") {
+            if (-not $Interactive) {
+                $why = "profile '$chosen' lacks $missing"
+                return (& $refuse $why $why)
+            }
+            & $Out $Text["profile_incomplete"]
+        } elseif (-not $Interactive) {
+            $profileName = $chosen
+        } else {
+            & $Out ($Text["profile_author_line"] -f $chosen, $author.name, $author.email)
+            if (Test-RtAnswerYes (& $Ask $Text["is_this_you"])) { $profileName = $chosen }
+        }
+    }
+
+    # Profile creation (interactive only).
+    if ($profileName -eq "") {
+        & $Out $Text["new_profile_intro"]
+        $base = ""
+        for ($i = 0; $i -lt $maxAttempts -and $base -eq ""; $i++) {
+            $candidate = ([string](& $Ask $Text["base_prompt"])).Trim()
+            if ($names -contains $candidate) { $base = $candidate } else { & $Out $Text["malformed_retry"] }
+        }
+        if ($base -eq "") { return (& $refuse "no base profile chosen" $Text["retry_exhausted"]) }
+        $fullName = ""
+        for ($i = 0; $i -lt $maxAttempts -and $fullName -eq ""; $i++) {
+            $fullName = ([string](& $Ask $Text["name_prompt"])).Trim()
+            if ($fullName -eq "") { & $Out $Text["malformed_retry"] }
+        }
+        if ($fullName -eq "") { return (& $refuse "no name given" $Text["retry_exhausted"]) }
+        $email = ([string](& $Ask $Text["email_prompt"])).Trim()
+        $institution = ([string](& $Ask $Text["institution_prompt"])).Trim()
+        $department = ([string](& $Ask $Text["department_prompt"])).Trim()
+        $default = ConvertTo-RtSlug -Name $fullName
+        $slug = ""
+        for ($i = 0; $i -lt $maxAttempts -and $slug -eq ""; $i++) {
+            $candidate = ([string](& $Ask ($Text["slug_prompt"] -f $default))).Trim()
+            if ($candidate -eq "") { $candidate = $default }
+            if (Test-RtProfileSlug -RepoRoot $RepoRoot -Slug $candidate) { $slug = $candidate } else { & $Out $Text["malformed_retry"] }
+        }
+        if ($slug -eq "") { return (& $refuse "no valid profile name" $Text["retry_exhausted"]) }
+        $orcid = ""
+        $researchgate = ""
+        $found = $false
+        for ($i = 0; $i -lt $maxAttempts -and -not $found; $i++) {
+            $value = ([string](& $Ask $Text["identifier_prompt"])).Trim()
+            if ($value -eq "") { return (& $refuse "no ORCID iD and no ResearchGate link" $Text["no_identifier_stop"]) }
+            if (Test-RtOrcid $value) {
+                $orcid = ($value -replace '^https://orcid.org/', '').ToUpperInvariant()
+                $found = $true
+            } elseif (Test-RtResearchGateUrl $value) {
+                $researchgate = $value
+                $found = $true
+            } else { & $Out $Text["malformed_retry"] }
+        }
+        if (-not $found) { return (& $refuse "no valid ORCID iD or ResearchGate link" $Text["retry_exhausted"]) }
+        $newAuthor = @{ name = $fullName; email = $email; institution = $institution; department = $department; orcid = $orcid; researchgate = $researchgate }
+        [void](New-RtProfileFile -RepoRoot $RepoRoot -BaseProfile $base -Slug $slug -Author $newAuthor -CommentLines @($Text["notice"]))
+        $profileName = $slug
+    }
+
+    & $Out $Text["notice"]
+    & $Out ($Text["contact_line"] + $Contact)
+    Write-RtAttestationRecord -Path $RecordPath -Now $Now -Fields @{
+        licence_id = $LicenceId; basis = $basisValue; submits_pull_requests = [bool]$submits; profile = $profileName
+    }
+    & $Out $Text["done_line"]
+    return (New-RtAttestationResult -Accepted $true -ExitCode 0 -ProfileName $profileName)
 }

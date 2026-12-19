@@ -297,6 +297,17 @@ try {
         Assert-True (-not (Test-Path (Join-Path $dir "profiles\jane-wick.yaml"))) "file written without a base"
     }
 
+    Invoke-Case "profile slug check accepts a free valid name and refuses the others" {
+        $dir = New-ScratchDir "slug-check"
+        $pd = Join-Path $dir "profiles"
+        New-Item -ItemType Directory -Path $pd -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $pd "taken.yaml"), "name: taken`n", $utf8)
+        Assert-True (Test-RtProfileSlug -RepoRoot $dir -Slug "jane-wick") "valid free slug refused"
+        foreach ($bad in @("Bad Slug", "..\x", "_template", "taken", "a", ("x" * 41), "")) {
+            Assert-True (-not (Test-RtProfileSlug -RepoRoot $dir -Slug $bad)) "slug '$bad' accepted"
+        }
+    }
+
     Invoke-Case "missing setting key throws naming key and file" {
         Assert-Throws { Get-RtIdentitySetting -Key "no_such_key" } "no_such_key" "missing key accepted"
     }

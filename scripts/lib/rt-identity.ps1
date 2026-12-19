@@ -374,6 +374,37 @@ function Remove-RtYamlBlock {
     return $kept.ToArray()
 }
 
+function Test-RtSlugFormat {
+    <#
+    .SYNOPSIS
+        Whether a string has the shape of a profile name.
+    .PARAMETER Slug
+        Candidate name.
+    .OUTPUTS
+        bool. Lowercase letters, digits and hyphens, with a length inside the configured bounds.
+    #>
+    param([string]$Slug)
+    $min = [int](Get-RtIdentitySetting -Key "slug_min_length")
+    $max = [int](Get-RtIdentitySetting -Key "slug_max_length")
+    return ($Slug -match '^[a-z0-9-]+$' -and $Slug.Length -ge $min -and $Slug.Length -le $max)
+}
+
+function Test-RtProfileSlug {
+    <#
+    .SYNOPSIS
+        Whether a name can be given to a new profile.
+    .PARAMETER RepoRoot
+        Repository root that holds the folder profiles.
+    .PARAMETER Slug
+        Candidate name.
+    .OUTPUTS
+        bool. True when the shape is valid and no profile file of that name exists.
+    #>
+    param([Parameter(Mandatory)][string]$RepoRoot, [string]$Slug)
+    if (-not (Test-RtSlugFormat -Slug $Slug)) { return $false }
+    return (-not (Test-Path -LiteralPath (Join-Path (Join-Path $RepoRoot "profiles") ($Slug + ".yaml"))))
+}
+
 function New-RtProfileFile {
     <#
     .SYNOPSIS
@@ -404,7 +435,7 @@ function New-RtProfileFile {
     )
     $min = [int](Get-RtIdentitySetting -Key "slug_min_length")
     $max = [int](Get-RtIdentitySetting -Key "slug_max_length")
-    if ($Slug -notmatch '^[a-z0-9-]+$' -or $Slug.Length -lt $min -or $Slug.Length -gt $max) {
+    if (-not (Test-RtSlugFormat -Slug $Slug)) {
         throw "rt-identity: profile name '$Slug' refused: lowercase letters, digits and hyphens, $min to $max characters"
     }
     $dir = Join-Path $RepoRoot "profiles"

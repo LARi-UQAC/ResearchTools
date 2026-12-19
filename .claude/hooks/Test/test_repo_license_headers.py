@@ -73,7 +73,7 @@ def first_line_hides_the_description(text: str) -> bool:
 
 class TestACommandKeepsItsDescription(unittest.TestCase):
     """Claude Code reads the first line of a command with no front matter as its description (found after the sweep of
-    Issue 137: 26 commands showed `<!--` in the skill list). Such a file is covered by the glob table, never headed."""
+    Issue 137: 26 commands showed `<!--` in the skill list). The header of such a file goes below its title line."""
 
     def test_no_command_of_the_repository_starts_with_a_comment(self):
         offenders = []
@@ -87,9 +87,13 @@ class TestACommandKeepsItsDescription(unittest.TestCase):
         self.assertFalse(first_line_hides_the_description("# Title\n\nBody\n"))
         self.assertFalse(first_line_hides_the_description("---\ndescription: x\n---\n<!--\nheader\n-->\n"))
 
-    def test_the_data_file_covers_the_commands_folder(self):
-        config = json.loads(DATA.read_text(encoding="utf-8"))
-        self.assertIn(".claude/commands/*.md", config["glob_table"]["value"])
+    def test_every_command_still_carries_its_header_below_the_title(self):
+        # R40 is unchanged: the header is not dropped, it moves below the title line.
+        for path in sorted((REPO / ".claude" / "commands").glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            if not text.startswith("---"):
+                self.assertTrue(text.startswith("# ") and "SPDX-License-Identifier:" in text.split("\n", 12)[1] + text.split("\n", 12)[2],
+                                f"{path.name}: title, then the header expected")
 
 
 if __name__ == "__main__":

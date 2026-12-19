@@ -218,6 +218,22 @@ class TestInsertion(unittest.TestCase):
         self.assertTrue(out.startswith("---\nname: demo\n---\n<!--\nSPDX-License-Identifier:"))
         self.assertTrue(out.endswith("-->\n\n# Title\n"))
 
+    def test_insert_after_the_title_of_a_markdown_file_with_no_front_matter(self):
+        # A command with no front matter takes its first line as its description (Issue 143): the header goes below the title.
+        out = self.insert("# Concise mode\n\nBody text.\n", "html")
+        self.assertTrue(out.startswith("# Concise mode\n<!--\nSPDX-License-Identifier:"), out[:60])
+        self.assertTrue(out.endswith("-->\n\nBody text.\n"))
+        self.assertEqual(core.insert_header(out.encode("utf-8"), "html", header_for("html", self.config), self.config), out.encode("utf-8"))
+        self.assertEqual(core.classify("docs/a.md", out.encode("utf-8"), self.config, LICENCE_ID), "ok")
+
+    def test_a_header_at_the_top_is_still_found_when_a_title_follows_it(self):
+        text = header_for("html", self.config) + "\n\n# Title\n"
+        self.assertEqual(core.classify("docs/a.md", text.encode("utf-8"), self.config, LICENCE_ID), "ok")
+
+    def test_a_markdown_file_that_does_not_start_with_a_title_gets_the_header_at_the_top(self):
+        out = self.insert("Plain text first.\n", "html")
+        self.assertTrue(out.startswith("<!--\nSPDX-License-Identifier:"))
+
     def test_insert_after_doctype(self):
         out = self.insert("<!DOCTYPE html>\n<html></html>\n", "html")
         self.assertTrue(out.startswith("<!DOCTYPE html>\n<!--\nSPDX-License-Identifier:"))

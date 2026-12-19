@@ -101,8 +101,10 @@ exercise them, set the required environment variables, then dry-run the entry po
   `contributions.json` of `extract-contributions`, a year missing everywhere is an error naming file and
   citekey), `coverage.py` (`Match_Coverage`: date-aware candidate status, only a strictly later year
   covers), `axes.py` (`Compute_Layout`), `render_map.py` (`Write_All_Outputs`: JSON, HTML, `.drawio`, TikZ
-  through `drawio2tikz`), `rank_uncovered.py` (`Rank_Uncovered`: Pareto order of the open items and the
-  handoff files), `map_common.py`. Tests, 9 in all (owner cap), each under `scripts/Test/`:
+  through `drawio2tikz`), `viewer.py` and its data file `viewer_template.html` (`Build_Interactive_Html`:
+  the interactive viewer page, with a static source-sentence table; `Apply_Covering`: re-routes a coverage
+  arrow to the covering sentence, `ValueError` naming the future work), `rank_uncovered.py`
+  (`Rank_Uncovered`: Pareto order of the open items and the handoff files), `map_common.py`. Tests, 9 in all (owner cap), each under `scripts/Test/`:
   `test_merge_inputs.py` proves the year merge and the missing-year error, `test_coverage.py` proves later
   covers, same year is partial, missing text is unjudgeable, `test_axes.py` proves the layout of two
   concept groups and of a one-node corpus, `test_rank_uncovered.py` proves a recurrent high-impact item

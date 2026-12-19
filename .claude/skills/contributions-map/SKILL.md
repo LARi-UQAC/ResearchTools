@@ -84,12 +84,24 @@ reading aid, not a calibrated measure of scientific proximity.
   future works, contributions), typed edges (`covers`,
   `partially-covers`, `belongs-to`, `overlaps`), 2D coordinates, per-FW
   status.
-- `<basename>_research_map.html` — standalone interactive map (no
-  network dependency). Axis zones, paper nodes, coverage edges and
-  future-work nodes; every future-work node is a link to its verbatim
-  source sentence in the table below the map. Uncovered items are red, covered
-  green, partially-covered orange — and always also labelled in text,
-  never by colour alone.
+- `<basename>_research_map.html` — the interactive viewer, one standalone
+  file with no server and no external resource (`scripts/viewer.py` fills
+  `scripts/viewer_template.html`). Axis zones, paper nodes, coverage edges
+  and future-work nodes; a settings panel (display and four force
+  sliders), wheel zoom, drag of a node or a whole cloud, a detail bubble
+  with the verbatim sentence, rotation of a cloud (double-click in its
+  empty space, then drag the arc), TikZ export from the positions, and a
+  button that drafts contribution text from the open future works through
+  an Ollama server (the page calls the address typed in its field,
+  `http://127.0.0.1:11434` by default, never exercised against a real
+  Ollama here; the Python scripts never touch the network). The verbatim future-work sentences also stay as a
+  static table at the end of the page (one row per future work, id
+  `#<fw_id>`, status written as text): it is the reading path without
+  JavaScript. Uncovered items are red, covered green, partially-covered
+  orange, and always also labelled in text, never by colour alone. The
+  layout is saved in the browser only when the user clicks the save
+  button, under the key `cmv-map-layout-v2:<basename>`, so two maps in one
+  browser never share positions.
 - `<basename>_research_map.drawio` — the editable original of the map
   (nodes as shapes, edges as connectors, one group cell per axis).
 - `<basename>_research_map.tex` — TikZ fragment produced from the
@@ -126,6 +138,18 @@ layout = Compute_Layout(corpus, coverage)
 Write_All_Outputs(corpus, coverage, layout, "review", "out/")
 Rank_Uncovered(corpus, coverage, "review", "out/")
 ```
+
+`Write_All_Outputs(..., covering=None)` accepts an optional mapping from a
+future-work id to the id of the contribution sentence that covers it. Pass it
+only on coverage rows whose status is final (`covered` or
+`partially-covered`, never a `candidate-` status): the arrow then runs from
+the covering sentence to the future work instead of from the future work to
+the paper, in the HTML only (the saved JSON map keeps the paper-level edges).
+`viewer.Apply_Covering` raises a `ValueError` naming the future-work id when
+the entry is not a future work, has no final status, names a node that is not
+a contribution sentence, names a sentence of the future work's own paper or
+of a paper other than the edge's target, has no year, is not later (covered)
+or earlier (partially-covered), or has no single matching edge.
 
 Then judge the candidate pairs, name the axes, and write the review
 prose (including the two sentences that cite Figure `fig:research-map`,

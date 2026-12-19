@@ -95,11 +95,21 @@ words, accents and punctuation.
 The JSON map holds five node types: `future_work`, `paper`, `axis`,
 `concept` (one node per content token, placed at the centroid of the
 nodes that use it) and `contribution` (one node per contribution
-sentence, placed on its paper). The HTML map shows the axis zones, the
-paper nodes, the coverage edges and the future-work nodes; every
-future-work node is a link (`#<fw_id>`) to its verbatim source sentence
-in the table below the SVG. The `.drawio` file holds one group cell per
-axis, bounding its member vertices.
+sentence, placed on its paper). The HTML is the interactive viewer: it
+draws the axis zones, the paper nodes, the coverage edges and the
+future-work nodes from the JSON map, and shows a node's verbatim sentence
+in a detail bubble. The sentences also stay in a static table at the end
+of the page, one row per future work with id `#<fw_id>` and its status as
+text, for reading without JavaScript. The `.drawio` file holds one group
+cell per axis, bounding its member vertices.
+
+Two deliberate differences from the viewer as first validated in the
+example generator: the browser key of the saved layout carries the
+basename (`cmv-map-layout-v2:<basename>`), and the JSON is escaped for a
+`<script>` element so a verbatim sentence cannot end the data block. The
+viewer has been checked here by its output only (the data block parses to
+the saved JSON map, the controls are present, no placeholder is left),
+not in a real browser.
 
 ## Handoff contract (ResearchTools issue #113)
 

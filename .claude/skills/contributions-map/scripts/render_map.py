@@ -8,7 +8,8 @@
 # WriteAllOutputs — Render The Map In Every Output Format
 
 Outputs are deterministic and derived only from the merged corpus, the
-coverage proposals and the layout. The TikZ fragment is produced by the
+coverage proposals and the layout. The HTML is the interactive viewer
+built by ``viewer.py``. The TikZ fragment is produced by the
 existing ``drawio2tikz`` skill (imported from the sibling skill folder,
 never shelled out, never re-implemented): this module writes the
 ``.drawio`` file and converts it with that skill's own converter. TikZ
@@ -19,7 +20,6 @@ The four files are written only once the TikZ conversion has succeeded,
 so a failed conversion never leaves partial outputs on disk.
 """
 
-import html
 import importlib.util
 import json
 import tempfile
@@ -27,6 +27,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from map_common import Collect_Node_Tokens, Group_Concept_Tokens, Validate_Basename
+from viewer import Apply_Covering, Build_Interactive_Html
 
 # StatusFillColours — Fill Colour Per Coverage Status (Text Label Always Shown)
 STATUS_FILL_COLOURS = {
@@ -43,13 +44,18 @@ DRAWIO_DIAGRAM_NAME = "Research Map"
 DRAWIO_SCALE = 120.0
 DRAWIO_OFFSET_X = 400.0
 DRAWIO_OFFSET_Y = 300.0
-SVG_WIDTH = 900
-SVG_HEIGHT = 700
-SVG_MARGIN = 40
 
 
-def Write_All_Outputs(corpus, coverage, layout, basename, out_dir):
-    """Write The JSON Map, HTML Map, Drawio File And TikZ Fragment."""
+def Write_All_Outputs(corpus, coverage, layout, basename, out_dir, covering=None):
+    """Write The JSON Map, Interactive HTML Viewer, Drawio File And TikZ Fragment.
+
+    Inputs: corpus, coverage (rows with their FINAL statuses when
+    ``covering`` is given), layout, basename (validated), out_dir, covering
+    (optional dict mapping a future-work id to the contribution node id
+    that covers it, see ``viewer.Apply_Covering``).
+    Outputs: dict of the four file names; the ``.json``, ``.drawio`` and
+    ``.tex`` files do not depend on ``covering``.
+    """
     Validate_Basename(basename)
     output_directory = Path(out_dir)
     output_directory.mkdir(parents=True, exist_ok=True)
@@ -59,7 +65,14 @@ def Write_All_Outputs(corpus, coverage, layout, basename, out_dir):
     points = _Points_With_Fallbacks(corpus, layout)
     json_data = _Build_Json_Map(corpus, coverage, layout, status_by_future_work, points)
     json_text = json.dumps(json_data, indent=2, ensure_ascii=False)
-    html_text = _Build_Html_Map(corpus, coverage, layout, status_by_future_work, points)
+    # TheViewerGetsItsOwnCopy — Covering Re-Routes Arrows In The HTML Only,
+    # So The Saved JSON Map Keeps The Paper-Level Edges.
+    viewer_data = json.loads(json_text)
+    if covering is not None:
+        viewer_data = Apply_Covering(viewer_data, covering)
+    html_text = Build_Interactive_Html(
+        viewer_data, "%s - Research map" % basename, basename
+    )
     drawio_text = _Build_Drawio_Text(
         corpus, coverage, layout, status_by_future_work, points
     )
@@ -260,135 +273,6 @@ def _Build_Json_Map(corpus, coverage, layout, status_by_future_work, points):
             }
         )
     return {"nodes": nodes, "edges": edges}
-
-
-def _Build_Html_Map(corpus, coverage, layout, status_by_future_work, points):
-    """Build A Standalone HTML Map: SVG With Zones, Nodes, Edges, Links."""
-    svg_points = _Normalize_Points_For_Svg(points)
-    svg_parts = []
-    for axis_index, axis in enumerate(layout.axes):
-        member_svg_points = [
-            svg_points.get(node_id, (SVG_MARGIN, SVG_MARGIN))
-            for node_id in axis.node_ids
-        ]
-        min_x = min(point[0] for point in member_svg_points) - 30
-        max_x = max(point[0] for point in member_svg_points) + 30
-        min_y = min(point[1] for point in member_svg_points) - 30
-        max_y = max(point[1] for point in member_svg_points) + 30
-        svg_parts.append(
-            '<rect x="%d" y="%d" width="%d" height="%d" fill="%s" fill-opacity="0.35" stroke="#8e6bb5" stroke-dasharray="5,3" rx="10" />'
-            % (min_x, min_y, max_x - min_x, max_y - min_y, AXIS_FILL_COLOUR)
-        )
-        svg_parts.append(
-            '<text x="%d" y="%d" font-size="13" font-weight="bold" fill="#5b3a8a">Axis %d: %s</text>'
-            % (min_x + 6, min_y + 18, axis_index + 1, html.escape(" ".join(axis.name_hint_terms)))
-        )
-    for coverage_row in coverage:
-        if not coverage_row.contribution_citekey:
-            continue
-        source_point = svg_points.get(coverage_row.fw_id)
-        target_point = svg_points.get(coverage_row.contribution_citekey)
-        if not source_point or not target_point:
-            continue
-        stroke_colour = (
-            "#4d9e4d"
-            if coverage_row.status in ("candidate-covered", "covered")
-            else "#e8912d"
-        )
-        dash = (
-            ""
-            if coverage_row.status in ("candidate-covered", "covered")
-            else ' stroke-dasharray="5,3"'
-        )
-        svg_parts.append(
-            '<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2"%s />'
-            % (source_point[0], source_point[1], target_point[0], target_point[1], stroke_colour, dash)
-        )
-    for paper in corpus.papers.values():
-        svg_x, svg_y = svg_points.get(paper.citekey, (SVG_MARGIN, SVG_MARGIN))
-        svg_parts.append(
-            '<rect x="%d" y="%d" width="12" height="12" fill="%s" stroke="#333333"><title>%s</title></rect>'
-            % (svg_x - 6, svg_y - 6, PAPER_FILL_COLOUR, html.escape(paper.citekey))
-        )
-        svg_parts.append(
-            '<text x="%d" y="%d" font-size="11">%s</text>'
-            % (svg_x + 9, svg_y + 4, html.escape(paper.citekey))
-        )
-    for future_work in corpus.future_works:
-        svg_x, svg_y = svg_points.get(future_work.fw_id, (SVG_MARGIN, SVG_MARGIN))
-        status = status_by_future_work.get(future_work.fw_id, "unjudgeable")
-        fill_colour = STATUS_FILL_COLOURS.get(status, "#f5f5f5")
-        svg_parts.append(
-            '<a href="#%s"><circle cx="%d" cy="%d" r="9" fill="%s" stroke="#333333" stroke-width="1.5">'
-            "<title>%s (%s)</title></circle></a>"
-            % (
-                html.escape(future_work.fw_id),
-                svg_x,
-                svg_y,
-                fill_colour,
-                html.escape(future_work.statement),
-                html.escape(status),
-            )
-        )
-        svg_parts.append(
-            '<text x="%d" y="%d" font-size="11">%s</text>'
-            % (svg_x + 12, svg_y + 4, html.escape(future_work.citekey))
-        )
-    table_rows = []
-    for future_work in corpus.future_works:
-        status = status_by_future_work.get(future_work.fw_id, "unjudgeable")
-        table_rows.append(
-            '<tr id="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
-            % (
-                html.escape(future_work.fw_id),
-                html.escape(future_work.fw_id),
-                html.escape(future_work.citekey),
-                html.escape(status),
-                html.escape(future_work.statement),
-            )
-        )
-    paper_names = ", ".join(sorted(corpus.papers))
-    return (
-        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-        "<title>Research Map</title></head><body>"
-        "<h1>Research Map</h1>"
-        "<p>Papers in the corpus: %s</p>"
-        "<p>Colour marks the coverage status; every colour is also written "
-        "as text in the table below. Click a circle to jump to its source "
-        "sentence.</p>"
-        "<svg width=\"%d\" height=\"%d\" viewBox=\"0 0 %d %d\" xmlns=\"http://www.w3.org/2000/svg\">%s</svg>"
-        "<table><thead><tr><th>Future work</th><th>Paper</th>"
-        "<th>Status</th><th>Statement</th></tr></thead><tbody>%s</tbody></table>"
-        "</body></html>"
-        % (
-            html.escape(paper_names),
-            SVG_WIDTH,
-            SVG_HEIGHT,
-            SVG_WIDTH,
-            SVG_HEIGHT,
-            "".join(svg_parts),
-            "".join(table_rows),
-        )
-    )
-
-
-def _Normalize_Points_For_Svg(points):
-    """Scale Layout Coordinates Into The SVG Window With A Margin."""
-    if not points:
-        return {}
-    xs = [point[0] for point in points.values()]
-    ys = [point[1] for point in points.values()]
-    min_x, max_x = min(xs), max(xs)
-    min_y, max_y = min(ys), max(ys)
-    span_x = max_x - min_x or 1.0
-    span_y = max_y - min_y or 1.0
-    return {
-        node_id: (
-            int(SVG_MARGIN + (point[0] - min_x) / span_x * (SVG_WIDTH - 2 * SVG_MARGIN)),
-            int(SVG_MARGIN + (max_y - point[1]) / span_y * (SVG_HEIGHT - 2 * SVG_MARGIN)),
-        )
-        for node_id, point in points.items()
-    }
 
 
 def _To_Drawio_Coordinates(point):

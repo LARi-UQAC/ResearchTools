@@ -36,6 +36,8 @@ class TestNoOwnerIdentity(unittest.TestCase):
     def test_no_owner_identity(self):
         for path in ALL_FILES:
             text = path.read_text(encoding="utf-8")
+            # The holder and the author of a file are named by its licence header (R40), not by its content.
+            text = "\n".join(line for line in text.splitlines() if "SPDX-File" not in line)
             for forbidden in ("Otis", "martinotis", "/martinotis"):
                 self.assertNotIn(forbidden, text, "%s contains %r" % (path, forbidden))
 

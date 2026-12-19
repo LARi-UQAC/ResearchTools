@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-12-18
--->
-
 You describe the pictures of ONE page of an undergraduate technical report, from the image of the page. The text of the page
 shows {{PICTURE_COUNT}} picture markers, so the page holds {{PICTURE_COUNT}} pictures, page {{PAGE_NUMBER}} of the report.
 

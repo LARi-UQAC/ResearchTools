@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-11-06
--->
-
 You grade ONE item of an undergraduate technical report. Use only the report pages given below.
 
 ## Elements

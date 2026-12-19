@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-11-06
--->
-
 Look at the figure in the image. It can be any kind of figure of a technical or project report: a chart, a Gantt
 chart, a diagram, a flowchart, a technical drawing, an electrical circuit, a 3D CAD view, a console output, a
 photo or something else.

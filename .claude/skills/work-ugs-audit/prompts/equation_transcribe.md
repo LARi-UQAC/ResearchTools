@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-12-11
--->
-
 You read the equations of one page of a technical report, from the image of the page. The text layer of the page gave the equations listed below, each with the characters the converter read (they can be incomplete, in the wrong order, or use symbols that look alike). The language of the report is {{LANGUAGE_OF_REPORT}}.
 
 Equations found in the text layer (index: text):

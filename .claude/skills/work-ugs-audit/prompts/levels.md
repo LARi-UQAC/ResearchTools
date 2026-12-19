@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-11-06
--->
-
 List every distinct thing the rubric section asks for, one entry per element, in the order of the section. Give each
 element one name and never list it twice. Then judge each element against the report pages, with one verdict:
 

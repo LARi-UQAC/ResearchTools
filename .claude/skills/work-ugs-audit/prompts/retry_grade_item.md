@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-11-26
--->
-
 ## fr_elements
 
 Ta réponse précédente ne nomme pas les éléments que cet élément demande. Liste chaque élément demandé par la section, et donne le verdict de chacun : present, partial ou absent. Pour un élément present ou partial, donne sa page et une citation exacte de douze mots au plus.

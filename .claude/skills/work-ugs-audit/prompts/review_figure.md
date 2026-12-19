@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-12-11
--->
-
 You review one figure of an undergraduate report, from its image and from every passage of the report that cites it, to find whether what is drawn is what the text says it is. The language of the report is {{LANGUAGE_OF_REPORT}}: write every note in that language.
 
 Figure {{NUMBER}}, kind {{KIND}}, title: {{TITLE}}

@@ -46,9 +46,10 @@
       ".claude/rules/*.md", ".claude/CLAUDE.md", "CLAUDE.md", "CLAUDE.template.md", ".claude/contract/rt-contract.md",
       ".github/instructions/*.md",
       ".agents/skills/*/SKILL.md", ".github/agents/*.agent.md", ".github/copilot-instructions.md", ".continue/rules/researchtools.md",
-      "AGENTS.md", ".claude/skills/AGENTS.md"
+      "AGENTS.md", ".claude/skills/AGENTS.md",
+      "**/*.mmd", ".claude/skills/work-ugs-audit/prompts/*.md"
     ],
-    "provenance": "specified: spec.md of Issue 137 (files that cannot carry a comment, or that code reads as data), 2026-12-17; jpg, gif and json.example added 2026-12-19 from the sweep dry run, owner agreed for the images, json.example because a JSON template cannot hold a comment; the instruction files loaded at every session start (rules, CLAUDE.md files, the contract copied into the global file) and the generated copies of the rules were added 2026-12-19 because instruction_budget.py budgets their size and a five-line header would cost about 210 characters each, past four of the ceilings; the files install.ps1 generates and whose generated text drops the header (the Codex pointer skills, the Copilot stub agents, the master instruction files) were added 2026-12-19 after the first regeneration, since their sources carry the header and the generator rewrites them"
+    "provenance": "specified: spec.md of Issue 137 (files that cannot carry a comment, or that code reads as data), 2026-12-17; jpg, gif and json.example added 2026-12-19 from the sweep dry run, owner agreed for the images, json.example because a JSON template cannot hold a comment; the instruction files loaded at every session start (rules, CLAUDE.md files, the contract copied into the global file) and the generated copies of the rules were added 2026-12-19 because instruction_budget.py budgets their size and a five-line header would cost about 210 characters each, past four of the ceilings; the files install.ps1 generates and whose generated text drops the header (the Codex pointer skills, the Copilot stub agents, the master instruction files) were added 2026-12-19 after the first regeneration, since their sources carry the header and the generator rewrites them; the Mermaid sources and the prompt templates of work-ugs-audit were added 2026-12-19 after the full suite (the manual holds byte-identical copies of the diagrams, and the prompts are sent to a local model, which a licence header would pollute and a test forbids numbers in)"
   },
   "excluded": {
     "value": ["LICENSE"],

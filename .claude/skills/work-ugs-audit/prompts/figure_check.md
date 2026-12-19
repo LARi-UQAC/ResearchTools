@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-12-17
--->
-
 You check the work of a program that finds the pictures on one page of a student report. Below is the list of what the program found on this page: for each element its number, its type and its place on the page, given as fractions of the page (x0 y0 x1 y1, measured from the top left corner, 0 to 1). The image of the page is attached.
 
 Elements found by the program (number: type, place, title):

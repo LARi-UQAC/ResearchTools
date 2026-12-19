@@ -1450,6 +1450,13 @@
   
 
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-18
+-->
+
 <h1 id="contributor-notes-shared-project-knowledge">Contributor notes (shared project knowledge)<a class="headerlink" href="#contributor-notes-shared-project-knowledge" title="Permanent link">&para;</a></h1>
 <p>Durable, non-obvious conventions for working on ResearchTools. These were previously held
 only in individual Claude Code <strong>personal</strong> memories (<code>~/.claude/projects/&lt;slug&gt;/memory/</code>),
@@ -1884,7 +1891,7 @@ fix gets switched off. Dispatch <code>local-writer</code> to run it.</p>
 above it at each session start, against a combined limit of 150k characters (message of the CLI, 2026-12-07,
 which reported 724.9k). Since Issue #129 each topic has ONE owner and <code>python scripts/docs/instruction_budget.py
 --check</code> fails on a total or file over its ceiling (<code>scripts/docs/instruction-budget.json</code>, each value with
-its provenance), on a paragraph repeated in two loaded files, and on a rule R0 to R39 defined zero or two
+its provenance), on a paragraph repeated in two loaded files, and on a rule R0 to R41 defined zero or two
 times (a definition is a line that starts with the bold id and a hyphen). The PostToolUse hook
 <code>instruction-budget-guard.py</code> runs it after an edit and only runs the script of the trusted clone.</p>
 <table>

@@ -1516,6 +1516,13 @@
   
 
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-18
+-->
+
 <h1 id="authoring-and-mirroring-agents-skills-commands">Authoring and mirroring: agents, skills, commands<a class="headerlink" href="#authoring-and-mirroring-agents-skills-commands" title="Permanent link">&para;</a></h1>
 <p>This is the single, turnkey reference for adding or editing an <strong>agent</strong>, <strong>skill</strong>,
 or <strong>command</strong> in ResearchTools and propagating it to every assistant (Claude Code,
@@ -1815,6 +1822,7 @@ see "Agent pipeline integrity" in .claude/CLAUDE.md and model on
      any inventory count.</li>
 <li><a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/.claude/rules/workflows.md">.claude/rules/workflows.md</a>: add a flow row if it maps a
      user goal to this agent.</li>
+<li>Give every file you created its licence header (R40): <code>python scripts/docs/license_header.py --apply --path &lt;file&gt; [--path &lt;file&gt;]</code>, after <code>skill-creator</code> when it was used (it cannot be edited here and writes files with no header). The tool reads the identifier from <code>LICENSE</code> and takes the author of the profile named in <code>.claude/local-attestation.json</code>; <code>python scripts/docs/license_header.py --check</code> must exit 0.</li>
 <li>Regenerate + commit (section 9). <code>install.ps1</code> emits the Copilot, OpenCode, and Continue
    mirrors automatically.</li>
 </ol>
@@ -1846,7 +1854,8 @@ description: "&lt;what it does&gt;. Use when &lt;triggers, including slash and n
    <code>scripts/</code> directory, and is called from there by path; it is never left behind in
    that project's own directory.
 2. <strong>Register it (critical - a skill has no mirror outside Codex):</strong>
-   - <code>.claude/CLAUDE.md</code> "Tooling" table: add a routing row. This is the ONLY thing that
+   - <code>.claude/contract/rt-contract.md</code> "Tooling" table (<code>.claude/CLAUDE.md</code> is its generated
+     mirror): add a routing row. This is the ONLY thing that
      makes a user-invoked skill discoverable in Copilot/OpenCode/Continue. Codex gets a
      generated <code>.agents/skills/&lt;name&gt;/SKILL.md</code> pointer instead, so keep the canonical
      <code>description</code> trigger-rich AND reasonably short: it is the whole trigger surface there,
@@ -1862,7 +1871,8 @@ description: "&lt;what it does&gt;. Use when &lt;triggers, including slash and n
 3. Add a command wrapper if the skill is user-invokable (section 8) - this makes <code>/&lt;name&gt;</code>
    first-class and emits a Copilot prompt. Optional: a skill may advertise <code>/&lt;name&gt;</code> and let
    the Skill tool handle the trigger with no command file (precedent: <code>drawio2tikz</code>).
-4. Regenerate + commit (section 9).</p>
+4. Give every file you created its licence header (R40): <code>python scripts/docs/license_header.py --apply --path &lt;file&gt; [--path &lt;file&gt;]</code>, after <code>skill-creator</code> when it was used (it cannot be edited here and writes files with no header). The tool reads the identifier from <code>LICENSE</code> and takes the author of the profile named in <code>.claude/local-attestation.json</code>; <code>python scripts/docs/license_header.py --check</code> must exit 0.
+5. Regenerate + commit (section 9).</p>
 <h2 id="8-add-a-new-command">8. Add a new COMMAND<a class="headerlink" href="#8-add-a-new-command" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Create <code>.claude/commands/&lt;name&gt;.md</code>. Frontmatter is optional (Claude Code allows a
@@ -1885,7 +1895,8 @@ $ARGUMENTS
    - <a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/Architecture.md">Architecture.md</a>: add the command node + edge (command -&gt; agent, or
      command -&gt; skill directly when the skill has no agent).
    - <a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/.claude/rules/workflows.md">.claude/rules/workflows.md</a>: add the flow row.
-3. Regenerate + commit (section 9). A Copilot prompt <code>.github/prompts/&lt;name&gt;.prompt.md</code> is
+3. Give every file you created its licence header (R40): <code>python scripts/docs/license_header.py --apply --path &lt;file&gt; [--path &lt;file&gt;]</code>, after <code>skill-creator</code> when it was used (it cannot be edited here and writes files with no header). The tool reads the identifier from <code>LICENSE</code> and takes the author of the profile named in <code>.claude/local-attestation.json</code>; <code>python scripts/docs/license_header.py --check</code> must exit 0.
+4. Regenerate + commit (section 9). A Copilot prompt <code>.github/prompts/&lt;name&gt;.prompt.md</code> is
    emitted (unless <code>&lt;name&gt;</code> is a session-mode command: <code>concis</code>, <code>slim</code>, <code>focus</code>, <code>ctx</code>).</p>
 <h2 id="9-regenerate-verify-commit">9. Regenerate, verify, commit<a class="headerlink" href="#9-regenerate-verify-commit" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">install</span><span class="p">.</span><span class="n">ps1</span> <span class="n">-Profile</span> <span class="n">engineering</span>
@@ -1948,6 +1959,12 @@ those docs are not mirrored).</p>
 <td>if scripted</td>
 <td>if scripted</td>
 <td>n/a</td>
+</tr>
+<tr>
+<td>Licence header (<code>license_header.py --apply --path</code>)</td>
+<td>yes</td>
+<td>yes (every file of the skill)</td>
+<td>yes</td>
 </tr>
 <tr>
 <td>Run <code>install.ps1</code> + commit mirrors</td>

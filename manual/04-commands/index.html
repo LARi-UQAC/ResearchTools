@@ -1460,6 +1460,13 @@
   
 
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-26
+-->
+
 <h1 id="commands-slash-commands">Commands (Slash Commands)<a class="headerlink" href="#commands-slash-commands" title="Permanent link">&para;</a></h1>
 <p>Chapter 04 of the ResearchTools manual. Back to <a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/README.md">table of contents</a>.</p>
 <p>Invoked with <code>/command-name [arguments]</code> in any Claude Code session. All files live in
@@ -1642,6 +1649,11 @@
 <td><code>/portfolio</code></td>
 <td>One-shot migration of a researcher's final CIHR / Canadian Common CV XML export into their WordPress portfolio via the <code>wp-portfolio-agent</code> agent: parse, discover WP pages (first run only), preview and pause for approval, dry-run the push, push for real only after explicit approval, verify the public pages. No student data is ever read from the XML</td>
 <td>Yes — CV XML path + <code>--data-dir</code> (outside the repository)</td>
+</tr>
+<tr>
+<td><code>/project-plan &lt;sources&gt; [folder]</code></td>
+<td>Quote or requirement docs -&gt; priced, risk-weighted LaTeX submission via the <code>project-plan</code> skill: hours, contingency by risk level, matrices, weekly Gantt, banks vs blended rate at minimum cost; regenerates after any change of hours, dates or rates</td>
+<td>source files; project folder</td>
 </tr>
 </tbody>
 </table>

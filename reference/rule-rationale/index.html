@@ -23,7 +23,7 @@
     
     
       
-        <title>Rule rationale and full texts - ResearchTools</title>
+        <title>Rule rationale - ResearchTools</title>
       
     
     
@@ -109,7 +109,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Rule rationale and full texts
+              Rule rationale
             
           </span>
         </div>
@@ -1367,6 +1367,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#evidence-for-r40-and-r41-issue-137-2026-12-19" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Evidence for R40 and R41 (Issue #137, 2026-12-19)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1386,6 +1397,13 @@
   
   
 
+
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-09
+-->
 
 <h1 id="rule-rationale-and-full-texts">Rule rationale and full texts<a class="headerlink" href="#rule-rationale-and-full-texts" title="Permanent link">&para;</a></h1>
 <p>This page is NOT loaded into sessions. It holds the evidence, the measurements and the long forms that the
@@ -2488,6 +2506,20 @@ every other harness a user-invoked skill is discoverable only via the routing ta
 tests manually before pushing (see <code>testing.md</code>). CI is <code>privacy-scan.yml</code> (free, static) plus
 <code>review.yml</code> (billed, Claude-driven multi-dimension review on every same-repo PR, needs the API secret) - see <code>testing.md</code>'s
 own <code>## CI</code> section for both.</p>
+<h2 id="evidence-for-r40-and-r41-issue-137-2026-12-19">Evidence for R40 and R41 (Issue #137, 2026-12-19)<a class="headerlink" href="#evidence-for-r40-and-r41-issue-137-2026-12-19" title="Permanent link">&para;</a></h2>
+<p><strong>R40, the licence header.</strong> Measured 2026-12-17 with <code>git ls-files</code> and <code>git grep</code> on 1109 tracked files: 6 of the 464 <code>.py</code> and
+<code>.md</code> files that mention a licence did so, and no <code>.ps1</code>, <code>.json</code>, <code>.yaml</code>, <code>.yml</code> or <code>.sh</code> file did. The licence of the repository is
+PolyForm Noncommercial 1.0.0 (registered SPDX identifier, spdx.org, checked 2026-12-17), so a file copied alone showed no licence, holder or
+author. The tool also keeps being improved by sessions that write into the clone with no git, by authoring that creates skills, commands and
+agents, and by lab work that reaches GitHub through branches, forks and pull requests, so new files keep arriving. Four gates apply one tool:
+the offline suite (a headerless file prevents <code>.rt-green.json</code>), the git pre-commit stage, the Claude Code <code>Write</code> guard and the
+<code>license-header</code> workflow, which judges a pull request with the checker, data and <code>LICENSE</code> of the BASE branch. The tag
+<code>SPDX-FileContributor</code> is defined by SPDX 2.2.2 (field FileContributor) and named by REUSE 3.3 as the tag to credit contributors (checked
+2026-12-19). The holder is the maintainer personally, by the maintainer's statement of 2026-12-17 that professors own their teaching material
+and articles; the university's policy was not checked. A header does not transfer a contributor's rights.</p>
+<p><strong>R41, the licence notice.</strong> A reminder, not a legal finding: the notification duty of the installer ("if the status of your use changes, a
+notification is mandatory") is the licensor's condition of use, stated in the README and the installer, not a clause of the PolyForm text.
+The notice stays in the chat because a deliverable, a transmitted message or an inference from a name would carry it where nobody agreed to it.</p>
 
 
 

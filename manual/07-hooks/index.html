@@ -1416,6 +1416,13 @@
   
 
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-10-22
+-->
+
 <h1 id="hooks-and-guards">Hooks and guards<a class="headerlink" href="#hooks-and-guards" title="Permanent link">&para;</a></h1>
 <p>Chapter 07 of the ResearchTools manual. Back to <a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/README.md">table of contents</a>.</p>
 <p>A hook is a small program Claude Code runs on its own at a fixed moment: before a tool call, after
@@ -1483,12 +1490,28 @@ guards exits 2, a refusal by design. A missing or broken JSON config disables th
 <td>A <code>local-coder</code> dispatch whose prompt has no <code>PLAN: &lt;path&gt;</code> line, or whose plan header does not validate</td>
 <td>R38</td>
 </tr>
+<tr>
+<td><code>license_header_guard.py</code></td>
+<td><code>Write</code></td>
+<td>A write that CREATES a file inside a ResearchTools clone or worktree whose content has no valid licence header, with the exact header in the message (exit 2)</td>
+<td>R40</td>
+</tr>
 </tbody>
 </table>
 <p><code>vault-access-guard.py</code> guards the path touched, not the command used, so a <code>cat</code>, a <code>grep</code> or a
 script pointed at the vault is refused like an <code>obsidian read</code>. It also refuses a <code>graphify-out/</code>
 path, the <code>graphify</code> command at command position, and the two graph audit scripts by name. See
 <a href="../06-skills/#the-two-memories---the-vault-and-the-code-graph">chapter 06</a>.</p>
+<p><code>license_header_guard.py</code> judges only a new file in a repository of YOUR ResearchTools clone: it is a user-level hook, so it
+never executes code that sits in the repository it judges (a third-party clone could ship the same file names). The tool is
+loaded only from the clone named by the user-scope variable <code>RESEARCHTOOLS_ROOT</code>, and only a repository that shares its git
+common folder with that clone (the clone, or one of its worktrees) is judged. With the variable unset the hook allows in
+silence, so set it once: <code>[Environment]::SetEnvironmentVariable('RESEARCHTOOLS_ROOT', '&lt;path of your clone&gt;', 'User')</code>, then
+restart your editor. The path is resolved first, a path git ignores, a missing attestation record, a missing tool or any
+failure allows in silence (exit 0). A header written before a YAML front matter is refused, because it breaks the front matter. It calls the same <code>classify()</code> as the
+command line <code>scripts/docs/license_header.py</code>, so the header it prints always passes <code>--check</code>. Its settings are
+<code>license_header_guard.json</code> beside it. The entry is in <code>settings.template.json</code>; on a machine already installed it
+becomes active in <code>~/.claude/settings.json</code> after <code>install-junctions.ps1 -Sync</code> and a hand edit of that file.</p>
 <p><code>review-loop-guard.py</code> and <code>local-coder-dispatch-guard.py</code> are detailed in
 <a href="../11-local-coding/">chapter 11</a>, and <code>worktree-link-guard.py</code> in
 <a href="../15-security-audit/">chapter 15</a>.</p>
@@ -1593,6 +1616,14 @@ would look configured and do nothing (see <a href="../01-installation/">chapter 
 <p>The global <code>pre-commit</code> and <code>pre-push</code> hooks of the personal-data guard run on every <code>git commit</code>
 and <code>git push</code> of every repository on the machine, not inside a Claude session. They are installed
 once with <code>.claude/hooks/git/install-git-hooks.ps1</code>, see <a href="../15-security-audit/">chapter 15</a>.</p>
+<p>The <code>pre-commit</code> hook also calls <code>_license-header-stage.sh</code>, after its privacy refusal and before the repository's own
+hook. The stage runs <code>scripts/docs/license_header.py --check --staged</code> on the staged blobs and refuses the commit (exit 1) when a staged
+file has no valid licence header, listing the paths and printing <code>python scripts/docs/license_header.py --apply --path &lt;file&gt;</code>.
+Like the guard it runs only the tool and the interpreter of the clone named by <code>RESEARCHTOOLS_ROOT</code> (the interpreter is
+<code>LICENSE_HEADER_PYTHON</code>, else the <code>.venv-skills</code> of that clone's main checkout) and only in repositories of that clone, since
+the global hook runs in every repository of the machine. It skips merge commits. With the variable unset, no
+interpreter or no tool it exits 0 and prints nothing, and with a tool that fails it warns once and allows: the
+<code>license-header</code> workflow of GitHub is the backstop. Run <code>install-git-hooks.ps1</code> again on each machine to install the stage.</p>
 <h2 id="adding-or-changing-a-hook">Adding or changing a hook<a class="headerlink" href="#adding-or-changing-a-hook" title="Permanent link">&para;</a></h2>
 <p>Edit <code>.claude/settings.template.json</code>, then <code>.\setup.ps1 -UpdateHooks</code> replaces a changed entry in your
 live file (a stamped backup is made first). A deliberate local variant is kept with

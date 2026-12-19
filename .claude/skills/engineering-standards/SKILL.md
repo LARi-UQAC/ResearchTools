@@ -35,7 +35,7 @@ saved as `docs/refs/<key>.json`.
 | `docs/refs/<key>.json` | `std_catalog.py` | catalogue record: identification, edition history, `preface_scope`, `related`, `url`, `retrieved`, `attempt` |
 | `normes.json` | the model | verdicts: `{"language": "fr", "standards": [{"key", "verdict": "required" or "not_required", "justification"}]}` |
 | `normes.bib` | `std_refs.py bib` | one `@techreport` per standard of the verdicts, `url` to the catalogue page (a standard has no DOI) |
-| `generated/normes.tex` | `std_refs.py render` | two `longtable`s, required and not required, each row `\textbf{designation}~\cite{key}`, title, justification |
+| `generated/normes.tex` | `std_refs.py render` | up to four `longtable`s (standards and laws, each required and not required), each row `\textbf{designation}~\cite{key}`, title, justification |
 
 Keys are `<body><year><base>`: `csa2023z432`, `csa2023c222no2504`, `iec201360529`,
 `ieeestd20181584`, `ised2020ices003`. Cite the edition in the
@@ -160,7 +160,8 @@ c. 25, bill 64), the act that modernised the protection of personal information.
    `std_catalog.py --provider legisquebec pdf <PDF URL> --designation "Loi 25" --out-dir docs/refs`
    writes `lq2021c25.pdf` and `lq2021c25.json` (title, assent date, NOTES EXPLICATIVES as the
    scope, the consolidated laws it amends as related). Only an https URL on `pdf_hosts` is
-   downloaded, through form-service's validated `fetch_pdf`.
+   downloaded, and every redirect hop must stay on `pdf_hosts` too (`download_pdf`, with
+   form-service's size cap and the `%PDF` magic-byte check).
 3. **Read the consolidated law on LégisQuébec** (plain HTTP gets a 403, a browser reads it):
    `std_catalog.py --provider legisquebec fetch "RLRQ, c. P-39.1" --out-dir docs/refs --amending "Loi 25" --articles "1,3.3,8.1"`,
    or the manual fallback (save the page with the session browser, then

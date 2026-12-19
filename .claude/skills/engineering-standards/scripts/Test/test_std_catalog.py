@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -260,6 +261,37 @@ class IngestTests(unittest.TestCase):
     def test_unknown_provider_is_a_refusal(self):
         code, rep = self._run(["--provider", "iso", "search", "x"])
         self.assertEqual(code, 2)
+
+    def test_related_depth_and_max_zero_are_not_replaced_by_the_defaults(self):
+        # Spec-vs-code finding C2: `args.depth or default` turned an explicit 0 into 1
+        # (and `--max 0` into 12), so a caller asking to read nothing read the defaults.
+        calls = []
+
+        class _Browser:
+            level = 0
+            log: list = []
+
+            def __init__(self, cfg):
+                pass
+
+            def close(self):
+                pass
+
+        def fake_related(browser, adapter, pcfg, start, depth, limit):
+            calls.append((depth, limit))
+            return []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = std_csa.parse_product(PRODUCT, BASE + "/fr/store/product/Z/",
+                                        std_common.load_config()["providers"]["csa"])
+            start = Path(tmp) / "start.json"
+            start.write_text(json.dumps(rec), encoding="utf-8")
+            with mock.patch.object(std_catalog, "Browser", _Browser), \
+                    mock.patch.object(std_catalog, "related_records", fake_related):
+                code, _ = self._run(["related", str(start), "--out-dir", tmp, "--depth", "0",
+                                     "--max", "0", "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [(0, 0)])
 
 
 if __name__ == "__main__":

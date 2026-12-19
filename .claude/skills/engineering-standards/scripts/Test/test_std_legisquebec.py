@@ -10,8 +10,10 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.error
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -207,6 +209,76 @@ class CatalogLawTests(unittest.TestCase):
                 std_catalog.fetch_annual_pdf(lq, P, PDF_URL, "LQ 2099, c. 9", tmp, "2026-12-10",
                                              False, downloader=lambda u, d: None,
                                              reader=lambda p, n: ANNUAL_TEXT)
+
+    # Review round 1, finding 2: the pdf_hosts check ran on the first URL only, and the
+    # default downloader never looked at the host of a redirect hop.
+    def test_default_download_guards_every_redirect_hop(self):
+        seen = {}
+
+        class _Opener:
+            def open(self, request, timeout):
+                raise urllib.error.HTTPError(request.full_url, 302, "refused", {}, None)
+
+        def fake_build_opener(*handlers):
+            seen["handlers"] = handlers
+            return _Opener()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = str(Path(tmp) / "a.pdf")
+            with mock.patch.object(std_catalog.urllib.request, "build_opener", fake_build_opener):
+                self.assertIsNone(std_catalog.download_pdf(
+                    PDF_URL, dest, set(P["pdf_hosts"]), max_bytes=1000, timeout=5))
+            self.assertFalse(Path(dest).exists())
+        guards = [h for h in seen["handlers"] if isinstance(h, std_catalog._RedirectGuard)]
+        self.assertEqual([g.hosts for g in guards], [set(P["pdf_hosts"])])
+
+    def test_redirect_to_a_foreign_host_is_refused_by_the_guard(self):
+        guard = std_catalog._RedirectGuard(set(P["pdf_hosts"]))
+        req = std_catalog.urllib.request.Request(PDF_URL)
+        with self.assertRaises(std_catalog.urllib.error.HTTPError):
+            guard.redirect_request(req, None, 302, "Found", {}, "https://evil.example.org/x.pdf")
+
+    def test_download_pdf_validates_the_body(self):
+        class _Resp:
+            def __init__(self, body, final=PDF_URL):
+                self.body, self.final = body, final
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, n):
+                return self.body[:n]
+
+            def geturl(self):
+                return self.final
+
+        class _Opener:
+            def __init__(self, resp):
+                self.resp = resp
+
+            def open(self, request, timeout):
+                return self.resp
+
+        hosts = set(P["pdf_hosts"])
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = str(Path(tmp) / "a.pdf")
+            ok = std_catalog.download_pdf(PDF_URL, dest, hosts, max_bytes=1000, timeout=5,
+                                          opener=_Opener(_Resp(b"%PDF-1.7 fictitious")))
+            self.assertEqual(ok, dest)
+            self.assertEqual(Path(dest).read_bytes(), b"%PDF-1.7 fictitious")
+            bad = {"not a pdf": _Resp(b"<html>erreur</html>"),
+                   "too large": _Resp(b"%PDF-1.7" + b"x" * 2000),
+                   "foreign final host": _Resp(b"%PDF-1.7 x", "https://evil.example.org/x.pdf")}
+            for label, resp in bad.items():
+                other = str(Path(tmp) / (label.replace(" ", "_") + ".pdf"))
+                self.assertIsNone(std_catalog.download_pdf(PDF_URL, other, hosts, max_bytes=1000,
+                                                           timeout=5, opener=_Opener(resp)),
+                                  label)
+                self.assertFalse(Path(other).exists(), label)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["a.pdf"])
 
     def test_ingest_cli_keeps_the_amended_articles(self):
         with tempfile.TemporaryDirectory() as tmp:

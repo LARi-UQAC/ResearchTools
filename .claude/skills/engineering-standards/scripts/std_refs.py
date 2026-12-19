@@ -344,6 +344,32 @@ def _sentence(lines: list[str], idx: int, col: int) -> str:
     return re.sub(r"\s+", " ", text[start + 1: end + 1 if end >= 0 else len(text)]).strip()
 
 
+def _edition_year(adapter: Any, pcfg: dict[str, Any], rec: dict[str, Any]) -> int | None:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The edition year a record is cited by, as written in its designation.
+
+    Details:
+        The record's `year` is the catalogue publication year, which can differ
+        from the edition year of the designation (IEEE 802.11-2020 published in
+        2021). A report cites the designation, so that is what is compared.
+
+    Inputs:
+        adapter (module): the provider parser, with normalize.
+        pcfg (dict): the provider block.
+        rec (dict): an evidence record.
+
+    Outputs:
+        int | None: the edition year of the designation, else the record's
+            `year` when the designation carries none.
+    --------------------------------------------------------------------------
+    """
+    norm = adapter.normalize(rec.get("designation") or "", pcfg)
+    year = norm.get("edition_year") if norm else None
+    return year if year is not None else rec.get("year")
+
+
 def check(tex: str, records: dict[str, dict[str, Any]], verdicts: dict[str, Any] | None,
           cfg: dict[str, Any]) -> dict[str, Any]:
     """
@@ -389,7 +415,12 @@ def check(tex: str, records: dict[str, dict[str, Any]], verdicts: dict[str, Any]
             for m in adapter.mentions(line, pcfg):
                 recs = by_base.get((name, m["base"]), [])
                 current = next((r for r in recs if r.get("status") == "current"), None)
-                hit = next((r for r in recs if m["edition_year"] in (None, r["year"])), None)
+                # The edition a report writes is the one in the designation, which is
+                # not always the catalogue publication year (an edition 24 may be
+                # published in 2025), so records are compared by designation year.
+                hit = next((r for r in recs
+                            if m["edition_year"] in (None, _edition_year(adapter, pcfg, r))),
+                           None)
                 entry = {"line": idx + 1, "written": m["designation"], "provider": name,
                          "base": m["base"], "key": hit["key"] if hit else None,
                          "current": current["designation"] if current else None,
@@ -408,10 +439,17 @@ def check(tex: str, records: dict[str, dict[str, Any]], verdicts: dict[str, Any]
                     if m.get("note"):
                         finding["note"] = m["note"]
                     findings.append(finding)
-                elif m["edition_year"] and current and current["year"] != m["edition_year"]:
+                elif (m["edition_year"] and current
+                      and _edition_year(adapter, pcfg, current) != m["edition_year"]):
                     findings.append({"kind": "withdrawn_edition", "line": idx + 1,
                                      "written": m["designation"],
                                      "current": current["designation"]})
+                elif (m["edition_year"] and not current and hit
+                      and hit.get("status") == "withdrawn"):
+                    # Only the withdrawn edition was fetched: there is no current
+                    # designation to name, and the cited edition is still withdrawn.
+                    findings.append({"kind": "withdrawn_edition", "line": idx + 1,
+                                     "written": m["designation"], "current": None})
                 elif (m.get("issue") and current and current.get("issue")
                       and current["issue"] != m["issue"]):
                     # An ICES is identified by its issue number, not its year.

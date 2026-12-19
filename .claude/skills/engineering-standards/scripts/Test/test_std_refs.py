@@ -134,6 +134,27 @@ class CheckTests(unittest.TestCase):
         out = std_refs.check(tex, records(), verdicts(), CFG)
         self.assertEqual(out["findings"], [])
 
+    def test_current_edition_published_a_year_later_is_not_withdrawn(self):
+        # Review round 1, finding 1: the catalogue publication year (2025) differs from
+        # the edition year written in the designation (:F24). Citing the current
+        # edition by its designation must match the record, not flag it as withdrawn.
+        recs = {"csa2024z999": record("csa2024z999", "CSA Z999:F24", "Z999", 2025)}
+        tex = r"La norme CSA Z999:F24 \cite{csa2024z999} s'applique."
+        out = std_refs.check(tex, recs, None, CFG)
+        self.assertEqual(out["findings"], [])
+        self.assertEqual(out["mentions"][0]["key"], "csa2024z999")
+
+    def test_cited_withdrawn_edition_is_flagged_without_a_current_record(self):
+        # Spec-vs-code finding C1: only the withdrawn edition was fetched, and the
+        # report cites it. There is no current record to compare with, and the
+        # finding must still be raised, with no current designation to name.
+        recs = {"csa2018z999": record("csa2018z999", "Z999-18 (R2023)", "Z999", 2018,
+                                      "withdrawn")}
+        out = std_refs.check("La norme CSA Z999-18 s'applique.", recs, None, CFG)
+        found = [f for f in out["findings"] if f["kind"] == "withdrawn_edition"]
+        self.assertEqual(len(found), 1)
+        self.assertIsNone(found[0]["current"])
+
 
 class CliTests(unittest.TestCase):
     def _run(self, argv):

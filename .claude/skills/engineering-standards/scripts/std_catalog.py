@@ -677,6 +677,60 @@ def _pdf_text(path: str | Path, pages: int) -> str:
         doc.close()
 
 
+def download_pdf(url: str, dest: str, hosts: set[str], *, max_bytes: int, timeout: float,
+                 opener: Any = None) -> str | None:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Download one official PDF over https, following a redirect only to an
+        allowed host, and write it only when it is a PDF within the size cap.
+
+    Details:
+        form-service's fetch_pdf re-checks the scheme on every hop but not the
+        host, so a redirect from an allowed host to another one would have been
+        recorded as an official act. This keeps the same contract (https only,
+        size cap, %PDF magic bytes) and adds the host check on every hop and on
+        the final URL (R24). Nothing is written on a refusal. One request, no
+        retry (R10).
+
+    Inputs:
+        url (str): https URL on one of hosts.
+        dest (str): path to write the validated PDF to.
+        hosts (set[str]): hosts the request and its redirects may reach.
+        max_bytes (int): size ceiling.
+        timeout (float): seconds per socket operation.
+        opener: an object with open(request, timeout), injected in tests.
+
+    Outputs:
+        str | None: dest on success, None on any refusal or failure, each one
+            logged with its reason.
+    --------------------------------------------------------------------------
+    """
+    opener = opener or urllib.request.build_opener(_RedirectGuard(hosts))
+    request = urllib.request.Request(url)
+    try:
+        with opener.open(request, timeout=timeout) as resp:
+            raw = resp.read(max_bytes + 1)
+            final = resp.geturl()
+    except (urllib.error.URLError, OSError) as exc:
+        logger.warning("[STD] PDF download failed for %s: %s", url, exc)
+        return None
+    final_parts = urlparse(final)
+    if final_parts.scheme != "https" or final_parts.netloc not in hosts:
+        logger.warning("[STD] PDF final URL %s is not on an allowed host", final)
+        return None
+    if len(raw) > max_bytes:
+        logger.warning("[STD] PDF from %s is larger than %d bytes", url, max_bytes)
+        return None
+    if not raw.startswith(b"%PDF-"):
+        logger.warning("[STD] %s did not answer a PDF (no %%PDF magic bytes)", url)
+        return None
+    tmp = Path(dest).with_name(Path(dest).name + ".part")
+    tmp.write_bytes(raw)
+    tmp.replace(dest)
+    return dest
+
+
 def fetch_annual_pdf(adapter: Any, pcfg: dict[str, Any], url: str, designation: str,
                      out_dir: str, date: str, dry_run: bool,
                      downloader: Callable[[str, str], str | None] | None = None,
@@ -691,9 +745,9 @@ def fetch_annual_pdf(adapter: Any, pcfg: dict[str, Any], url: str, designation: 
 
     Details:
         Only an https URL on a host of pdf_hosts is downloaded. The download
-        is form-service's fetch_pdf (scheme re-checked on every redirect, size
-        cap enforced while streaming, %PDF magic bytes), so a page that is not
-        a PDF is never written as one.
+        is download_pdf (https and an allowed host re-checked on every redirect
+        hop, form-service's size cap, %PDF magic bytes), so a page that is not
+        a PDF, or a file from another host, is never written as an official act.
 
     Inputs:
         adapter (module), pcfg (dict): the law adapter and its block.
@@ -725,7 +779,14 @@ def fetch_annual_pdf(adapter: Any, pcfg: dict[str, Any], url: str, designation: 
     if dry_run:
         return None, str(pdf_path)
     if downloader is None:
-        downloader = _sibling(_FORM_SCRIPTS, "pdf_ingest").fetch_pdf
+        # The limits are form-service's own (one owner for the ingest contract), the
+        # host check on every redirect hop is this module's (R24).
+        ingest = _sibling(_FORM_SCRIPTS, "pdf_ingest")
+        hosts = set(pcfg["pdf_hosts"])
+
+        def downloader(src: str, dest: str) -> str | None:
+            return download_pdf(src, dest, hosts, max_bytes=ingest.MAX_PDF_BYTES,
+                                timeout=ingest.REQUEST_TIMEOUT_S)
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     if downloader(url, str(pdf_path)) is None:
         raise CatalogError("download refused or failed for %s (see the log line above)" % url)
@@ -944,7 +1005,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "search":
             report["results"] = search(browser, adapter, pcfg, args.query,
-                                       args.limit or cfg["search_limit"])
+                                       cfg["search_limit"] if args.limit is None
+                                       else args.limit)
         elif args.cmd == "fetch":
             rec = fetch_record(browser, adapter, pcfg, args.target, args.lang, cfg,
                                _options(args))
@@ -960,9 +1022,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 start = fetch_record(browser, adapter, pcfg, target, args.lang, cfg)
                 save(start, args.out_dir, date, args.dry_run)
-            recs = related_records(browser, adapter, pcfg, start,
-                                   args.depth or cfg["related_depth"],
-                                   args.max or cfg["related_max"])
+            # `is None`, not `or`: an explicit 0 is a request, not a missing value.
+            recs = related_records(
+                browser, adapter, pcfg, start,
+                cfg["related_depth"] if args.depth is None else args.depth,
+                cfg["related_max"] if args.max is None else args.max)
             report["start"] = _summary(start)
             report["related"] = []
             for rec in recs:

@@ -513,6 +513,54 @@ class TestTransportKinds(unittest.TestCase):
         self.assertNotIn("SECRET-REPORT-TEXT", ctx.exception.reason)
 
 
+class TestCountKindsWithTheRealBridgeClasses(unittest.TestCase):
+    """Plan 33 review round 1: only the truncation refusal is over_budget; transport errors keep their kind.
+
+    The classes are the real ones from loop-engineer's ollama_bridge, so a rename there fails here.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import ollama_bridge  # resolved through ugs_bridge's sys.path insertion
+        cls.bridge = ollama_bridge
+
+    def _count_kind(self, count_exc):
+        deps = _ollama_deps_with(count_exc=count_exc)
+        # The fake must expose the real BridgeError, as the real module does, or count() never reaches
+        # the translation branch and the test would pass for the wrong reason.
+        deps._bridge.BridgeError = self.bridge.BridgeError
+        deps._bridge.PromptTruncatedError = getattr(self.bridge, "PromptTruncatedError", None)
+        with self.assertRaises(ugs_bridge.NotRun) as ctx:
+            deps.count("prompt", "fake-tag", 65536)
+        return ctx.exception.kind
+
+    def test_a_read_timeout_wrapped_in_a_bridge_error_stays_timeout(self):
+        exc = _chained(self.bridge.BridgeError("[BRIDGE] Ollama request timed out"), TimeoutError("read timed out"))
+        self.assertEqual(self._count_kind(exc), "timeout")
+
+    def test_a_refused_connection_wrapped_in_a_bridge_error_stays_unreachable(self):
+        exc = _chained(self.bridge.BridgeError("[BRIDGE] cannot reach the Ollama daemon"),
+                       urllib.error.URLError(ConnectionRefusedError("refused")))
+        self.assertEqual(self._count_kind(exc), "unreachable")
+
+    def test_the_truncation_refusal_is_over_budget(self):
+        exc = self.bridge.PromptTruncatedError("[BRIDGE] token probe reported 32771 tokens")
+        self.assertEqual(self._count_kind(exc), "over_budget")
+
+    def test_the_truncation_refusal_is_a_bridge_error(self):
+        # Callers that already catch BridgeError (check_budget, the CLI) must keep catching it.
+        self.assertTrue(issubclass(self.bridge.PromptTruncatedError, self.bridge.BridgeError))
+
+    def test_the_over_budget_reason_names_no_report_text(self):
+        exc = self.bridge.PromptTruncatedError("SECRET-REPORT-TEXT in the prompt")
+        deps = _ollama_deps_with(count_exc=exc)
+        deps._bridge.BridgeError = self.bridge.BridgeError
+        deps._bridge.PromptTruncatedError = self.bridge.PromptTruncatedError
+        with self.assertRaises(ugs_bridge.NotRun) as ctx:
+            deps.count("prompt", "fake-tag", 65536)
+        self.assertNotIn("SECRET-REPORT-TEXT", ctx.exception.reason)
+
+
 class TestCall(unittest.TestCase):
     def test_call_returns_only_answer(self):
         deps = FakeDeps(post_result={"response": '{"a": "hello"}', "prompt_eval_count": 10, "eval_count": 5})
@@ -695,6 +743,175 @@ class TestBridgeLog(unittest.TestCase):
         deps._bridge = SpyBridge
         deps.log({"event": "start"})
         self.assertEqual(SpyBridge.written, [(Path("log-path-for-the-test"), {"event": "start"})])
+
+
+class RecordingDeps:
+    """Fake deps that record the schema sent to the payload and then refuse the call (fictitious, R21)."""
+
+    def __init__(self):
+        self.sent_schemas = []
+
+    def tag(self, role):
+        return "fictitious-tag"
+
+    def window(self, tag, role):
+        return 100000
+
+    def count(self, prompt, tag, window):
+        return 10
+
+    def payload(self, prompt, tag, window, schema, reserve):
+        self.sent_schemas.append(schema)
+        raise ugs_bridge.NotRun("unreachable", "recorded, not sent")
+
+
+class SchemaThroughTheBridgeTest(unittest.TestCase):
+    """Review round 3: the schema the grader passes is the one the bridge puts in the payload's format field."""
+
+    def test_the_per_item_schema_reaches_the_payload_format_field(self):
+        import ugs_grade
+        from ugs_text import StepContext
+        schema_file = Path(__file__).resolve().parent.parent.parent / "prompts" / "schemas.json"
+        base = json.loads(schema_file.read_text(encoding="utf-8"))["grade_item"]
+        deps = RecordingDeps()
+        call = lambda prompt, schema, images=None: ugs_bridge.call(
+            "writer", prompt, schema, images, deps=deps, timeout=1, reserve=10, image_tokens=0,
+            max_image_bytes=10 ** 6)
+        ctx = StepContext(prompts={"grade_item": "G {{ITEM}} {{SECTIONS}} {{LEVELS}} {{LANGUAGE_OF_REPORT}} "
+                                                 "{{CALIBRATION_NOTE}}"},
+                          schemas={"grade_item": base}, levels={"absent": 0}, window_tokens=100000,
+                          reserve_tokens=10, count=lambda text: len(text.split()), grade_retries=0,
+                          audit_retries=0, min_word_len=3)
+        item = {"id": "I01", "title": "T", "max_points": 2,
+                "elements": [{"id": "E1", "text": "Alpha"}, {"id": "E2", "text": "Beta"}]}
+        settings = {"quote": {"min_chars": 12, "min_words": 3, "min_word_share": 0.9, "window_factor": 1.3,
+                              "page_window": 1, "max_words": 24},
+                    "unverified_as": "partial", "step": ugs_grade.Decimal("0.001"), "max_elements": 12,
+                    "comment_openings": ["le rapport"], "min_model_elements": 1}
+        with self.assertRaises(ugs_bridge.NotRun):
+            ugs_grade.grade_item(item, ["Fictive page text here."], call, ctx, "en", "", settings=settings)
+        sent = deps.sent_schemas[0]
+        self.assertEqual(sent["properties"]["elements"]["minItems"], 2)
+        self.assertEqual(sent["properties"]["elements"]["items"]["properties"]["id"]["enum"], ["E1", "E2"])
+        self.assertNotIn("minItems", base["properties"]["elements"])
+
+
+class FakeDaemon:
+    """A daemon that lists the models it holds and drops one when asked, after `lag` further reads of the list."""
+
+    def __init__(self, held, lag=0, stubborn=()):
+        self.held, self.lag, self.stubborn = list(held), lag, set(stubborn)
+        self.pending = {}
+        self.asked = []
+
+    def get(self, url, timeout):
+        for name in list(self.pending):
+            self.pending[name] -= 1
+            if self.pending[name] < 0 and name not in self.stubborn:
+                self.held.remove(name)
+                del self.pending[name]
+        return json.dumps({"models": [{"name": name} for name in self.held]})
+
+    def post(self, url, body, timeout):
+        self.asked.append(body)
+        assert body["keep_alive"] == 0
+        self.pending[body["model"]] = self.lag
+
+
+class ResidencyTests(unittest.TestCase):
+    """Owner 2026-12-17: one model on the card at a time, the unload read back from the daemon, between any two models."""
+
+    def make(self, daemon, wait_s=10.0, notify=None):
+        ticks = {"now": 0.0}
+
+        def sleep(seconds):
+            ticks["now"] += seconds
+        return ugs_bridge.Residency("http://daemon", 5, wait_s, 1.0, get=daemon.get, post=daemon.post, sleep=sleep,
+                                    clock=lambda: ticks["now"], notify=notify)
+
+    def test_the_first_request_unloads_every_model_the_daemon_holds(self):
+        daemon = FakeDaemon(["voice-model:latest", "grader:latest"], lag=2)
+        said = []
+        found = self.make(daemon, notify=said.append).before("grader", 8192)
+        self.assertEqual(sorted(found), ["grader:latest", "voice-model:latest"])
+        self.assertEqual(daemon.held, [])  # read back: both left the list before the request goes
+        self.assertEqual(len(said), 1)
+
+    def test_the_same_model_at_the_same_window_is_left_alone_and_a_foreign_one_is_unloaded(self):
+        daemon = FakeDaemon([])
+        residency = self.make(daemon)
+        residency.before("grader", 8192)
+        daemon.held.append("grader:latest")
+        self.assertEqual(residency.before("grader", 8192), [])
+        daemon.held.append("voice-model:latest")  # the voice panel loaded its own model in between
+        self.assertEqual(residency.before("grader", 8192), ["voice-model:latest"])
+        self.assertEqual(daemon.held, ["grader:latest"])
+
+    def test_another_model_or_another_window_unloads_the_one_that_is_there(self):
+        daemon = FakeDaemon([])
+        residency = self.make(daemon)
+        residency.before("grader", 8192)
+        daemon.held.append("grader:latest")
+        self.assertEqual(residency.before("auditor", 8192), ["grader:latest"])
+        daemon.held.append("auditor:latest")
+        self.assertEqual(residency.before("auditor", 16384), ["auditor:latest"])  # a second copy at another window is refused too
+        self.assertEqual(daemon.held, [])
+
+    def test_a_model_that_will_not_leave_stops_the_run_with_the_bound_named(self):
+        daemon = FakeDaemon(["grader:latest"], lag=0, stubborn=["grader:latest"])
+        with self.assertRaises(ugs_bridge.NotRun) as caught:
+            self.make(daemon, wait_s=5.0).before("auditor", 8192)
+        self.assertEqual(caught.exception.kind, "unreachable")
+        self.assertIn("still on the card", str(caught.exception))
+
+    def test_a_daemon_that_does_not_answer_is_left_for_the_request_to_report(self):
+        def dead(url, timeout):
+            raise OSError("down")
+        residency = ugs_bridge.Residency("http://daemon", 5, 10.0, 1.0, get=dead, post=lambda *a: None, sleep=lambda s: None)
+        self.assertEqual(residency.before("grader", 8192), [])
+
+    def test_a_refused_unload_request_is_a_named_stop(self):
+        daemon = FakeDaemon(["grader:latest"])
+
+        def refuse(url, body, timeout):
+            raise OSError("refused")
+        residency = ugs_bridge.Residency("http://daemon", 5, 10.0, 1.0, get=daemon.get, post=refuse, sleep=lambda s: None)
+        with self.assertRaises(ugs_bridge.NotRun):
+            residency.before("auditor", 8192)
+
+    def test_the_release_at_the_end_of_a_run_leaves_the_card_free(self):
+        daemon = FakeDaemon([])
+        residency = self.make(daemon)
+        residency.before("grader", 8192)
+        daemon.held.append("grader:latest")
+        self.assertEqual(residency.release(), ["grader:latest"])
+        self.assertEqual(daemon.held, [])
+        self.assertEqual(residency.release(), [])  # nothing left to unload: no request, no notice
+
+    def test_a_request_through_the_real_dependencies_makes_room_first(self):
+        order = []
+
+        class Guard:
+            def before(self, tag, num_ctx):
+                order.append(("room", tag, num_ctx))
+                return []
+
+        class Bridge:
+            def _post_generate(self, payload, timeout):
+                order.append(("send",))
+                return {"response": "{}"}
+        deps = ugs_bridge.OllamaDeps(5, Guard())
+        deps._bridge = Bridge()
+        deps.post({"model": "grader", "options": {"num_ctx": 4096}}, 10)
+        self.assertEqual(order, [("room", "grader", 4096), ("send",)])
+        with self.assertRaises(ugs_bridge.NotRun):  # a stop of the guard reaches the caller before any request is sent
+            class Stop:
+                def before(self, tag, num_ctx):
+                    raise ugs_bridge.NotRun("unreachable", "stuck")
+            stopped = ugs_bridge.OllamaDeps(5, Stop())
+            stopped._bridge = Bridge()
+            stopped.post({"model": "grader", "options": {"num_ctx": 4096}}, 10)
+        self.assertEqual(order[-1], ("send",))  # nothing more was sent
 
 
 if __name__ == "__main__":

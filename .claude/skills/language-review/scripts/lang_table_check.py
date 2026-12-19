@@ -24,6 +24,8 @@ REQUIRED_KEYS = ("code", "flag", "label_fr", "label_en", "severity", "scope", "r
 SEVERITIES = ("minor", "major")
 SCOPES = ("research", "undergraduate", "both")
 LATEX_ACTIONS = ("direct_fix", "replaced")
+LEVELS = ("word", "sentence", "text")
+UNDERGRADUATE_KEYS = ("level", "definition_fr", "definition_en")
 # The content codes of reviewer-response classify reviewer comments, not language (spec D9).
 CONTENT_CODES = frozenset({"SC", "M", "R", "D", "FT", "EQ", "REF", "Q", "MAJ"})
 DEFAULT_TABLE = Path(__file__).resolve().parent.parent / "assets" / "language_categories.json"
@@ -138,6 +140,18 @@ def _check_entry(index: int, entry: object) -> None:
     for key in ("color", "prefix"):
         if not isinstance(pdf.get(key), str) or not pdf[key].strip():
             raise TableError(f"entry {name}: key 'pdf_action.{key}' must be a non-empty string")
+    if entry["scope"] == "undergraduate":
+        # Plan 42 part B: a class of a student report is shown to the model by level with its definition.
+        for key in UNDERGRADUATE_KEYS:
+            if key not in entry:
+                raise TableError(f"entry {name}: missing key '{key}'")
+        if entry["level"] not in LEVELS:
+            raise TableError(f"entry {name}: key 'level' must be one of {LEVELS}")
+        for key in ("definition_fr", "definition_en"):
+            if not isinstance(entry[key], str) or not entry[key].strip():
+                raise TableError(f"entry {name}: key '{key}' must be a non-empty string")
+        if "spelling" in entry and not isinstance(entry["spelling"], bool):
+            raise TableError(f"entry {name}: key 'spelling' must be true or false")
 
 
 def load_table(path: Path) -> list[dict]:

@@ -31,7 +31,7 @@
     "nvidia-cuda-nvrtc-cu12": {"imports": [], "optional": true, "runtime_only": true, "note": "same, Windows and Linux only"},
     "claude-agent-sdk": {"imports": ["claude_agent_sdk"], "optional": true, "runtime_only": false, "note": "only the live loop path of loop_engineer.py"},
     "tiktoken": {"imports": ["tiktoken"], "optional": true, "runtime_only": false, "note": "aider-setup also uses the copy in aider's own interpreter"},
-    "mineru": {"imports": [], "optional": false, "runtime_only": true, "note": "used through the mineru-kit command"},
+    "mineru": {"imports": ["mineru_vl_utils"], "optional": false, "runtime_only": true, "note": "used through the mineru-kit command; mineru_vl_utils (its formula client) is imported only by work-ugs-audit formula_ocr_worker.py, which runs in the .venv-pdf2md interpreter"},
     "mineru-llama-cpp": {"imports": ["mineru_llama_cpp"], "optional": false, "runtime_only": true, "note": "the VLM server binary mineru starts"},
     "pip-audit": {"imports": [], "optional": false, "runtime_only": true, "note": "run as a module (python -m pip_audit), never imported"},
     "matplotlib": {"imports": ["matplotlib"], "optional": false, "runtime_only": false, "note": ""},

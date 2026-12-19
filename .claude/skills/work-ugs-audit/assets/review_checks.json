@@ -1,0 +1,66 @@
+{
+  "provenance": "Written by the session 2026-12-11 (Issue #126, plan 44 Task 1) from the owner's sequence of 2026-12-07: the checks that apply to a part of a technical report, in his order, with his instruction for each in French and in English. The patterns that say a check is present are starting values (regular expressions, case ignored) to be extended by the owner after a real run; a check with `always` applies to every chunk.",
+  "checks": [
+    {
+      "id": "equation", "order": 1, "scope": ["chunk"],
+      "patterns": ["\\[equation p\\d+", "\\b[ée]quations?\\b", "\\b[ée]q\\.\\s*\\(?\\d"],
+      "element_kinds": [],
+      "instruction": {
+        "fr": "Équations : vérifie l'exactitude de chaque équation (un signe, un terme manquant, un cas limite), sa pertinence par rapport au texte, que ses variables et ses paramètres sont définis, que les unités des deux membres sont cohérentes et que la notation est la même dans tout le rapport. Une équation marquée « needs_review » n'a que le texte du PDF : dis-le.",
+        "en": "Equations: check the exactness of each equation (a sign, a missing term, a limiting case), its relevance to the text, that its variables and parameters are defined, that the units of both sides are consistent and that the notation is the same throughout the report. An equation marked needs_review has only the text of the PDF: say so."
+      }
+    },
+    {
+      "id": "figure", "order": 2, "scope": ["figure"],
+      "patterns": [], "element_kinds": ["figure"],
+      "instruction": {
+        "fr": "Figures : juge le contenu et la pertinence de la figure selon son type (UML, SysML, ordinogramme, organigramme, architecture, concept, circuit électrique, CAO 3D, graphique, console) et sa logique avec le texte qui la cite.",
+        "en": "Figures: judge the content and the relevance of the figure by its kind (UML, SysML, flowchart, organisation chart, architecture, concept, electrical circuit, 3D CAD, chart, console) and its logic with the text that cites it."
+      }
+    },
+    {
+      "id": "theory", "order": 3, "scope": ["chunk"],
+      "patterns": ["\\bth[ée]or(?:ie|[èe]me)\\b", "\\bloi d[eu']", "\\bprincipe\\b", "\\btheory\\b", "\\btheorem\\b", "\\bprinciple\\b", "\\blaw of\\b", "\\bmod[èe]le math", "\\bmathematical model\\b"],
+      "element_kinds": [],
+      "instruction": {
+        "fr": "Théorie : vérifie l'exactitude du concept expliqué et son lien avec les équations ou les figures du rapport.",
+        "en": "Theory: check the exactness of the concept explained and its link to the equations or the figures of the report."
+      }
+    },
+    {
+      "id": "numerical", "order": 4, "scope": ["chunk"],
+      "patterns": ["\\d[\\d\\s.,]*\\s?(?:V|kV|mV|A|kA|mA|W|kW|MW|VA|kVA|MVA|var|kvar|Hz|kHz|MHz|[Ωω]|kΩ|MΩ|°C|K|m|km|mm|cm|s|ms|min|h|kg|g|N|kN|Pa|kPa|MPa|%|\\$|CAD|€)(?![A-Za-z])"],
+      "element_kinds": [],
+      "instruction": {
+        "fr": "Valeurs numériques : vérifie l'exactitude des valeurs et des calculs, leur ordre de grandeur et leur sens logique dans le domaine.",
+        "en": "Numerical values: check the exactness of the values and of the calculations, their order of magnitude and their logical sense in the domain."
+      }
+    },
+    {
+      "id": "simulation", "order": 5, "scope": ["chunk"],
+      "patterns": ["\\bsimulation", "\\bsimul[ée]e?s?\\b", "\\bsimulated\\b", "\\bsimulink\\b", "\\bmatlab\\b", "\\betap\\b", "\\bpowerworld\\b", "\\bharmoniques?\\b", "\\bharmonics?\\b", "\\bécoulement de puissance\\b", "\\bpower flow\\b"],
+      "element_kinds": ["chart"],
+      "instruction": {
+        "fr": "Résultats de simulation : vérifie que les valeurs lues sur les graphiques sont logiques et que leur ordre de grandeur est en accord avec les connaissances actuelles du domaine.",
+        "en": "Simulation results: check that the values read on the graphs are logical and that their order of magnitude agrees with the current knowledge of the domain."
+      }
+    },
+    {
+      "id": "coherence", "order": 6, "scope": ["chunk"],
+      "patterns": [], "element_kinds": [], "always": true,
+      "instruction": {
+        "fr": "Commentaires généraux : évalue la cohérence technique et la logique du raisonnement de cette partie, et donne un avis sur la cohésion générale.",
+        "en": "General comments: evaluate the technical coherence and the logic of the reasoning of this part, and give an opinion on the general cohesion."
+      }
+    },
+    {
+      "id": "project_management", "order": 7, "scope": ["chunk"],
+      "patterns": ["\\bgantt\\b", "\\bé?ch[ée]ancier\\b", "\\bbudget\\b", "\\bco[uû]ts?\\b", "\\brisques?\\b", "\\blivrables?\\b", "\\bjalons?\\b", "\\bplanification\\b", "\\bgestion de projet\\b", "\\bproject management\\b", "\\bschedule\\b", "\\bmilestones?\\b", "\\bdeliverables?\\b", "\\brisks?\\b", "\\bcost\\b"],
+      "element_kinds": [],
+      "instruction": {
+        "fr": "Gestion de projet, s'il y en a : donne les points positifs et les points à améliorer, de façon constructive.",
+        "en": "Project management, if any: give the positive points and the points to improve, constructively."
+      }
+    }
+  ]
+}

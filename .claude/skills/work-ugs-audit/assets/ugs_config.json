@@ -4,7 +4,9 @@
       "technical": "#0072B2",
       "figure": "#E69F00",
       "language": "#009E73",
-      "reference": "#CC79A7"
+      "reference": "#CC79A7",
+      "citation": "#D55E00",
+      "review": "#56B4E9"
     },
     "provenance": "starting value, adjustable by the professor (Okabe-Ito hues, one per annotation kind)"
   },
@@ -64,6 +66,46 @@
     "value": 12,
     "provenance": "proposal 2026-11-17, an anchor shorter than this cannot prove the table is already in the text; tune on counts"
   },
+  "tables.image_column_gap_pt": {
+    "value": 12,
+    "provenance": "proposal 2026-11-25, a horizontal gap of this many points between two words starts a new column of a table drawn as an image; tune on the real reports"
+  },
+  "tables.image_min_rows": {
+    "value": 2,
+    "provenance": "proposal 2026-11-25, a table drawn as an image needs at least this many rows of words to be taken as a table; tune on the real reports"
+  },
+  "tables.untitled_min_rows": {
+    "value": 3,
+    "provenance": "proposal 2026-11-25 (plan 11 E5), an untitled region is a table drawn as an image only when its OCR rebuilds at least this many rows; tune on the real reports"
+  },
+  "tables.untitled_min_cols": {
+    "value": 3,
+    "provenance": "proposal 2026-11-25 (plan 11 E5), an untitled region is a table drawn as an image only when its OCR rebuilds at least this many columns of non-empty cells; a two-column label grid is a diagram in the real reports (plan 17, first run: 12 untitled regions of R01 wrongly tables at 2); tune on the real reports"
+  },
+  "tables.titled_min_rows": {
+    "value": 3,
+    "provenance": "measured 2026-11-26 on R01 (plan 20 review D): the grid of each owner-listed titled table holds at least three rows of five non-empty cells; the untitled grid rule keeps its own keys"
+  },
+  "tables.titled_min_cols": {
+    "value": 5,
+    "provenance": "measured 2026-11-26 on R01 (plan 20 review D): with five columns the rule flags the owner-listed titled tables and no other titled figure of R01 except the one with no text layer; at three columns it flagged F9, F10, F13 and F15 (at most two full rows at five cells) which the owner does not list"
+  },
+  "tables.titled_min_words": {
+    "value": 10,
+    "provenance": "measured 2026-11-26 on R01 (plan 20 review 6): the regions of the owner-listed titled figures hold 22 to 450 words where a table has text, and the one region with no text layer and no OCR words (F7) holds none; a region under ten words is unreadable, and the smallest measured figure with words holds 17"
+  },
+  "tables.titled_min_text_share": {
+    "value": 0.3,
+    "provenance": "measured 2026-12-07 on R01 and R02 (owner review: raster time-curve charts were flagged as tables): the OCR of the owner-confirmed R01 tables gives 0.49 to 0.68 of words holding at least three letters or digits, the OCR of the R02 raster chart F20 (a grid by chance of 44 noise fragments) gives 0.0; a titled region under 0.3 is not read as a grid"
+  },
+  "tables.text_word_min_chars": {
+    "value": 3,
+    "provenance": "chosen 2026-12-07 with the text-share measurement of tables.titled_min_text_share: a word of at least this many letters or digits counts as text; the OCR noise of the R02 chart F20 holds none, the R01 tables 0.49 to 0.68 of such words"
+  },
+  "tables.image_row_overlap_ratio": {
+    "value": 0.5,
+    "provenance": "proposal 2026-11-25 (review M2), two words join one row when their boxes overlap vertically by this share of the smaller box; tune on the real reports"
+  },
   "text.ocr_dpi": {
     "value": 300,
     "provenance": "starting value, adjustable by the professor (resolution of the OCR of a damaged page, the usual resolution for printed text; the same figure as the probe of text_quality)"
@@ -71,6 +113,26 @@
   "pages.small_image_max_area_ratio": {
     "value": 0.1,
     "provenance": "starting value, adjustable by the professor (largest share of the page area an image may cover to count as a small image, such as a logo, when a page is excluded)"
+  },
+  "tables.min_word_overlap": {
+    "value": 0.7,
+    "provenance": "measured 2026-12-06 on one real report (E1.pdf, 95 pages): the five tables that were written twice, once by the converter and once appended from the element, had 0.76 to 0.97 of their words already in the page text. No table really absent from the text occurred in that report, so 0.7 is a first value to review on other reports. Adjustable by the professor"
+  },
+  "tables.overlap_min_words": {
+    "value": 8,
+    "provenance": "chosen 2026-12-06, unmeasured: under this many words in a table the share of words found in the page proves nothing (a few common words match any page), so a small table is still added, as before"
+  },
+  "pages.char_ratio_min": {
+    "value": 0.3,
+    "provenance": "measured 2026-12-06 on the 95 pages of one real report (E1.pdf): the converted pages held 0.93 to 8.06 times the characters of their PDF page, the cover excluded; a page under 0.3 has lost most of its text. Adjustable by the professor"
+  },
+  "pages.char_ratio_max": {
+    "value": 15.0,
+    "provenance": "measured 2026-12-06 on the same 95 pages: the largest honest ratio was 8.06 (tables with many empty cells), and the page whose merged table cells were copied into every cell reached 52.2, so 15 sits between the two. Adjustable by the professor"
+  },
+  "pages.char_check_min_pdf_chars": {
+    "value": 50,
+    "provenance": "chosen 2026-12-06, unmeasured: a PDF page with fewer non-whitespace characters than this (a scanned page repaired by OCR, a page that is one title) is not compared, because its PDF count says nothing about the Markdown"
   },
   "batch.outlier_z": {
     "value": 2.0,
@@ -83,6 +145,38 @@
   "driver.request_timeout_s": {
     "value": 600,
     "provenance": "starting value, adjustable by the professor (seconds per bridge call, a local model is slow)"
+  },
+  "driver.unreachable_retries": {
+    "value": 3,
+    "provenance": "owner 2026-11-27, plan 30: how many times one run restarts a step after the model answered unreachable; each restart costs only the item in progress"
+  },
+  "auto.rubric_name": {
+    "value": "grille_correction.md",
+    "provenance": "owner 2026-11-28: the file name of the professor's rubric in the reports folder, used by auto when --rubric is not given"
+  },
+  "auto.gpu_allowed_processes": {
+    "value": ["ollama.exe", "llama-server.exe", "ollama", "llama-server"],
+    "provenance": "measured 2026-11-27 on this machine: the model server runs as these programs; any other program holding the card made llama-server run out of memory"
+  },
+  "auto.gpu_check_timeout_s": {
+    "value": 10,
+    "provenance": "chosen by the session 2026-11-28 under the owner's delegation: nvidia-smi answers in well under a second, 10 s bounds a hung driver (R10)"
+  },
+  "driver.unreachable_pause_s": {
+    "value": 60,
+    "provenance": "owner 2026-11-27, plan 30: the pause before a restart after an unreachable model, in seconds, so the model server can come back"
+  },
+  "driver.evict_request_timeout_s": {
+    "value": 60,
+    "provenance": "chosen by the session 2026-12-17 (R10): seconds the daemon may take to answer one unload request or one read of its loaded models"
+  },
+  "driver.evict_wait_s": {
+    "value": 120,
+    "provenance": "chosen by the session 2026-12-17 (R10): seconds an unloaded model may take to leave the daemon's list before the run stops; not measured, the voice panel of the dashboard needs the card between two models (owner, 2026-12-17)"
+  },
+  "driver.evict_poll_s": {
+    "value": 2,
+    "provenance": "chosen by the session 2026-12-17: seconds between two reads of the loaded models while an unload is awaited"
   },
   "driver.count_timeout_s": {
     "value": 1200,
@@ -100,6 +194,10 @@
     "value": "ugs-vision",
     "provenance": "model role name, read from the configuration; the model behind the name is chosen by the professor"
   },
+  "roles.equation_reader": {
+    "value": "ugs-equation-reader",
+    "provenance": "model role name, read from the configuration; the model behind the name is chosen by the professor and adopted with model_resolver.py --adopt-role (never named in the code, R2)"
+  },
   "driver.reply_reserve_tokens": {
     "value": 4096,
     "provenance": "starting value, adjustable by the professor (tokens held for one JSON answer: a normalized rubric of about a dozen items is the largest)"
@@ -111,6 +209,58 @@
   "driver.image_tokens_fallback": {
     "value": 3136,
     "provenance": "computed: ceil(1568/28) * ceil(1568/28) patches for the largest allowed image, used until vision_probe has measured the local model"
+  },
+  "grade.score_step": {
+    "value": 0.001,
+    "provenance": "owner 2026-11-27: one partial element of four is exactly 12.5 percent of the section, so the points are rounded to a thousandth of a point (nearest, ties up); replaces the quarter point of plan 25"
+  },
+  "grade.comment_forbidden_openings": {
+    "value": ["le rapport", "ce rapport", "the report", "this report"],
+    "provenance": "owner 2026-11-27: a comment must speak of the section (cette section, this section), never of the whole report; compared case-folded on the first words of the comment"
+  },
+  "grade.quote_min_chars": {
+    "value": 20,
+    "provenance": "starting value, unmeasured, adjustable by the professor (review round 2): the shortest normalised quote the key tier accepts; a shorter key is too weak for a substring test"
+  },
+  "grade.quote_min_word_share": {
+    "value": 0.9,
+    "provenance": "chosen by the owner (review round 2, 2026-11-26): the share of the quote words the fuzzy tier must find in order in its window"
+  },
+  "grade.quote_window_factor": {
+    "value": 1.3,
+    "provenance": "chosen by the owner (review round 2, 2026-11-26): the fuzzy window is about this many times the quote word count"
+  },
+  "grade.unverified_present_counts_as": {
+    "value": "partial",
+    "provenance": "chosen by the session 2026-11-27 under the owner's review of round 2: an element marked present whose quote no tier verifies counts as this verdict in the level"
+  },
+  "grade.quote_min_words": {
+    "value": 3,
+    "provenance": "starting value, unmeasured, adjustable by the professor (review round 2): a quote shorter than this many words never verifies, in any tier"
+  },
+  "grade.quote_page_window": {
+    "value": 1,
+    "provenance": "chosen by the owner (review round 2, 2026-11-26): a quote is searched on its named page and this many pages either side, never further"
+  },
+  "grade.quote_max_words": {
+    "value": 24,
+    "provenance": "chosen by the session 2026-11-27 under the owner's review of round 2: twice the 12 words the prompt asks for; a longer quote skips the fuzzy tier (resource cap)"
+  },
+  "grade.min_model_elements": {
+    "value": 3,
+    "provenance": "session 2026-11-27, review round 1 finding 7: one trivial element must not earn a whole section; a model-named item with fewer elements is asked again once, then rated with the code elements_few for the professor's check"
+  },
+  "grade.element_label_words": {
+    "value": 12,
+    "provenance": "session 2026-11-27, keeps a note readable: the most words of an element text repeated in a comment; a longer text is cut on a word with three dots"
+  },
+  "grade.max_elements": {
+    "value": 12,
+    "provenance": "starting value, unmeasured, adjustable by the professor (review round 2): elements beyond this count in one item are ignored and counted, a resource cap on the verification"
+  },
+  "grade.missing_max_chars": {
+    "value": 300,
+    "provenance": "starting value, proposed 2026-11-17 and adjustable by the professor: longest missing-element text kept in grade.json, in characters. A bound on one saved field, never on what the model is shown"
   },
   "grade.invalid_answer_retries": {
     "value": 1,
@@ -124,6 +274,29 @@
     "value": 60,
     "provenance": "starting value, adjustable by the professor (characters of a reference entry used to anchor its annotation)"
   },
+  "references.partial_max_share": {
+    "value": 0.5,
+    "provenance": "starting value, unmeasured, 2026-12-08 (R01 item I11), adjustable by the professor: a reference element with problems on at most this share of its references or citations is partial, above it absent, none present"
+  },
+  "checks.min_sentence_words": {
+    "value": 4,
+    "provenance": "starting value, unmeasured, 2026-12-08 (owner: every citation stands in at least one sentence), adjustable by the professor: a text with at least this many words of two letters or more is a sentence, so \"See Figure 3\" is not one"
+  },
+  "figures.nearby_text_chars": {
+    "value": 1500,
+    "provenance": "starting value, unmeasured, 2026-12-08 (owner: a figure or table the text names without its number, such as the figure below, still needs its text judged), adjustable by the professor: the most characters of running text of the element's page sent to the model"
+  },
+  "figures.nearby_note": {
+    "value": {
+      "fr": "Aucun paragraphe ne cite cette figure par son numéro. Voici le texte courant de sa page : il peut la présenter sans la numéroter (la figure ci-dessous).",
+      "en": "No paragraph cites this figure by its number. Here is the running text of its page: it may present the figure without numbering it (the figure below)."
+    },
+    "provenance": "2026-12-08, written for the nearby-text fallback of the figures step, adjustable by the professor"
+  },
+  "references.max_range_span": {
+    "value": 50,
+    "provenance": "starting value, unmeasured, 2026-12-08, adjustable by the professor: a citation range such as [3-5] is expanded number by number up to this span, a wider one keeps its two ends only"
+  },
   "rubric.section_heading_regex": {
     "value": "^##\\s+(?P<n>\\d+)\\.\\s+(?P<title>.+?)\\s*\\(/\\s*(?P<points>\\d+(?:[.,]\\d+)?)\\)\\s*$",
     "provenance": "chosen 2026-11-15 from the professor's own rubric, whose sections are headed `## 3. Title (/10)`; adjustable by the professor for another heading style (named groups n, title and points)"
@@ -135,6 +308,26 @@
   "rubric.min_check_words": {
     "value": 4,
     "provenance": "chosen 2026-11-15: a rubric line shorter than four words is a heading or a label, so only longer lines are checked against the text a model rebuilt; adjustable by the professor"
+  },
+  "language.comment_min_words": {
+    "value": 6,
+    "provenance": "chosen by the session 2026-11-26 under the owner's delegation: a shorter comment is too short for detect_language and is kept as written (words of a comment, R01 case 3)"
+  },
+  "language.cut_continuation_max_chars": {
+    "value": 400,
+    "provenance": "chosen 2026-12-07 under the owner's delegation (Issue #126 plan 42): the most characters taken from the next page to complete a sentence cut by a page break, cut at a word; a sentence of a report is far shorter, so the cap only stops a run-on line from doubling a page"
+  },
+  "language.cut_running_edge_lines": {
+    "value": 3,
+    "provenance": "chosen 2026-12-07 (Issue #126 plan 42): how many lines at the top and at the bottom of a page are looked at to find a running header or footer; measured on a real report, whose footer is one table row and whose header is one line"
+  },
+  "language.cut_running_share": {
+    "value": 0.3,
+    "provenance": "chosen 2026-12-07 (Issue #126 plan 42): a line at the edge of a page that repeats, digits ignored, on at least this share of the pages is a running header or footer and is not part of the body; measured on a real report, whose header and footer repeat on nearly every page"
+  },
+  "language.cut_running_min_pages": {
+    "value": 2,
+    "provenance": "chosen 2026-12-07 (Issue #126 plan 42): a line must repeat on at least this many pages to be a running header or footer, so a report of a few pages never calls a single line running"
   },
   "vision.min_word_share": {
     "value": 0.8,
@@ -155,13 +348,21 @@
       "gantt chart": "gantt", "planning": "gantt", "schedule": "gantt",
       "s curve": "chart", "budget curve": "chart", "cumulative curve": "chart", "graph": "chart", "plot": "chart",
       "bar chart": "chart", "histogram": "chart", "pie chart": "chart", "curve": "chart", "budget chart": "chart",
-      "kanban": "other", "board": "other", "table": "other", "budget": "other", "budget table": "other",
-      "timesheet": "other", "time sheet": "other", "spreadsheet": "other", "screenshot": "other",
-      "cad": "technical_drawing", "pcb": "technical_drawing", "schematic": "technical_drawing",
-      "electrical drawing": "technical_drawing", "mechanical drawing": "technical_drawing", "3d model": "technical_drawing",
+      "kanban": "other", "board": "other", "table": "table", "budget": "table", "budget table": "table",
+      "timesheet": "table", "time sheet": "table", "spreadsheet": "table",
+      "cad": "technical_drawing", "pcb": "technical_drawing", "mechanical drawing": "technical_drawing",
+      "circuit": "circuit", "electrical circuit": "circuit", "electronic circuit": "circuit", "circuit diagram": "circuit",
+      "schematic": "circuit", "electrical schematic": "circuit", "electrical drawing": "circuit",
+      "3d": "cad_3d", "3d model": "cad_3d", "3d cad": "cad_3d", "cad 3d": "cad_3d", "render": "cad_3d",
+      "screenshot": "console", "console": "console", "console output": "console", "terminal": "console",
+      "log": "console", "code listing": "console",
       "picture": "photo", "image": "photo"
     },
-    "provenance": "chosen 2026-11-15 from the professor's list of figures a report can hold (UML, SysML, flowchart, logigram, software or electronic architecture, project breakdown structure, Gantt, Kanban, budget, S-curve, timesheet): the words the professor writes as the expected kind of a figure in the vision probe, each mapped to the schema kind the model answers; a table or a board has no criterion of its own so it is `other`; adjustable by the professor"
+    "provenance": "chosen 2026-11-15 from the professor's list of figures a report can hold (UML, SysML, flowchart, logigram, software or electronic architecture, project breakdown structure, Gantt, Kanban, budget, S-curve, timesheet): the words the professor writes as the expected kind of a figure in the vision probe, each mapped to the schema kind the model answers; a table or a board has no criterion of its own so it is `other`; adjustable by the professor 2026-11-26 (review H, #126): a table, a budget table, a budget, a timesheet, a time sheet and a spreadsheet are the kind table, which the figure criteria judge; they were other. Owner 2026-12-07 (plan 40): a circuit or schematic is the kind circuit and a 3D model or render the kind cad_3d (both were technical_drawing), a console or terminal output, a log or a code listing the kind console (a screenshot was other); a Simulink scope is a chart and a Simulink model a diagram."
+  },
+  "rubric.element_regexes": {
+    "value": ["^\\s*- \\[ \\]\\s+(.+)$", "^(\\d+)\\.\\s+(.+)$"],
+    "provenance": "owner rubric format, 2026-11-27: the first rule is the checklist line of the rubric, the second the top-level numbered point (its bold label kept as the element name, the number dropped); bullets without a checkbox are not elements; the first rule that matches at least one line of a section gives that section its elements, in rubric order"
   },
   "rubric.loose_heading_regex": {
     "value": "^#{1,2}\\s+\\d+\\.\\s+\\S",
@@ -175,8 +376,127 @@
     "value": 50,
     "provenance": "proposal 2026-11-17, a gap longer than this is listed by its first numbers and a count of the omitted ones; tune on the counts of the real reports"
   },
+  "sections.item_text_chars": {
+    "value": 400,
+    "provenance": "chosen 2026-12-07 (plan 37): the characters of each rubric item shown to the locate call beside its title, enough to tell a section from its neighbour (the items of the real rubric run 300 to 2900 characters) while 12 items and about 90 headings stay far under the window"
+  },
+  "headings.size_ratio": {
+    "value": 1.1,
+    "provenance": "chosen by the session 2026-12-17 (owner: the headings of the converter must be validated): a line whose characters are at least this many times the size of the body text counts as printed larger, so as a heading by its layout; a bold line also counts. Not measured on the real reports"
+  },
+  "headings.max_words": {
+    "value": 14,
+    "provenance": "chosen by the session 2026-12-17: the most words a line may have to look like a heading in the PDF layout; a longer line is a sentence of the body text"
+  },
+  "headings.edge_share": {
+    "value": 0.06,
+    "provenance": "chosen by the session 2026-12-17: the share of the page height at its top and at its bottom where a line is a running header or footer and never a candidate heading"
+  },
+  "headings.repeat_share": {
+    "value": 0.3,
+    "provenance": "chosen by the session 2026-12-17: a line that appears on at least this share of the pages (at least two) is a running header or footer and never a candidate heading"
+  },
+  "headings.max_candidates": {
+    "value": 40,
+    "provenance": "chosen by the session 2026-12-17: the most lines of a report that look like a heading and are not in the list that are put to the vision model, so the cost of the check is bounded"
+  },
+  "headings.match_ratio": {
+    "value": 0.85,
+    "provenance": "chosen by the session 2026-12-17 from a measurement: the four titles of one real report that the text layer spelled with a letter out of place scored 0.90 to 0.96 against their line, and an unrelated line scores far lower"
+  },
+  "headings.dpi": {
+    "value": 110,
+    "provenance": "chosen by the session 2026-12-17: the resolution of the page image shown to the vision model to tell a heading from a body line; a heading is a large feature, lower than the 150 dpi of the equation pages"
+  },
+  "headings.row_overlap": {
+    "value": 0.5,
+    "provenance": "chosen by the session 2026-12-17: the share of the smaller height two pieces of a line must overlap to sit on one row, so a number and its words printed as two pieces become one line (measured on one real report: 42 of 78 titles read as absent before)"
+  },
+  "headings.similar_length": {
+    "value": 0.75,
+    "provenance": "chosen by the session 2026-12-17: the shorter text is at least this share of the longer one for a similarity match, so a short line never matches a long title by its resemblance alone"
+  },
+  "headings.min_prefix_chars": {
+    "value": 4,
+    "provenance": "chosen by the session 2026-12-17: a wrapped title matches a line by its beginning only above this many characters, so a number or a letter alone never matches a line"
+  },
+  "headings.line_shown_chars": {
+    "value": 200,
+    "provenance": "chosen by the session 2026-12-17: the text of a line is cut to this length in the question to the model, which has the image of the page for the rest"
+  },
+  "headings.retries": {
+    "value": 1,
+    "provenance": "chosen by the session 2026-12-17: asks again after an unusable answer about one page; after them the headings of that page are kept and counted as unanswered"
+  },
+  "figure_check.dpi": {
+    "value": 130,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the resolution of the page image shown to the vision model to find a picture the script missed; a picture is a large feature, so a little above the 110 dpi of the headings"
+  },
+  "figure_check.crop_dpi": {
+    "value": 150,
+    "provenance": "taken from equations.dpi (plan 44, pdf2md skill): the resolution at which a picture the model found is cropped from its page for the figure step"
+  },
+  "figure_check.overlap_max_share": {
+    "value": 0.5,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the share of a box the model names that an element the script found may cover before the box is the same picture; the script's own rectangle wins"
+  },
+  "figure_check.pad_fraction": {
+    "value": 0.01,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the margin, as a fraction of the page, added around a box the model names, since a model places a box a little tight"
+  },
+  "figure_check.min_box_share": {
+    "value": 0.005,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): the share of the page area under which a named box is a speck or a bullet, not a picture, and is ignored and counted"
+  },
+  "figure_check.retries": {
+    "value": 2,
+    "provenance": "chosen by the session 2026-12-17 (plan 45): asks again after an unusable answer; after them the page is not run and the step is blocked by name, never skipped (R8, R10)"
+  },
+  "page_roles_check.dpi": {
+    "value": 130,
+    "provenance": "taken from figure_check.dpi (plan 45), 2026-12-18: the resolution of the page image shown to the vision model to say what a page is (cover, contents, list, content); a page of a report is read at the size a picture is"
+  },
+  "page_roles_check.retries": {
+    "value": 2,
+    "provenance": "taken from figure_check.retries (plan 45), 2026-12-18: asks again after an unusable answer; after them the check is not run for the report and the annex says so, never silent (R8, R10)"
+  },
+  "sections.uncovered_text_chars": {
+    "value": 6000,
+    "provenance": "chosen by the session 2026-12-17 (owner: pages no item holds are recognised by their words, not only by a heading): the characters of text shown to the model for one run of pages no item section holds, shared between its pages; about 1500 tokens, far under the grader window. Not measured"
+  },
+  "sections.heading_text_chars": {
+    "value": 140,
+    "provenance": "chosen 2026-12-07 (plan 37, measured on a real report): the characters of the first text line under each heading that the locate call shows beside the title; headings alone gave a different and often wrong section for the same item from one prompt wording to the next, a short start of the text steers the choice while 80 headings stay near 3000 tokens"
+  },
   "checks.max_number": {
     "value": 100000,
     "provenance": "proposal 2026-11-17, a figure, table or equation number above this is refused rather than read, so a report citing a very large number cannot build an unbounded list"
-  }
+  },
+  "equations.math_fonts": {"value": ["CambriaMath"], "provenance": "measured 2026-12-11 by the session on the real E1.pdf page 13 (Issue #126 plan 44 Task 0a): the 11 math lines of its 9 equations are all in CambriaMath, the font of a Word equation; the owner adds any other font a report uses"},
+  "equations.symbol_fonts": {"value": ["Symbol", "MT-Extra", "MathematicalPi"], "provenance": "chosen by the session 2026-12-11 (plan 44 Task 0a): fonts a word processor uses for isolated mathematical symbols; a weaker signal than a math font, so a line in one of them is only reported as a candidate"},
+  "equations.min_math_share": {"value": 0.5, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 0a): a line is a math line when at least this share of its non-space characters is in a math font, so a sentence with one symbol inside is not an equation"},
+  "equations.group_gap_pt": {"value": 2.0, "provenance": "measured 2026-12-11 on the real E1.pdf page 13 (plan 44 Task 0a): the lines of one equation (a fraction) overlap vertically, and the closest separate equations are 5.4 points apart, so lines closer than 2 points belong together"},
+  "equations.mark_size_tolerance_pt": {"value": 4.0, "provenance": "measured 2026-12-11 on the real E1.pdf page 13 (plan 44 Task 0a): the picture mark of the converter is 1 to 3 points narrower and 1 to 2 points lower than the rectangle of its equation in the text layer, for the 9 equations of the page"},
+  "equations.ocr_min_agreement": {"value": 0.8, "provenance": "chosen by the session 2026-12-12 (owner order: every equation is validated by an independent specialised model), read against the 65 MinerU2.5 readings of the 71 equations of the real E1.pdf on 2026-12-12 (agreement of the reading with the text layer or the vision transcription, after the same normalising as equations.min_agreement): 3 sit at 0.35, 0.35 and 0.59 and every other one at 0.93 or more, so 0.8 lies in an empty gap. NOT checked against the ground truth of each equation (the report is confidential)"},
+  "equations.ocr_dpi": {"value": 300, "provenance": "chosen by the session 2026-12-12: the resolution at which an equation is cropped from its PDF page for MinerU2.5, a small formula needing more pixels than the 150 dpi page image of the vision role; not measured"},
+  "equations.ocr_pad_pt": {"value": 4, "provenance": "chosen by the session 2026-12-12: points of margin added around the rectangle of an equation when it is cropped, so a fraction bar or an index at the edge is not cut; not measured"},
+  "equations.ocr_timeout_s": {"value": 900, "provenance": "chosen by the session 2026-12-12 (R10): seconds the formula worker may take for the equations of one page; not measured"},
+  "equations.ocr_start_timeout_s": {"value": 300, "provenance": "chosen by the session 2026-12-12 (R10): seconds the MinerU server launcher may take to report a healthy server; the pdf2md pipeline waits 120 s for the log, a cold model load being slower on this card; not measured"},
+  "equations.qwen_reader": {"value": true, "provenance": "owner 2026-12-12: a second, independent reader of every equation crop, a Qwen vision model named by the resolver role roles.equation_reader, in addition to MinerU2.5; false switches it off"},
+  "equations.qwen_min_agreement": {"value": 0.8, "provenance": "chosen by the session 2026-12-12 like equations.ocr_min_agreement, read against the 65 readings of the second reader (the Qwen vision model of the resolver role roles.equation_reader) on the real E1.pdf on 2026-12-12: 2 sit at 0.30 and 0.74 and every other one at 0.87 or more, a narrower gap than MinerU's, so 0.8 is the owner's to tighten. NOT checked against the ground truth of each equation (the report is confidential)"},
+  "equations.min_confirmations": {"value": 1, "provenance": "PROVISIONAL, chosen by the session 2026-12-12: how many of the independent readers (MinerU2.5, the second reader) must agree for an equation to be verified, never more than the readers in use; 2 is the strict choice and is the owner's to make once the two readers have been measured on E1.pdf"},
+  "equations.min_agreement": {"value": 0.8, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 0b) from the pdf2md rule that a LaTeX replaces the text layer only when both agree after normalising; read against the 65 equations of the real E1.pdf on 2026-12-12 (agreement of the model LaTeX with the text layer): the 43 equations verified by the second look all sit at 0.80 or more, 15 of them between 0.80 and 0.93, and the 22 left for review sit between 0.55 and 0.82 or at 1.00 with a failed second look, so 0.8 is where the verified set begins. NOT checked against the ground truth of each equation (the report is confidential): a stricter value is the owner's to choose from this distribution"},
+  "equations.max_latex_chars": {"value": 3000, "provenance": "taken from the pdf2md skill (pdf2md-vlmfix.json max_latex_chars, set with the owner 2026-10-11): a transcription longer than this is refused as not sane"},
+  "equations.max_length_ratio": {"value": 2.0, "provenance": "taken from the pdf2md skill (pdf2md-vlmfix.json max_length_ratio, set with the owner 2026-10-11): a LaTeX more than this many times longer than the text-layer string is refused"},
+  "equations.dpi": {"value": 150, "provenance": "taken from the pdf2md skill (pdf2md-vlmcheck.json dpi, set with the owner 2026-10-11): the resolution of the page image the vision role reads"},
+  "review.summary_min_words": {"value": 200, "provenance": "specified by the owner 2026-12-07 (Issue #126 plan 44): the general text of the review has about 200 to 250 words"},
+  "review.summary_max_words": {"value": 250, "provenance": "specified by the owner 2026-12-07 (Issue #126 plan 44): the general text of the review has about 200 to 250 words"},
+  "review.max_rewrites": {"value": 2, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 6): how many times a text outside the word range is asked again before the step is blocked with a named code, never a text cut by hand"},
+  "review.penalty_share_per_problem": {"value": 0.2, "provenance": "specified by the owner 2026-12-07 (plan 44): each problem takes up to 20 percent of the value of the element it is charged to, the same for every problem until the owner asks for a scale by severity"},
+  "review.apply_deductions": {"value": false, "provenance": "specified by the owner 2026-12-07 (plan 44): the first real run on R01 is report-only, the deductions are listed and no score changes; the professor reads them and only then sets this to true"},
+  "review.citation_min_words": {"value": 10, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 2b): a paragraph that cites an element with fewer words is a lead-in and is sent with the paragraph before it"},
+  "review.confirm_batch": {"value": 10, "provenance": "chosen by the session 2026-12-12 (plan 44 Task 4): findings the auditor confirms in one answer; measured on the real R01, 65 verdicts in one answer were cut and unparsable"},
+  "revise.enabled": {"value": true, "provenance": "specified by the owner 2026-12-18 (plan 47): from loop 2 the grade step revises the previous loop instead of grading every item again; false restores the grading from zero"},
+  "revise.page_margin": {"value": 2, "unit": "pages", "provenance": "chosen by the session 2026-12-18 (plan 47) after reading R09 and R03 of a real batch: the evidence of an item sat one to three pages outside the pages of its section (R09 item 4: section pages 17 and 18, evidence on 16 and 19); the reviser reads this many pages before and after the section first, then the whole report that fits"},
+  "revise.max_pictures_per_page": {"value": 4, "unit": "pictures", "provenance": "chosen by the session 2026-12-18 (plan 47): the most pictures described on one page; the pages of a real batch hold one to three pictures, a page with more is described up to this number and the rest is counted as not described"}
 }

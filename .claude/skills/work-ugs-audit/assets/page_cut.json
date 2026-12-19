@@ -1,0 +1,6 @@
+{
+  "provenance": "chosen 2026-12-07 under the owner's design (Issue #126 plan 42): the patterns that tell where a sentence ends and which page lines are structure; measured on the 95 pages of a real report, 14 pages end in the middle of a sentence. Patterns are regular expressions applied to one line of a page markdown file.",
+  "terminal": "[.!?\u2026:;][\"\u00bb\u201d)\\]*_]*$",
+  "structural": "^(#|\\||!|\\*\\*==>|[-*+]\\s|>|\\d+[.)]\\s|\\[page excluded)",
+  "sentence_end": "[.!?\u2026][\"\u00bb\u201d)\\]]*(?:(?=\\s+[A-Z\u00c0-\u00d6\u00d8-\u00de0-9\u00ab\"(#*_-])|$)"
+}

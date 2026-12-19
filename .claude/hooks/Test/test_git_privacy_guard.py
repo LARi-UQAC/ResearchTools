@@ -67,9 +67,16 @@ def isolated_env(tmp, **extra):
     return env
 
 
+# Timeout of one subprocess of these tests, in seconds (R10). Chosen 2026-12-06, not measured per call: the suite runs
+# split in 18 processes beside about 200 other suites, and two installer tests that take 6 s alone failed with an error
+# (not an assertion) under that load while a 60 s limit applied; they passed alone. Raised to 300 s so a loaded
+# machine slows a test without failing it, while a hung child is still stopped.
+SUBPROCESS_TIMEOUT_S = 300
+
+
 def run(cmd, cwd, env):
-    """Run a command with a 60 s timeout (R10); return the CompletedProcess."""
-    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+    """Run a command with the SUBPROCESS_TIMEOUT_S timeout (R10); return the CompletedProcess."""
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 SAMPLE_HITS = {

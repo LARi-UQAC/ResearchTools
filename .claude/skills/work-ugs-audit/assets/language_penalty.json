@@ -1,0 +1,11 @@
+{
+  "provenance": "Chosen by the owner 2026-12-07 (Issue #126, plan 42): the penalty of the language errors of a student report by band of the average number of errors per page, up to 10 percent of the maximum of the grid. A band edge belongs to the higher band (under 1.5 gives 0, from 1.5 gives 2). The owner's text also says 'from an average of 1 error per page we start to subtract', which contradicts the first band: the bands are the precise statement and are followed, the edges are editable here.",
+  "bands": [
+    {"from": "0", "percent": 0},
+    {"from": "1.5", "percent": 2},
+    {"from": "2", "percent": 5},
+    {"from": "2.5", "percent": 10}
+  ],
+  "points_decimals": 2,
+  "average_decimals": 2
+}

@@ -2,7 +2,9 @@ import json
 import logging
 import socket
 import sys
+import time
 import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -16,6 +18,26 @@ from bridge_text import strip_reasoning, unwrap_sole_code_fence, ReasoningAnomal
 from bridge_images import ImageError, attach_images
 
 logger = logging.getLogger(__name__)
+
+
+def _truncate_count_over_budget(window: int) -> None:
+    """
+    Purpose: Raise NotRun("over_budget") for the truncation signature.
+    Details: When the prompt exceeds the window the bridge's own truncation guard raises
+        BridgeError.  This helper translates it into a NotRun that the grader understands,
+        so the whole-report count falls through to keyword page selection.
+    Inputs:
+        window (int): The context window (num_ctx) the probe was called with.
+    Outputs:
+        Never returns: raises NotRun("over_budget").
+    Raises:
+        NotRun: kind "over_budget" with a fixed reason that names the window and the
+            truncation signature (num_ctx // 2 + 2), never any report text.
+    """
+    sig = window // 2 + 2
+    raise NotRun("over_budget",
+                 f"prompt exceeds the context window ({window}); "
+                 f"the daemon truncated the probe to {sig} tokens (num_ctx // 2 + 2)")
 
 
 class NotRun(RuntimeError):
@@ -211,17 +233,119 @@ def validate_answer(answer: Any, schema: Dict[str, Any]) -> List[str]:
     return errors
 
 
+def _tag_key(name: str) -> str:
+    """A model name as the daemon lists it: a tag with no version is the `latest` one."""
+    return name if ":" in name else name + ":latest"
+
+
+class Residency:
+    """
+    Keeps one model on the graphics card at a time (owner, 2026-12-17): the voice panel of the dashboard needs the card for its
+    own language and speech models, so a run never loads a model beside another one. Before a request for a model with a
+    context window, every other model the daemon holds is unloaded and the unload is read back from the daemon (R9), and the
+    same model with another context window is unloaded too, since the daemon would otherwise keep two copies (measured 2026-12-17:
+    an out-of-memory error of the CUDA runtime on a 6 GB card with NUM_PARALLEL=2 and MAX_LOADED_MODELS=4).
+    """
+
+    def __init__(self, host: str, request_timeout_s: float, wait_s: float, poll_s: float,
+                 get: Optional[Callable[[str, float], str]] = None, post: Optional[Callable[[str, dict, float], None]] = None,
+                 sleep: Optional[Callable[[float], None]] = None, clock: Optional[Callable[[], float]] = None,
+                 notify: Optional[Callable[[str], None]] = None):
+        """
+        Purpose: Set the daemon address, the bounds (R10) and the injectable effects.
+        Inputs:
+            host (str): the daemon base URL.
+            request_timeout_s (float): the bound of each request to the daemon.
+            wait_s (float): how long an unloaded model may take to leave the list of loaded models.
+            poll_s (float): the pause between two reads of that list.
+            get, post, sleep, clock, notify (Callable | None): effects replaced by tests; notify(text) says what was unloaded.
+        """
+        self.host, self.request_timeout_s, self.wait_s, self.poll_s = host, request_timeout_s, wait_s, poll_s
+        self._get, self._post = get or self._http_get, post or self._http_post
+        self._sleep, self._clock = sleep or time.sleep, clock or time.monotonic
+        self._notify = notify
+        self.current: Optional[Tuple[str, int]] = None
+
+    def _http_get(self, url: str, timeout: float) -> str:
+        with urllib.request.urlopen(url, timeout=timeout) as answer:  # nosec - the daemon of this machine
+            return answer.read().decode("utf-8")
+
+    def _http_post(self, url: str, body: dict, timeout: float) -> None:
+        request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=timeout):  # nosec
+            return None
+
+    def loaded(self) -> Optional[List[str]]:
+        """The names of the models the daemon holds, None when it does not answer (the request that follows will say why)."""
+        try:
+            data = json.loads(self._get(f"{self.host}/api/ps", self.request_timeout_s))
+        except (OSError, ValueError, urllib.error.URLError):
+            return None
+        return [model["name"] for model in data.get("models", []) if model.get("name")]
+
+    def before(self, tag: str, num_ctx: int) -> List[str]:
+        """
+        Purpose: Make room for a request: unload what must not stay beside the model it is for.
+        Inputs:
+            tag (str): the model of the request.
+            num_ctx (int): its context window.
+        Outputs:
+            list: the names unloaded, empty when the card already held only this model at this window.
+        Raises:
+            NotRun: kind `unreachable`, a model the daemon would not unload within `wait_s`.
+        """
+        held = self.loaded()
+        if held is None:
+            return []
+        key = (_tag_key(tag), num_ctx)
+        other = [name for name in held if _tag_key(name) != key[0]]
+        names = held if self.current != key else other  # the first request of a run unloads everything: a copy at another window may be there
+        self.current = key
+        if not names:
+            return []
+        for name in names:
+            try:
+                self._post(f"{self.host}/api/generate", {"model": name, "keep_alive": 0}, self.request_timeout_s)
+            except (OSError, urllib.error.URLError) as exc:
+                raise NotRun("unreachable", f"the daemon would not unload a model ({type(exc).__name__})") from exc
+        deadline = self._clock() + self.wait_s
+        while True:
+            left = [name for name in (self.loaded() or []) if name in names]
+            if not left:
+                break
+            if self._clock() >= deadline:
+                raise NotRun("unreachable", f"{len(left)} model(s) still on the card {self.wait_s:g} s after the unload request")
+            self._sleep(self.poll_s)
+        if self._notify is not None:
+            self._notify(f"{len(names)} Ollama model(s) unloaded before the next one loads")
+        return names
+
+
+    def release(self) -> List[str]:
+        """
+        Purpose: Leave the card free at the end of a run, so the voice panel of the dashboard can load its own models.
+        Outputs:
+            list: the names unloaded.
+        Raises:
+            NotRun: as before().
+        """
+        self.current = None
+        return self.before("", 0)
+
+
 class OllamaDeps:
     """Real dependencies for ugs_bridge, lazy-loading ollama_bridge."""
     
-    def __init__(self, count_timeout_s: int):
+    def __init__(self, count_timeout_s: int, residency: Optional[Residency] = None):
         """
         Purpose: Initialize OllamaDeps with the count timeout.
         Inputs:
             count_timeout_s (int): Timeout in seconds for token counting.
+            residency (Residency | None): when given, every request first makes room on the card for its model.
         """
         self._bridge = None
         self.count_timeout_s = count_timeout_s
+        self.residency = residency
 
     def _get_bridge(self):
         if self._bridge is None:
@@ -257,6 +381,11 @@ class OllamaDeps:
     def count(self, prompt: str, tag: str, window: int) -> int:
         """
         Purpose: Count tokens in a prompt.
+        Details: When the prompt exceeds the window the bridge's truncation guard (R56 in
+            ollama_bridge) raises PromptTruncatedError (32 771 = 65 536 // 2 + 2 is the signature).
+            Only that subclass is translated to NotRun("over_budget"), so the grader falls through
+            to keyword page selection. Every other error, a plain BridgeError included (a dead
+            daemon, a timeout, a bad reply), still flows through classify_transport_error unchanged.
         Inputs:
             prompt (str): The prompt text.
             tag (str): The model tag.
@@ -264,11 +393,23 @@ class OllamaDeps:
         Outputs:
             int: The token count.
         Raises:
-            NotRun: If the count fails.
+            NotRun: If the count fails.  Kind "over_budget" for truncation, otherwise from
+                classify_transport_error ("unreachable", "timeout", "bad_request").
         """
+        if self.residency is not None:
+            self.residency.before(tag, window)
         try:
             return self._get_bridge().probe_prompt_tokens(prompt, tag, window, timeout=self.count_timeout_s)
+        except NotRun as e:
+            # Already classified by the bridge itself; propagate without rewrapping.
+            raise
         except Exception as e:
+            # Only the truncation refusal (PromptTruncatedError, a BridgeError subclass) is over_budget.
+            # A plain BridgeError from a dead daemon, a timeout or a bad reply keeps its kind.
+            bridge = self._get_bridge()
+            truncated_cls = getattr(bridge, "PromptTruncatedError", None)
+            if truncated_cls is not None and isinstance(e, truncated_cls):
+                return _truncate_count_over_budget(window)
             raise classify_transport_error(e) from e
 
     def payload(self, prompt: str, tag: str, window: int, schema: Dict[str, Any], reserve: int) -> Dict[str, Any]:
@@ -288,6 +429,8 @@ class OllamaDeps:
         Raises:
             NotRun: kind "timeout" (retryable), "bad_request" or "unreachable" (not retryable). See classify_transport_error.
         """
+        if self.residency is not None:
+            self.residency.before(str(payload.get("model", "")), int((payload.get("options") or {}).get("num_ctx") or 0))
         try:
             return self._get_bridge()._post_generate(payload, timeout)
         except Exception as e:

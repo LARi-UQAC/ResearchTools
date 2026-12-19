@@ -45,10 +45,41 @@ def add_report(text: str, report_id: str, item_ids: list[str]) -> str:
         "- [ ] language",
         "- [ ] figures",
         "- [ ] audit",
+        "- [ ] review",
         "- [ ] assemble"
     ])
     
     return text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"
+
+def add_step_line(text: str, report_id: str, label: str, before: str) -> str:
+    """
+    Purpose: Add one open step line to a report section that lacks it, just before another line (a ledger written before
+        the step existed, plan 44 Task 7). A line already there, an unknown report or an unknown `before` leave the text as it is.
+    Inputs:
+        text: str - The current ledger text.
+        report_id: str - The ID of the report.
+        label: str - The label of the new line, for example review.
+        before: str - The label of the line it goes before, for example assemble.
+    Outputs:
+        str - The updated ledger text.
+    """
+    lines = text.splitlines()
+    current = None
+    insert_at = None
+    for position, line in enumerate(lines):
+        if line.startswith("## "):
+            current = line[3:].strip()
+        elif current == report_id and line.startswith("- ["):
+            name = line[6:].split(" - ", 1)[0].strip()
+            if name == label:
+                return text
+            if name == before and insert_at is None:
+                insert_at = position
+    if insert_at is None:
+        return text
+    lines.insert(insert_at, f"- [ ] {label}")
+    return "\n".join(lines) + "\n"
+
 
 def add_figures(text: str, report_id: str, figure_ids: list[str]) -> str:
     """
@@ -66,29 +97,29 @@ def add_figures(text: str, report_id: str, figure_ids: list[str]) -> str:
     for i, line in enumerate(lines):
         if line.startswith("## "):
             current_report = line[3:].strip()
-        elif current_report == report_id and line.strip() == "- [ ] figures":
+        elif current_report == report_id and re.match(r"- \[[ x!]\] figures(?:\s|$)", line.strip()):  # any mark
             insert_idx = i + 1
             break
     
     if insert_idx is None:
         return text
 
-    new_lines = []
-    for fid in figure_ids:
-        new_lines.append(f"- [ ] figure {fid}")
-    
-    # Check if already present
-    existing = set()
+    # Review 2.2: an id already on a line with ANY mark is never inserted again, and the scan covers this report's
+    # section only (up to the next heading), so an id of another report does not block it.
+    existing_ids = set()
     for line in lines[insert_idx:]:
-        if line.startswith("- [ ] figure "):
-            existing.add(line)
-        else:
+        if line.startswith("## "):
             break
-            
-    to_insert = [l for l in new_lines if l not in existing]
+        match = re.match(r"- \[[ x!~]\] figure (\S+)", line)
+        if match:
+            existing_ids.add(match.group(1))
+    to_insert = []
+    for fid in figure_ids:
+        if fid not in existing_ids:
+            existing_ids.add(fid)
+            to_insert.append(f"- [ ] figure {fid}")
     if not to_insert:
         return text
-        
     lines[insert_idx:insert_idx] = to_insert
     return "\n".join(lines) + "\n"
 
@@ -225,6 +256,39 @@ def reopen_all(text: str, keep: list[str]) -> str:
                     continue
         new_lines.append(line)
     return "\n".join(new_lines) + "\n"
+
+def reopen_report(text: str, report_id: str, keep: list[str]) -> tuple[str, int]:
+    """
+    Purpose: Reopen the step lines of ONE report except those labelled in keep, so a loop can be tried again for that report
+        (2026-12-18). The notes of a reopened line are dropped, as reopen_all drops them.
+    Inputs:
+        text: str - The ledger text.
+        report_id: str - The report whose section is reopened.
+        keep: list[str] - Labels that keep their mark and note.
+    Outputs:
+        tuple[str, int] - The updated ledger text and the number of lines that were not open and now are.
+    Raises:
+        LedgerError: If the ledger has no section of this report.
+    """
+    current = None
+    found = False
+    reopened = 0
+    new_lines = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            current = line[3:].strip()
+            found = found or current == report_id
+        elif current == report_id and line.startswith("- ["):
+            label_part = line.split(" - ", 1)[0]
+            if len(label_part) >= 6 and label_part[6:].strip() not in keep:
+                reopened += 0 if label_part[3] == " " else 1
+                new_lines.append(f"- [ ] {label_part[6:].strip()}")
+                continue
+        new_lines.append(line)
+    if not found:
+        raise LedgerError(f"Report not found: {report_id}")
+    return "\n".join(new_lines) + "\n", reopened
+
 
 def add_note(text: str, line: str) -> str:
     """

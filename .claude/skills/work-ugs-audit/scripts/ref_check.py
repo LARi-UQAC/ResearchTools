@@ -310,7 +310,8 @@ def _standard_identifier(ref: str, patterns: list[dict]) -> Optional[str]:
 
 
 def check(ref: str, body_text: str, patterns: list[dict], fetch: Optional[Callable], timeout: float, retries: int,
-          resolver: Optional[Callable[[str], list[str]]] = None, max_redirects: int = 0) -> dict:
+          resolver: Optional[Callable[[str], list[str]]] = None, max_redirects: int = 0,
+          cited_numbers: Optional[set] = None) -> dict:
     """
     Purpose: Check the form or reachability of one reference and whether the report cites it.
     Inputs:
@@ -323,6 +324,9 @@ def check(ref: str, body_text: str, patterns: list[dict], fetch: Optional[Callab
         retries (int): extra attempts after a connection failure.
         resolver (Callable | None): host name to addresses. None means no URL can be validated, so a URL is refused.
         max_redirects (int): redirects followed.
+        cited_numbers (set | None): the reference numbers the text cites (reference_table.citation_numbers). When
+            given, an entry that starts with its own number is cited when that number is in the set: the full text
+            of a numbered entry is never in the body, so containment said every such entry was uncited (R01, 2026-12-08).
     Outputs:
         dict: 'kind', 'status' and 'cited'. Status is form-ok or malformed for a standard, reachable, blocked,
             unreachable or refused for a URL, and not_checked otherwise.
@@ -343,6 +347,11 @@ def check(ref: str, body_text: str, patterns: list[dict], fetch: Optional[Callab
         else:
             status = _url_status(url, resolver, fetch or _request_pinned, timeout, retries, max_redirects)
     cited = (identifier in body_text) if (kind == "standard" and identifier) else (kind != "standard" and ref in body_text)
+    if cited_numbers is not None:
+        import reference_table
+        number = reference_table.reference_number(ref)
+        if number is not None:
+            cited = number in cited_numbers
     return {"kind": kind, "status": status, "cited": cited}
 
 
@@ -362,9 +371,11 @@ def check_all(refs: list[str], body_text: str, patterns: list[dict], fetch: Opti
     Outputs:
         list[dict]: one result per reference, with a 1-based 'index'.
     """
+    import reference_table
+    cited_numbers = reference_table.citation_numbers(body_text, reference_table.load_settings()["max_range_span"])
     results = []
     for index, ref in enumerate(refs, start=1):
-        result = check(ref, body_text, patterns, fetch, timeout, retries, resolver, max_redirects)
+        result = check(ref, body_text, patterns, fetch, timeout, retries, resolver, max_redirects, cited_numbers)
         result["index"] = index
         results.append(result)
     return results

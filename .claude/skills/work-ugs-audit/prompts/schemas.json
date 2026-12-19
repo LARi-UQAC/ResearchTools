@@ -1,24 +1,62 @@
 {
   "rubric": {
     "type": "object",
-    "required": ["assessment_type", "total_points", "items"],
+    "required": [
+      "assessment_type",
+      "total_points",
+      "items"
+    ],
     "properties": {
-      "assessment_type": {"type": "string", "enum": ["lab_report", "project_report"]},
-      "total_points": {"type": "number"},
-      "preamble": {"type": "string"},
+      "assessment_type": {
+        "type": "string",
+        "enum": [
+          "lab_report",
+          "project_report"
+        ]
+      },
+      "total_points": {
+        "type": "number"
+      },
+      "preamble": {
+        "type": "string"
+      },
       "items": {
         "type": "array",
         "minItems": 1,
         "items": {
           "type": "object",
-          "required": ["id", "title", "max_points", "text"],
+          "required": [
+            "id",
+            "title",
+            "max_points",
+            "text"
+          ],
           "properties": {
-            "id": {"type": "string"},
-            "title": {"type": "string"},
-            "max_points": {"type": "number"},
-            "text": {"type": "string", "minLength": 1},
-            "criteria": {"type": "array", "items": {"type": "string"}},
-            "checklist": {"type": "array", "items": {"type": "string"}}
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "max_points": {
+              "type": "number"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "criteria": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "checklist": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         }
       }
@@ -26,48 +64,142 @@
   },
   "grade_item": {
     "type": "object",
-    "required": ["status", "score", "comment", "evidence"],
+    "required": [
+      "status",
+      "elements",
+      "comment"
+    ],
     "properties": {
-      "status": {"type": "string", "enum": ["rated", "not_applicable"]},
-      "score": {"type": ["number", "null"]},
-      "comment": {"type": "string"},
-      "evidence": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "rated",
+          "not_applicable"
+        ]
+      },
+      "elements": {
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["page", "quote"],
+          "required": [
+            "element",
+            "verdict"
+          ],
           "properties": {
-            "page": {"type": "integer", "minimum": 1},
-            "quote": {"type": "string"}
+            "id": {
+              "type": "string"
+            },
+            "element": {
+              "type": "string"
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "present",
+                "partial",
+                "absent"
+              ]
+            },
+            "page": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "quote": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         }
       },
-      "missing": {"type": "string"}
+      "exceptional": {
+        "type": "boolean"
+      },
+      "comment": {
+        "type": "string"
+      },
+      "missing": {
+        "type": "string"
+      }
     }
   },
   "audit_item": {
     "type": "object",
-    "required": ["verdict", "reason"],
+    "required": [
+      "verdict",
+      "reason",
+      "elements"
+    ],
     "properties": {
-      "verdict": {"type": "string", "enum": ["agree", "disagree"]},
-      "reason": {"type": "string"}
+      "verdict": {
+        "type": "string",
+        "enum": [
+          "agree",
+          "disagree"
+        ]
+      },
+      "reason": {
+        "type": "string"
+      },
+      "elements": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "present",
+            "partial",
+            "absent"
+          ]
+        }
+      }
     }
   },
   "language": {
     "type": "object",
-    "required": ["findings"],
+    "required": [
+      "findings"
+    ],
     "properties": {
       "findings": {
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["page", "code", "quote", "proposed", "reason"],
+          "required": [
+            "page",
+            "code",
+            "quote",
+            "proposed",
+            "reason"
+          ],
           "properties": {
-            "page": {"type": "integer", "minimum": 1},
-            "code": {"type": "string"},
-            "quote": {"type": "string"},
-            "proposed": {"type": "string"},
-            "reason": {"type": "string"}
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "O",
+                "G",
+                "V",
+                "S",
+                "P",
+                "C"
+              ]
+            },
+            "quote": {
+              "type": "string"
+            },
+            "proposed": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
           }
         }
       }
@@ -75,18 +207,55 @@
   },
   "figure": {
     "type": "object",
-    "required": ["kind", "criteria"],
+    "required": [
+      "kind",
+      "criteria",
+      "borrowed"
+    ],
     "properties": {
-      "kind": {"type": "string", "enum": ["chart", "gantt", "diagram", "flowchart", "technical_drawing", "photo", "other"]},
+      "kind": {
+        "type": "string",
+        "enum": [
+          "chart",
+          "gantt",
+          "diagram",
+          "flowchart",
+          "technical_drawing",
+          "circuit",
+          "cad_3d",
+          "console",
+          "table",
+          "photo",
+          "other"
+        ]
+      },
+      "borrowed": {
+        "type": "boolean"
+      },
       "criteria": {
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["id", "verdict", "reason"],
+          "required": [
+            "id",
+            "verdict",
+            "reason"
+          ],
           "properties": {
-            "id": {"type": "string"},
-            "verdict": {"type": "string", "enum": ["pass", "fail", "not_applicable"]},
-            "reason": {"type": "string"}
+            "id": {
+              "type": "string"
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail",
+                "not_applicable"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
           }
         }
       }
@@ -94,19 +263,594 @@
   },
   "figure_set": {
     "type": "object",
-    "required": ["verdict", "reason", "figures_involved"],
+    "required": [
+      "verdict",
+      "reason",
+      "figures_involved"
+    ],
     "properties": {
-      "verdict": {"type": "string", "enum": ["pass", "fail", "not_applicable"]},
-      "reason": {"type": "string"},
-      "figures_involved": {"type": "array", "items": {"type": "integer"}}
+      "verdict": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail",
+          "not_applicable"
+        ]
+      },
+      "reason": {
+        "type": "string"
+      },
+      "figures_involved": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      }
     }
   },
   "vision_probe": {
     "type": "object",
-    "required": ["figure_kind", "visible_text"],
+    "required": [
+      "figure_kind",
+      "visible_text"
+    ],
     "properties": {
-      "figure_kind": {"type": "string", "enum": ["chart", "gantt", "diagram", "flowchart", "technical_drawing", "photo", "other"]},
-      "visible_text": {"type": "array", "items": {"type": "string"}}
+      "figure_kind": {
+        "type": "string",
+        "enum": [
+          "chart",
+          "gantt",
+          "diagram",
+          "flowchart",
+          "technical_drawing",
+          "circuit",
+          "cad_3d",
+          "console",
+          "table",
+          "photo",
+          "other"
+        ]
+      },
+      "visible_text": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "sections": {
+    "type": "object",
+    "required": [
+      "starts"
+    ],
+    "properties": {
+      "starts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "sections_similar": {
+    "type": "object",
+    "required": [
+      "starts",
+      "match"
+    ],
+    "properties": {
+      "starts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "match": {
+        "type": "string",
+        "enum": [
+          "close",
+          "weak"
+        ]
+      }
+    }
+  },
+  "sections_uncovered": {
+    "type": "object",
+    "required": [
+      "item",
+      "match"
+    ],
+    "properties": {
+      "item": {
+        "type": "string"
+      },
+      "match": {
+        "type": "string",
+        "enum": [
+          "close",
+          "weak"
+        ]
+      }
+    }
+  },
+  "equation_transcribe": {
+    "type": "object",
+    "required": [
+      "equations",
+      "extra"
+    ],
+    "properties": {
+      "equations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "latex",
+            "number"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "latex": {
+              "type": "string"
+            },
+            "number": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "extra": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "latex",
+            "number",
+            "after_text"
+          ],
+          "properties": {
+            "latex": {
+              "type": "string"
+            },
+            "number": {
+              "type": "string"
+            },
+            "after_text": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "equation_check": {
+    "type": "object",
+    "required": [
+      "checks"
+    ],
+    "properties": {
+      "checks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "matches"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "matches": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "review_chunk": {
+    "type": "object",
+    "required": [
+      "findings",
+      "cohesion",
+      "project_management"
+    ],
+    "properties": {
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "check",
+            "verdict",
+            "element",
+            "page",
+            "place",
+            "note"
+          ],
+          "properties": {
+            "check": {
+              "type": "string"
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "sound",
+                "doubtful",
+                "wrong",
+                "unclear"
+              ]
+            },
+            "element": {
+              "type": "string"
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "place": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "cohesion": {
+        "type": "string"
+      },
+      "project_management": {
+        "type": "object",
+        "required": [
+          "positive",
+          "improve"
+        ],
+        "properties": {
+          "positive": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "improve": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "review_element": {
+    "type": "object",
+    "required": [
+      "findings",
+      "coherence"
+    ],
+    "properties": {
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "check",
+            "verdict",
+            "element",
+            "page",
+            "place",
+            "note",
+            "fault"
+          ],
+          "properties": {
+            "check": {
+              "type": "string"
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "sound",
+                "doubtful",
+                "wrong",
+                "unclear"
+              ]
+            },
+            "element": {
+              "type": "string"
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "place": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            },
+            "fault": {
+              "type": "string",
+              "enum": [
+                "none",
+                "variable",
+                "unit",
+                "notation",
+                "sign",
+                "term",
+                "definition",
+                "transcription",
+                "other"
+              ]
+            }
+          }
+        }
+      },
+      "coherence": {
+        "type": "string",
+        "enum": [
+          "sound",
+          "doubtful",
+          "wrong",
+          "unclear"
+        ]
+      },
+      "explained": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no",
+          "unclear"
+        ]
+      }
+    }
+  },
+  "review_confirm": {
+    "type": "object",
+    "required": [
+      "verdicts"
+    ],
+    "properties": {
+      "verdicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "verdict",
+            "reason"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "agree",
+                "disagree"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "review_summary": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    }
+  },
+  "review_audit": {
+    "type": "object",
+    "required": [
+      "notes"
+    ],
+    "properties": {
+      "notes": {
+        "type": "string"
+      }
+    }
+  },
+  "equation_read": {
+    "type": "object",
+    "required": [
+      "latex"
+    ],
+    "properties": {
+      "latex": {
+        "type": "string"
+      }
+    }
+  },
+  "heading_check": {
+    "type": "object",
+    "required": [
+      "lines"
+    ],
+    "properties": {
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "index",
+            "is_heading"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "is_heading": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "figure_check": {
+    "type": "object",
+    "required": [
+      "confirmed",
+      "visuals"
+    ],
+    "properties": {
+      "confirmed": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "visuals": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "box",
+            "caption",
+            "reason"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "chart",
+                "diagram",
+                "screenshot",
+                "drawing",
+                "table_image",
+                "equation_image",
+                "logo",
+                "other"
+              ]
+            },
+            "box": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "caption": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "page_roles": {
+    "type": "object",
+    "required": [
+      "roles",
+      "contents_block_present",
+      "contents_first_line",
+      "contents_last_line"
+    ],
+    "properties": {
+      "roles": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "enum": [
+            "cover",
+            "version_signature",
+            "table_of_contents",
+            "list_of_figures",
+            "list_of_tables",
+            "executive_summary",
+            "content"
+          ]
+        }
+      },
+      "contents_block_present": {
+        "type": "boolean"
+      },
+      "contents_first_line": {
+        "type": "string"
+      },
+      "contents_last_line": {
+        "type": "string"
+      }
+    }
+  },
+  "contents_check": {
+    "type": "object",
+    "required": [
+      "is_contents"
+    ],
+    "properties": {
+      "is_contents": {
+        "type": "boolean"
+      }
+    }
+  },
+  "picture_notes": {
+    "type": "object",
+    "required": [
+      "pictures"
+    ],
+    "properties": {
+      "pictures": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "description"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "chart",
+                "block_diagram",
+                "flowchart",
+                "uml_diagram",
+                "screenshot",
+                "drawing",
+                "table_image",
+                "equation_image",
+                "logo",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   }
 }

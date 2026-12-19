@@ -1,0 +1,16 @@
+{
+  "fr": {
+    "value": {
+      "citation_in_text": ["citation dans le texte", "citations dans le texte"],
+      "reference_presentation": ["presentation adequate des references", "presentation des references"]
+    },
+    "provenance": "Fragments of the rubric element names judged by script, accent-folded and lower case: chosen by the professor 2026-12-08 (R01 item I11): the in-text citation element is the list-against-text table, the presentation element is the citation placement rule"
+  },
+  "en": {
+    "value": {
+      "citation_in_text": ["in-text citation", "citation in the text", "citations in the text"],
+      "reference_presentation": ["adequate presentation of the references", "presentation of the references", "references presentation"]
+    },
+    "provenance": "Fragments of the rubric element names judged by script, accent-folded and lower case: chosen by the professor 2026-12-08 (R01 item I11), English counterpart of the French entry"
+  }
+}

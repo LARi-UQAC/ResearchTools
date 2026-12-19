@@ -36,7 +36,7 @@ def _layout_margin() -> float:
     Outputs:
         float - The page margin in points.
     """
-    data = json.loads(LABELS_FILE.read_text(encoding="utf-8"))
+    data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))
     return float(data["layout"]["page_margin"])
 
 
@@ -66,7 +66,7 @@ def _fixture_grade() -> dict:
          "validation": "ok"},
         {"item_id": "I02", "status": "not_run", "score": None, "comment": ""},
         {"item_id": "I03", "status": "rated", "score": 0.0, "comment": "Citation absente.",
-         "validation": "quote_not_found"},
+         "validation": "evidence_missing"},
     ]}
 
 
@@ -177,7 +177,7 @@ class TestAnnexLayout(unittest.TestCase):
 
     def test_missing_key_is_named_with_its_file(self):
         broken = self.test_dir / "labels.json"
-        data = json.loads(LABELS_FILE.read_text(encoding="utf-8"))
+        data = json.loads(LABELS_FILE.read_text(encoding="utf-8-sig"))
         del data["fr"]["comment"]
         broken.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaises(pdf_annex.AnnexError) as ctx:
@@ -214,7 +214,7 @@ class TestAnnexLayout(unittest.TestCase):
 
     def test_refused_proof_shows_its_label_under_the_comment(self):
         rows = pdf_annex.render_rows(_fixture_rubric(), _fixture_grade(), _fixture_totals(), self.fr)
-        label = html_lib.escape(self.fr["validation_values"]["quote_not_found"])
+        label = html_lib.escape(self.fr["validation_values"]["evidence_missing"])
         self.assertEqual(rows.count(label), 1)
         self.assertIn(f"Citation absente.", rows)
         self.assertLess(rows.index("Citation absente."), rows.index(label))
@@ -278,6 +278,32 @@ class TestAnnexLayout(unittest.TestCase):
     def test_french_annex_fits_the_page(self):
         _, words, rect = self._added_words()
         self._assert_inside_margins(words, rect)
+
+    def test_the_annex_with_one_two_and_three_loops_stays_inside_the_margins(self):
+        # Plan 36: the note columns of each loop must never push a word past the margin.
+        models = {"corrector": {"role": "role-a", "model": "model-tag-of-the-corrector"},
+                  "auditor": {"role": "role-b", "model": "model-tag-of-the-auditor"}}
+        for loops in (1, 2, 3):
+            history = [{"loop": n, "grade": _fixture_grade(), "totals": _fixture_totals(), "models": models}
+                       for n in range(1, loops + 1)]
+            rows = pdf_annex.render_rows(_fixture_rubric(), _fixture_grade(), _fixture_totals(), self.fr,
+                                         history=history)
+            html_text = pdf_annex.build_html(
+                (ASSETS / "annex.template.html").read_text(encoding="utf-8"), rows, "R01", loops, "0.5", self.fr,
+                history=history)
+            with tempfile.TemporaryDirectory() as tmp:
+                pdf = Path(tmp) / "report.pdf"
+                make_report(pdf, [{"text": "Page 1 content", "font_size": 12}])
+                pages_added = pdf_annex.append_annex(pdf, html_text)
+                doc = fitz.open(str(pdf))
+                words = [(w[0], w[1], w[2], w[3], w[4]) for index in range(doc.page_count - pages_added,
+                                                                              doc.page_count)
+                         for w in doc[index].get_text("words")]
+                rect = doc[doc.page_count - 1].rect
+                doc.close()
+            self.assertTrue(words, "%d loops" % loops)
+            self._assert_inside_margins(words, rect)
+            self.assertIn("Total", " ".join(word[4] for word in words))
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ D, FT, EQ, REF, Q, MAJ) are not language and stay in `reviewer-response`.
 
 | File | Holds |
 |---|---|
-| `assets/language_categories.json` | the table: `code`, `flag`, `label_fr`, `label_en`, `severity`, `scope`, `rule`, `latex_action`, `pdf_action` (`color`, `prefix`), plus `not_language` |
+| `assets/language_categories.json` | the table: `code`, `flag`, `label_fr`, `label_en`, `severity`, `scope`, `rule`, `latex_action`, `pdf_action` (`color`, `prefix`), plus `not_language`; the six entries of scope `undergraduate` also hold `level` (`word`, `sentence`, `text`), `definition_fr`, `definition_en` and, for O and G, `spelling`; the top-level `levels` gives the heading of each level in both languages |
 | `assets/correction_table.csv` | the empty table to fill: `location,code,original,proposed,reason` |
 | `assets/correction_table.md` | the same table with fictitious filled rows |
 | `references/categories.md` | each code with one French and one English example |
@@ -30,8 +30,10 @@ D, FT, EQ, REF, Q, MAJ) are not language and stay in `reviewer-response`.
   entry's `latex_action`: `direct_fix` edits the source with no markup (isolated spelling or
   punctuation), `replaced` writes `\replaced[id=..]{new}{old}`. An entry whose `flag` is null has no
   bracket text yet; cite its code (`[SP]`).
-- **Undergraduate grading (PDF).** Use an entry whose `scope` is `undergraduate` or `both`. The
-  annotation note starts with `pdf_action.prefix` and is drawn in `pdf_action.color`.
+- **Undergraduate grading (PDF).** Since 2026-12-07 (Issue #126, plan 42) a student report is judged with the six entries
+  of scope `undergraduate` only: O, G, V, S, P, C. The note starts with the label and the code of the class and is drawn in
+  `pdf_action.color`. The old codes (scope `both` or `research`) are never shown to the model. The research auditors never
+  read these six entries, which have no `flag` and no `rule`.
 - **Either target.** Fill one row of the correction table per correction. `proposed` is the full
   replacement text, never an instruction.
 

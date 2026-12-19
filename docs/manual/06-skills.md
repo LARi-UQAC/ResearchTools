@@ -697,25 +697,180 @@ confidential report never reaches a cloud model. For every report it cuts the PD
 rubric item with evidence quoted from the report, reviews the language with `language-review` and each figure with
 `figure-review` (scope `undergraduate`), checks the cited references, audits the grades with a second model, then writes
 an annotated PDF and a correction annex. Across the batch it measures the spread of the totals against calibration
-targets and, when out of band, offers a second loop that carries a calibration note.
+targets and, when out of band, offers a second loop that revises the first (owner, 2026-12-18): it keeps every item that lost
+nothing and revises the others with the whole batch in its context, the pages around each section and a text description of each
+picture, and a disagreement of the auditor goes once to the grader, which decides the final grade.
 
-The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch` and `status`, each with `--dry-run` and
-`--json`. Exit codes: 0 done, 1 a model step could not run (resume later), 2 refusal, 3 batch out of band. The work
+The driver is `ugs_driver.py` with the subcommands `prepare`, `run`, `batch`, `status`, `auto`, `preflight`, `reopen` and `annex`, each
+with `--dry-run` and `--json`. Exit codes: 0 done, 1 a model step could not run (resume later), 2 refusal, 3 batch out of band. The work
 folder is `_correction/`, inside the reports folder. Three model roles, `ugs-grader`, `ugs-auditor` and `ugs-vision`, are
 adopted once by the owner with `model_resolver.py --adopt-role <role> <tag> --reason "<measurement>"`; there is no
 fallback and no cloud grading. The `work-ugs-audit` agent drives the driver through the `/work-ugs-audit` command and
 reads only the rubric and the step ledger.
+
+**The commands to know, in PowerShell or cmd** (from the folder `.claude/skills/work-ugs-audit/scripts` of the clone, or with its full path; no agent and no Claude session is needed):
+
+1. Start or resume the corrections of a folder of reports. Run the same line again after any stop, it resumes where it stopped:
+
+   ```powershell
+   .\report-ugs-correction.bat "C:\Courses\Reports2026" --work "C:\Courses\Reports2026\_corr" --type lab_report
+   ```
+
+2. Clear a blocking, for example `sections-review` (items with no section, or pages no item holds). Write your choices in
+   `<work folder>\loop-1\sections_owner.txt`, one line each (`R03:I03=4-14` pages, `R03:I05=S12` a heading of `sections_map.md`,
+   `R03:I05=none`, and a line `confirm` to accept the rest), then run command 1 again. The same choices can be given by command:
+
+   ```powershell
+   .\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --assign R03:I03=4-14
+   .\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --confirm
+   ```
+
+   Any other block of a ledger line (a figure, an audit, a model that was unreachable) is reopened with
+   `.\report-ugs-correction.bat run --work "C:\Courses\Reports2026\_corr" --continue --retry-blocked --plain`.
+
+3. Correct the annex of a report by hand and put it in place of the automatic one. The `assemble` step writes the annex of each
+   report as an HTML file beside its annotated PDF, `<work folder>\loop-1\R01\annex.html` (`loop-2` for a report corrected in the
+   second loop). Open that file in a text editor, change the text, save it, close the annotated PDF in your viewer, then run:
+
+   ```powershell
+   .\report-ugs-correction.bat annex --work "C:\Courses\Reports2026\_corr" --report R01
+   ```
+
+   The command makes no model call. It removes the old annex pages from a copy of `annotated.pdf`, lays out your HTML, appends it,
+   and the copy replaces `annotated.pdf` only when it is whole, so a failure leaves the report with its automatic annex. Windows
+   cannot replace a PDF that a viewer holds open, and the error says so. Three options: `--loop N` (default: the current loop, so
+   give `--loop 1` for a report corrected in the first loop once the second loop has started), `--html FILE` (lay out another
+   file, which then becomes `annex.html`), and `--dry-run` (check that the files are there and say where the annex starts,
+   write nothing). Edit after the last `assemble` of the report: a new `assemble` (after `elements` reopened it, for example)
+   writes the automatic annex again, in the PDF and over `annex.html`. Keep your own copy of the edited file and give it with
+   `--html` to put it back.
 
 **Files:** `.claude/skills/work-ugs-audit/SKILL.md`, `scripts/` (one module per step, `ugs_bridge.py`, `ugs_text.py`,
 `report_prepare.py`, `rubric_check.py`, `batch_stats.py`, `pdf_annotate.py`, `pdf_annex.py`, `ref_check.py`), `assets/`
 (the configuration with provenance on every value, the rubric schema and templates, the calibration targets),
 `prompts/`, and an offline test beside each script in `scripts/Test/`.
 
+Since 2026-12-07 (Issue 126, plans 37 to 39) each rubric item is graded and audited on the exact pages of its own section,
+found from the headings of the report, by an equal title or by one small model call per item that the code checks
+(`ugs_sections.py`, `sections.json` in the loop folder), and its note is highlighted on the title of that section instead of on a quote.
+Since plan 41 the section is the closest one in meaning, not an identical title: an item left without a section gets a second
+question over the free headings. Before any grading the professor reads the item to section map (`ugs_driver.py sections`, the file
+`loop-N/sections_map.md`, rewritten at every run), gives an item pages or a heading with `--assign R01:I05=7-12` or `R01:I05=S12`, or accepts what is left with `--confirm`, and `run`
+and `auto` stop with `sections-review` until that is done. The choices can be written, one line each, in `loop-N/sections_owner.txt` (never rewritten), and every driver subcommand is reachable through `scripts/report-ugs-correction.bat`. An item that stays without a section, a section that does not fit the
+window or two items on one title are named blocks, never a grade on fewer pages.
+
+Since 2026-12-07 (Issue 126, plan 42) the language step judges whole sentences and names each error by one of six classes:
+O orthographe d'usage, G orthographe grammaticale, V vocabulaire, S syntaxe et construction, P ponctuation and C cohesion.
+A sentence cut by a page break is completed at the bottom of its page and ignored at the top of the next. The PDF note
+starts with the class. `language_count.py` counts the errors by class and the average per page; from 1.5 errors per page the
+grade loses 2 percent, from 2 5 percent and from 2.5 10 percent of the maximum of the grid (the bands are data in
+`assets/language_penalty.json`). `totals.json` keeps the total and adds the penalty and the total after it, and the annex
+ends with the table of the six classes. A page that did not run gives no penalty.
+
+**Technical review (step `review`).** After the audit, the grader reviews the technical content of each item with only the
+checks that apply (equations, theory, numerical values, simulation, coherence, project management), the vision role
+reviews each figure, table and equation with the passages of the report that cite it, and the auditor agrees or disagrees
+with every problem found. Only a problem the auditor confirmed, with a place found on the pages, takes points: a fifth of
+the value of the element it is charged to. The first runs are report-only, so the deductions are shown in the annex and in
+`totals.json` and the total does not move until `review.apply_deductions` is set. The annex ends with a general text of
+200 to 250 words written from the reviews alone.
+
+Since 2026-12-11 (Issue 126, plan 43) a counter proves that every content page of a report is used in an evaluation.
+`page_coverage.py` gives, for one report and one loop, the pages by kind (excluded, front, blank, content), the content pages
+an item used (the grade record names the pages it sent) and the ones none used, and the pages the language step judged
+against the pages it should judge. The sections map lists the content pages no item holds, the heading that opens them and
+the model's guess of the item they belong to, and `sections --assign R01:I05=S12,S75` gives an item several headings. The
+run line and a row of the annex give the counts. On the real R01 the counter named the pages 90 to 95, the annexes after the
+references, which no item had read.
+
+Since 2026-12-17 (Issue 126) the sections are found more carefully. A section that begins or ends in the middle of a page is cut
+at the heading line: the heading list of `sections_map.md` gives it (`S04  p3 l5  3 Solution`) and a model sees only the part
+of the page that belongs to the item. The pages no item holds are read by their text, so a passage with no clear heading is
+given to the item it is about, or settled as belonging to none. The headings themselves are checked against the PDF: a title
+printed larger or bolder than the body text is confirmed with no model, a doubtful one and a line that looks like a title
+but is not listed are shown to the vision model on the image of the page, and a rejected heading is dropped. The map says how
+many were dropped or added. To apply this to a folder already prepared, run
+`.\report-ugs-correction.bat sections --work "C:\Courses\Reports2026\_corr" --relocate`, then your choices of
+`sections_owner.txt` apply again and the same command as before starts the corrections.
+
+Since 2026-12-18 the local vision model, not a threshold, also says where the content of a report begins: during the preparation it looks at the first pages one after the other and names each one (presentation page, table of contents, list of figures, list of tables, executive summary, content), and stops at the first page it calls content. A report may open on content, carry no table of contents, or hold half a page of contents above the text; the script's own roles are kept in `page_roles.json` for comparison. Figures are found by a script, and since 2026-12-17 the local vision model checks the script's work on every page that is not excluded, text pages included: it names any picture the script missed, which is then judged like any other, and a page it cannot check blocks the figures step by name (this costs one vision call per page and is accepted, because an item may rest on that picture alone). The script finds the figures first: the images and the drawings of each page are grouped and matched with a
+title such as "Figure 3". Since 2026-12-17 a single rectangle that covers almost the whole page (the page background of some
+exports) is ignored, because it used to merge with the pictures into one page-sized region that was dropped and left a report
+with no figure to judge. After a fix of this kind, `ugs_driver.py elements --work DIR --dry-run` says, as counts by type, what a
+new search finds; without `--dry-run` it writes it and reopens the figures, review and assemble steps of a changed report. It
+refuses a report whose tables would change, because the page files hold their Markdown: that report is prepared again. The annex
+now also holds a table with one row per equation (numbered, explained with its variables, text coherent), and the review gives
+the "Non" of the table citation table when it found a table wrong and the auditor confirmed it.
+
+The annex is also kept as a file you can edit: `assemble` writes `loop-N/R01/annex.html` (the annex as it was laid out) and
+`annex.json` (the page where the annex starts and its page count) beside `annotated.pdf`, and command 3 above puts the
+edited file back. Every equation is also read by a second independent
+vision model chosen through the resolver role `ugs-equation-reader`, in addition to MinerU2.5, and the page text keeps a reading
+only when enough readers agree with the text layer (`equations.min_confirmations`, provisional).
+
+Since 2026-12-09 (Issue 126) the annex ends with three citation validation tables, one for the references, one for the
+figures and one for the tables (`citation_table.py`, `reference_table.py`, `sentence_split.py`; `citations.json` and
+`references.json` hold numbers and flags only). A reference, a figure or a table is validated when the body cites it and
+at least one citation stands in a sentence. The column "text adequate" reads Oui, "-" (the script cannot tell, for
+example "the table below") or Non; the script says only Oui or "-", and Non comes from the figures step's model verdict.
+The two rubric elements "in-text citation" and "presentation of the references" are judged by these scripts, with no
+model call.
+
 Since 2026-11-17 (Issue 122) the preparation also detects the language, repairs the damaged pages by OCR in that
 language, excludes the cover and signature pages, extracts typed elements (figure, table, logo) and writes the five
 cross-reference checks into the annex. The OCR needs Tesseract with the `eng` and `fra` data, see chapter 01. The
 order of the steps, the vocabulary and the grade file fields are in `.claude/skills/work-ugs-audit/SKILL.md`, section
 "Preparation, in order".
+
+Since 2026-11-25 (Issue 126) the preparation finds the front pages (cover, version and signature, summary, contents,
+lists of figures and tables) and corrects them by role: no figure judgement there, no language correction on the cover
+and the version page, spelling only on the contents and the lists. It reads the declared numbers of figures and tables
+from the lists and checks the extraction against them: the fragments of one diagram are grouped into one figure,
+running footers, text boxes and logos are set aside, a table drawn as an image is rebuilt by OCR as a Markdown table,
+and the figures folder holds one `F<X>.png` per titled figure and one `T<Y>.png` per image table, named by their printed
+numbers. Elements without a title are listed apart and still judged. The annex gains rows for the counts, the untitled
+elements, the appendices listed in the contents, and the citations placed after the period (". [5]"). The language step
+no longer reports a correctly written word, and `ugs_driver.py run --steps` runs selected steps only. Measured on two
+real reports the same day: their titled figure and table numbers matched their lists.
+
+Since 2026-12-06 (Issue 126) the tool tells you what it does, and checks the converted text before it grades anything.
+
+- **Progress at a terminal.** `auto` prints one line per step and per item judged (`R01  grade  I03`), and so does
+  `run --plain`. Without `--plain`, `run` keeps its JSON lines, which the launcher agent reads, and `--json` always wins.
+  A report that ends `failed` or with blocked steps is followed by one line per blocked step, with its code, a plain
+  reason and the file that holds the result (`R01    blocked: grade I04 - not_run: ... (file loop-1/R01/grade.json)`),
+  then the place in the code where an exception was raised, never its message. The reasons are data, in
+  `assets/blocked_reasons.json`. A line that names a report never reads `None`.
+- **Run again what was blocked.** `run --retry-blocked` reopens what a run left blocked for a reason a new run can lift (an
+  item, a figure criterion or a language page that did not run, an audit that did not run) and runs it again; an audit
+  disagreement stays flagged for you to judge. A plain resume reuses every saved record, so without this flag a block never
+  lifts. `run --only R01` limits a run to one report; without it the reports not yet graded start too, after the blocked
+  ones. `status` lists the open and blocked lines.
+- **Checks on the converted pages.** Preparation compares, page by page, the characters of the Markdown with those of the
+  PDF page and warns when the ratio leaves 0.3 to 15, then estimates the tokens of every page against the context window
+  (`page_check` and `token_check` lines, kept in `report_meta.json`). A page that does not fit the window can be neither
+  skipped nor cut, so `run` and `auto` check every page before the first model call and refuse with the report, the page and
+  the numbers (exit 2). `ugs_driver.py preflight --work DIR --reports DIR` makes only that check, in seconds, with no grading
+  and no model. A page whose table was read from an image by OCR is not compared with the PDF text layer.
+- **Three conversion faults found and corrected on real reports.** PyMuPDF copied the text of a merged table cell into
+  every cell it spans, which turned one page of 3 400 characters into 178 000; `pymupdf4llm` copied a merged header cell
+  into every column, so a table of contents appeared four times; and a table was written twice, once by the converter and
+  once added from the PDF, so the converter block is now replaced by the PDF table in place. Repairing the contents page also
+  lets the declared figure and table counts be read from it, which corrected the element list. A work folder prepared before
+  this date should be prepared again for the reports not yet graded. One report fell from 100 270 to 62 068 tokens.
+
+Since 2026-12-07 (Issue 126) a disagreement between the two models no longer stops a note, and the professor sees both
+notes.
+
+- **The auditor gives its own note.** Besides agree or disagree, the second model gives its own verdict for each element
+  of the grade, and the code (never the model) turns them into a note with the same scale as the first. A disagreement
+  leaves the audit line done (`disagree=N` in its note) and the item stays flagged in `grade.json`. Nothing is normalised:
+  the first model's note stays the one of the totals and the batch statistics, the auditor's note is an addition. A grade
+  saved before this change has no auditor note and is audited again once.
+- **Two notes per item in the annex.** The annex of notation shows, for each item, the corrector's note and the auditor's
+  note side by side, each column headed by its role and the model that gave it (`loop-N/models.json`, written once per
+  loop). The annex of a second loop adds two more columns, Revision 1, read from the first loop's own files, and so on for
+  each loop. A missing note is a dash, a total row follows, and the professor decides the final note.
 
 ### `figure-review` - figures of a report, paper or thesis
 

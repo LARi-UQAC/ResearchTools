@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 SKILLS = ("language-review", "figure-review", "work-ugs-audit")
 # Files that hold student text or a grade. The agent must not name any of them as something to read.
-FORBIDDEN_READ_TARGETS = ("grade.json", "annotations.json", "pages/", "annotated.pdf", "ids.json")
+FORBIDDEN_READ_TARGETS = ("grade.json", "annotations.json", "pages/", "annotated.pdf", "ids.json", "sections.json")
 TRIGGER_WORDS = (("grading",), ("correction",), ("rubric", "grille"), ("undergraduate", "premier cycle"), ("PDF",))
 
 
@@ -36,6 +36,14 @@ def forbidden_targets_named(text: str) -> list:
 
 def missing_names(text: str, names) -> list:
     return [name for name in names if name not in text]
+
+
+POLLING_WORDS = re.compile(r"(?i)\bpoll\w*|sleep loop|periodic status")
+
+
+def polling_mentions(text: str) -> list:
+    """Every word of the polling rule found in a text: an empty list means the text never asks for a poll."""
+    return [match.group(0) for match in POLLING_WORDS.finditer(text)]
 
 
 def first_sentence(description: str) -> str:
@@ -68,15 +76,38 @@ class TestWorkUgsAuditContract(unittest.TestCase):
     def test_the_long_run_is_started_detached(self):
         self.assertRegex(self.agent, r"(?i)detached")
 
-    def test_the_poll_checks_that_the_background_process_is_still_running(self):
-        self.assertRegex(self.agent, r"(?i)background process\s+is still running")
-        self.assertRegex(self.agent, r"(?i)steps are still open")
-        self.assertRegex(self.agent, r"(?i)not retried")
+    def test_the_agent_never_polls_the_run(self):
+        self.assertEqual(polling_mentions(self.agent), [])
+        self.assertNotIn("sleep", self.agent.lower())  # no sleep-loop either
 
-    def test_the_command_names_third_loop_as_its_only_pause(self):
+    def test_the_agent_detects_a_dead_background_process_by_its_exit_notification_only(self):
+        self.assertIn("A dead background process is detected by its exit notification only.", self.agent)
+
+    def test_the_agent_ends_its_turn_and_reads_the_marker_once(self):
+        self.assertIn("run_in_background", self.agent)
+        self.assertRegex(self.agent, r"(?i)end your turn")
+        self.assertIn("run_done.json", self.agent)
+        self.assertRegex(self.agent, r"(?i)read .*run_done\.json.* once")
+        self.assertRegex(self.agent, r"(?i)do not call .status.")
+
+    def test_the_command_reads_the_marker_once_and_never_polls(self):
+        command = read(".claude/commands/work-ugs-audit.md")
+        self.assertIn("run_done.json", command)
+        self.assertRegex(command, r"(?i)never polls")
+
+    def test_the_command_names_its_two_pauses_and_no_rubric_confirmation(self):
         command = (ROOT / ".claude" / "commands" / "work-ugs-audit.md").read_text(encoding="utf-8")
-        self.assertIn("only pause is `third-loop`", command)
+        self.assertIn("pauses are `sections-review` and `third-loop`", command)
         self.assertNotIn("rubric-confirmation", command)
+
+    def test_the_agent_pauses_for_the_sections_review_and_never_opens_the_map(self):
+        # Plan 41 (owner, 2026-12-07): the professor confirms the item to section map before any grading, and the agent
+        # stays blind to the headings of the reports, which only the map file holds.
+        self.assertIn("PIPELINE-PAUSED @ sections-review", self.agent)
+        self.assertIn("sections --assign", self.agent)
+        self.assertIn("sections --confirm", self.agent)
+        self.assertRegex(self.agent, r"(?i)never open the map")
+        self.assertLess(self.agent.index("Step 2b"), self.agent.index("**Step 3 - Run.**"))
 
     def test_agent_starts_no_third_loop_on_its_own(self):
         self.assertIn("--allow-third", self.agent)
@@ -124,6 +155,11 @@ class TestWorkUgsAuditContract(unittest.TestCase):
         self.assertTrue(any("`/work-ugs-audit`" in row for row in rows))
 
     # --- negative controls: the finders can fail ---
+
+    def test_polling_finder_reports_a_planted_instruction_and_nothing_in_a_clean_text(self):
+        planted = "Poll status every minute until the run ends, then run a sleep loop."
+        self.assertEqual(polling_mentions(planted), ["Poll", "sleep loop"])
+        self.assertEqual(polling_mentions("The exit notification wakes the agent once."), [])
 
     def test_forbidden_target_finder_detects_a_planted_read(self):
         fictitious = "Read `R01/grade.json` and the pages/ folder to explain the grade."

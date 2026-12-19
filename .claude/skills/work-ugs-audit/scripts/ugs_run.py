@@ -8,24 +8,40 @@ report. A model that cannot run (NotRun) propagates and leaves the step open for
 marks that step blocked, stops this report only and is returned as status failed.
 """
 import json
+import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from ugs_ledger import read, write, set_mark, parse, add_figures
+from ugs_ledger import read, write, set_mark, parse, add_figures, add_step_line
 from ugs_text import StepContext, read_pages, detect_language, LanguageUndecidable, PromptError
 from ugs_grade import grade_report
 from ugs_audit import audit_report
+from ugs_sections import (build_headings, locate_sections, locate_uncovered, locate_uncovered_pages, apply_assignments, unresolved, needs_review,
+                          uncovered_pages)
 from ugs_language import language_report
+import figure_check
+import page_roles_check
+import front_pages
+import page_coverage
+import quote_match
+import report_prepare
+import review_checks
+import review_step
+import ugs_grade
+import ugs_review
+import ugs_revise
 from ugs_figures import figures_report
 from ugs_assemble import assemble_report
 from ugs_bridge import NotRun
 from ugs_config import load as load_config, default_path as default_config_path
 from ugs_tables import load_elements
 from page_roles import LANGUAGES
+from ugs_blocked import raised_in
 
-STEPS = ("grade", "language", "figures", "audit", "assemble")
+STEPS = ("grade", "language", "figures", "audit", "review", "assemble")
 DEFAULT_LANGUAGE = "en"
 META_NAME_KEY = "reports.meta_file_name"
 ELEMENTS_NAME_KEY = "reports.elements_file_name"
@@ -198,7 +214,25 @@ def _load_json(path: Path) -> Optional[dict]:
 
 
 def _write_json(path: Path, data: Any) -> None:
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    """
+    Purpose: Write one JSON step file atomically (plan 30, Task 1): the text goes to a temporary file beside it, which
+        replaces the file only when complete, so a crash never leaves a half-written file that blocks --continue.
+    Inputs:
+        path (Path): the file to write.
+        data (Any): the JSON document.
+    Outputs:
+        None.
+    Raises:
+        OSError: when the write or the replace fails; the temporary file is removed and the old file is kept.
+    """
+    text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    try:
+        os.replace(temporary, path)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def report_language(work_dir: Path, report_id: str, pages: List[str], hints: dict) -> str:
@@ -288,11 +322,187 @@ def _figure_mark(record: dict) -> tuple:
     return "x", None
 
 
+SECTIONS_NAME = "sections.json"
+
+
+def _ensure_sections(job: _Job) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the sections of the report: the saved `sections.json` of the loop folder, else the answer of the locate
+        call, saved at once. The grader and the auditor of a loop always work on the same pages.
+
+    Inputs:
+        job (_Job): the shared state
+
+    Outputs:
+        sections (dict): the result of ugs_sections.locate_sections (headings and items).
+
+    Raises:
+        NotRun: the locate call could not run; nothing is saved, so a resume asks again.
+    --------------------------------------------------------------------------
+    """
+    return load_or_locate_sections(job.loop_dir, job.report_id, job.services["rubric"], job.pages,
+                                   job.call_for("grade"), job.ctx)
+
+
+def load_or_locate_sections(loop_dir: Path, report_id: str, rubric: dict, pages: List[str], call: Callable,
+                            ctx: StepContext, content_pages: Optional[List[int]] = None,
+                            check_headings: Optional[Callable] = None) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the sections of one report: the saved `sections.json` of its loop folder, else the answer of the locate
+        calls, saved at once. The `sections` command, the gate of `run` and the grading steps all read the same file.
+
+    Details:
+        With the content pages (plan 43) the content pages no item holds are named and each heading that opens them is
+        asked about (ugs_sections.locate_uncovered), once: a saved file without the `uncovered` block gets it now, and
+        a confirmation of the owner given before that is dropped, since the pages are a new question for him.
+
+    Inputs:
+        loop_dir (Path): the loop folder of the report.
+        report_id (str): the report id, for the action record.
+        rubric (dict): the rubric.
+        pages (List[str]): the page texts.
+        call (Callable): the model call of the grader role, call(prompt, schema) -> dict.
+        ctx (StepContext): the step context.
+        content_pages (List[int] | None): the content pages of the report; None skips the uncovered pages.
+        check_headings (Callable | None): check_headings(headings, pages) -> (headings, report), the validation of the headings
+            against the PDF (heading_check.validate); applied once, when the sections are located, and its report is saved
+            as `heading_check`. None keeps the headings of the page texts as they are.
+
+    Outputs:
+        sections (dict): the result of ugs_sections.locate_sections, with `confirmed` when the owner confirmed it.
+
+    Raises:
+        NotRun: a locate call could not run; nothing is saved, so a resume asks again.
+    --------------------------------------------------------------------------
+    """
+    path = loop_dir / SECTIONS_NAME
+    saved = _load_json(path)
+    found = saved if saved and isinstance(saved.get("items"), dict) else None
+    if found is None:
+        found = _earlier_sections(loop_dir)  # a calibration loop grades the same pages: the sections and the choices carry over
+    created = found is None
+    if created:
+        checked, report = None, None
+        if check_headings is not None:  # owner 2026-12-17: the headings are checked against the PDF before they open a section
+            checked, report = check_headings(build_headings(pages), pages)
+        found = locate_sections(rubric, pages, call, ctx, checked)
+        if report is not None:
+            found["heading_check"] = report
+    if content_pages is not None and "uncovered" not in found:
+        found = locate_uncovered(found, content_pages, rubric, call, ctx, len(pages))
+        if uncovered_pages(found):
+            found.pop("confirmed", None)
+    elif not created and found is saved and (content_pages is None or (found.get("uncovered") or {}).get("content_pass")):
+        return found
+    if content_pages is not None and not (found.get("uncovered") or {}).get("content_pass"):
+        # Owner 2026-12-17: the pages no item holds are read, so words under no clear heading are recognised too.
+        found = locate_uncovered_pages(found, content_pages, pages, rubric, call, ctx, len(pages))
+    _write_sections(path, found, ctx, report_id)
+    return found
+
+
+def _earlier_sections(loop_dir: Path) -> Optional[dict]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The sections of the nearest earlier loop of the same report that has a `sections.json`, so a new loop neither
+        asks the model again nor loses the professor's assignments and confirmation (review round 1, 2026-12-07).
+
+    Inputs:
+        loop_dir (Path): the loop folder of the report, `<work>/loop-N/<report id>`.
+
+    Outputs:
+        sections (dict or None): the saved file of loop N-1, else N-2, and so on down to 1; None for loop 1, a folder
+        that is not named loop-N, or when no earlier loop saved one.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    match = re.fullmatch(r"loop-(\d+)", loop_dir.parent.name)
+    if match is None:
+        return None
+    for number in range(int(match.group(1)) - 1, 0, -1):
+        found = _load_json(loop_dir.parent.parent / f"loop-{number}" / loop_dir.name / SECTIONS_NAME)
+        if found and isinstance(found.get("items"), dict):
+            return found
+    return None
+
+
+def _write_sections(path: Path, result: dict, ctx: StepContext, report_id: str) -> None:
+    """Write `sections.json` atomically and record the write when the step context has an emitter."""
+    _write_json(path, result)
+    if ctx.emit is not None:
+        ctx.emit("write", path.name, report_id=report_id, detail=None)
+
+
+def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: dict, call: Callable, ctx: StepContext,
+                            assignments: Optional[Dict[str, str]] = None, confirm: bool = False,
+                            check_headings: Optional[Callable] = None) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Settle the sections of one report before any grading (plan 41): locate them when no file exists, apply the
+        owner's assignments, record the owner's confirmation, and say what is left without a section.
+
+    Inputs:
+        work_dir (Path): the work folder.
+        report_id (str): the report id.
+        loop (int): the loop number.
+        rubric (dict): the rubric.
+        call (Callable): the model call of the grader role.
+        ctx (StepContext): the step context.
+        assignments (dict or None): item id to a heading id or `none`, applied with ugs_sections.apply_assignments.
+        confirm (bool): True records that the owner has seen what is left unresolved.
+        check_headings (Callable | None): the heading validation, see load_or_locate_sections.
+
+    Outputs:
+        summary (dict): report_id, status (`ok` when every item has a section, `confirmed` when some have none and
+        the owner confirmed, `needs_review` otherwise, `failed` with a `reason` when the report has no pages),
+        unresolved (the item ids), uncovered (the content pages no item holds, plan 43) and sections (the file
+        content, absent when failed). No text of a page.
+
+    Raises:
+        NotRun: a locate call could not run.
+        ValueError: an assignment names an unknown item, an unknown heading or a heading another item holds.
+    --------------------------------------------------------------------------
+    """
+    loop_dir = work_dir / f"loop-{loop}" / report_id
+    try:
+        pages = read_pages(work_dir, report_id)
+    except PromptError:
+        return {"report_id": report_id, "status": "failed", "unresolved": [], "reason": f"{report_id}: pages missing"}
+    loop_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        content_pages = page_coverage.report_kinds(work_dir, report_id)["content"]
+    except page_coverage.CoverageError:
+        content_pages = None  # a folder with no report_meta.json (an old one) has no page kinds: the pages are not counted
+    result = load_or_locate_sections(loop_dir, report_id, rubric, pages, call, ctx, content_pages, check_headings)
+    if assignments:
+        confirmed = result.get("confirmed")
+        result = apply_assignments(result, assignments, len(pages), content_pages)
+        if confirmed:
+            result["confirmed"] = True
+        _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
+    if confirm and not result.get("confirmed"):
+        result["confirmed"] = True
+        _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
+    left = unresolved(result)
+    unused = uncovered_pages(result)
+    status = "ok" if not left and not unused else ("needs_review" if needs_review(result) else "confirmed")
+    return {"report_id": report_id, "status": status, "unresolved": left, "uncovered": unused, "sections": result}
+
+
 def _step_grade(job: _Job) -> str:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Grade every rubric item, saving the partial grade file and marking the item's line after each one.
+        Grade every rubric item on the pages of its own section, saving the partial grade file and marking the item's
+        line after each one. The sections are located first (plan 37).
 
     Inputs:
         job (_Job): the shared state
@@ -301,6 +511,8 @@ def _step_grade(job: _Job) -> str:
         status (str): `blocked` when any item was not run, else `done`.
     --------------------------------------------------------------------------
     """
+    if _revision_applies(job):
+        return _step_revise(job)
     grade_path = job.loop_dir / "grade.json"
     existing = _load_json(grade_path)
     items = list(existing["items"]) if existing and "items" in existing else []
@@ -313,13 +525,226 @@ def _step_grade(job: _Job) -> str:
         job.mark("grade " + item_id, *_grade_mark(record))
         announced.add(item_id)
 
+    sections = _ensure_sections(job)
     result = grade_report(job.services["rubric"], job.pages, job.report_id, job.loop, job.call_for("grade"), job.ctx,
-                          job.language, job.calibration_note, existing, on_item)
+                          job.language, job.calibration_note, existing, on_item, sections=sections)
     job.save(grade_path, result)
     for record in result["items"]:  # an item saved before an interruption still gets its mark, once
         if record["item_id"] not in announced:
             job.mark("grade " + record["item_id"], *_grade_mark(record))
     return "blocked" if any(r["status"] == "not_run" for r in result["items"]) else "done"
+
+
+def _previous_dir(job: _Job) -> Path:
+    """The folder of this report in the previous loop."""
+    return job.work_dir / f"loop-{job.loop - 1}" / job.report_id
+
+
+def _revision_applies(job: _Job) -> bool:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Tell whether this loop revises the previous one instead of grading again (plans 47 and 48): the loop is 2 or later,
+        the configuration enables it and the previous loop left a grade for the report.
+
+    Inputs:
+        job (_Job): the shared state.
+
+    Outputs:
+        bool: True when the grade step revises, the audit reads the revision pages and the finished steps are carried over.
+
+    Raises:
+        ugs_revise.ReviseError: the revise settings are missing or malformed (named, R3).
+    --------------------------------------------------------------------------
+    """
+    if job.loop < 2 or not ugs_revise.load_settings()["enabled"]:
+        return False
+    return (_previous_dir(job) / "grade.json").is_file()
+
+
+def _step_revise(job: _Job) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The grade step of loop 2 and later: describe the pictures of the report with the vision role, then revise the items
+        of the previous loop that had a loss (ugs_revise.revise_report), saving the grade file and marking the item line
+        after each item.
+
+    Inputs:
+        job (_Job): the shared state.
+
+    Outputs:
+        status (str): `blocked` when an item is not run, else `done`.
+
+    Raises:
+        NotRun: the model could not run; the items saved before it are kept for a resume.
+    --------------------------------------------------------------------------
+    """
+    settings = ugs_revise.load_settings()
+    previous = json.loads((_previous_dir(job) / "grade.json").read_text(encoding="utf-8"))
+    report_dir = job.work_dir / job.report_id
+    described = {"notes": {}}
+    if job.services["vision_ok"]:  # a vision role that was not validated describes nothing (the figures line says so)
+        described = ugs_revise.describe_pictures(
+            job.loop_dir, job.pages, range(1, len(job.pages) + 1), job.call_for("figures"),
+            lambda number: ugs_revise.page_image_path(report_dir, number), settings, job.ctx)
+    pages = ugs_revise.augment_pages(job.pages, described["notes"])
+    note = ugs_revise.context_note(job.work_dir, job.loop - 1, job.services["rubric"], job.report_id, previous,
+                                   job.calibration_note)
+    grade_path = job.loop_dir / "grade.json"
+    existing = _load_json(grade_path)
+    items = list(existing["items"]) if existing and "items" in existing else []
+    announced = set()
+
+    def on_item(item_id: str, record: dict) -> None:
+        _upsert(items, "item_id", item_id, record)
+        job.save(grade_path, {"report_id": job.report_id, "loop": job.loop, "items": items})
+        job.mark("grade " + item_id, *_grade_mark(record))
+        announced.add(item_id)
+
+    result = ugs_revise.revise_report(job.services["rubric"], pages, previous, job.report_id, job.loop,
+                                      job.call_for("grade"), job.ctx, job.language, note, settings, _ensure_sections(job),
+                                      existing, on_item)
+    job.save(grade_path, result)
+    for record in result["items"]:  # an item saved before an interruption still gets its mark, once
+        if record["item_id"] not in announced:
+            job.mark("grade " + record["item_id"], *_grade_mark(record))
+    return "blocked" if any(r["status"] == "not_run" for r in result["items"]) else "done"
+
+
+CARRIED = "carried"
+# The review is not here: it is computed from the grade records, which a revision changes, so it is seeded (_seed_review), not carried.
+CARRY_FILES = {"language": ("language.json", "language_count.json"), "figures": ("figures.json", "figure_check.json")}
+# The prepared file of the report a carried step must be newer than: the page texts and roles live in the metadata file written
+# last by the preparation (the language is judged on them), the pictures in the element list.
+CARRY_FRESH_AGAINST = {"language": META_NAME_KEY, "figures": ELEMENTS_NAME_KEY}
+
+
+def _previous_complete(step: str, previous: Path) -> bool:
+    """Whether the previous loop finished a step with nothing left to run: the output exists and counts no page or figure not run."""
+    try:
+        if step == "language":
+            return not json.loads((previous / "language.json").read_text(encoding="utf-8")).get("not_run")
+        check = json.loads((previous / "figure_check.json").read_text(encoding="utf-8"))
+        return bool(check.get("complete")) and (previous / "figures.json").is_file()
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _seed_review(job: _Job) -> bool:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Start the review of a revising loop from the review state of the previous loop (code review, 2026-12-18). The review
+        reads the grade records, so it is never carried as a result: it runs, and the fingerprint of each saved unit decides
+        what is asked again, so a unit whose item, pages and elements did not change costs no model call and a changed grade
+        record is reviewed again.
+
+    Inputs:
+        job (_Job): the shared state.
+
+    Outputs:
+        bool: True when the previous state was copied; False when the loop does not revise, the previous loop has no review
+            state or this loop already began its own (an interrupted run keeps its units).
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if not _revision_applies(job):
+        return False
+    source = _previous_dir(job) / review_step.STATE_NAME
+    target = job.loop_dir / review_step.STATE_NAME
+    if target.exists() or not source.is_file():
+        return False
+    shutil.copyfile(source, target)
+    return True
+
+
+def _carry_over(job: _Job, step: str) -> bool:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Carry the finished output of a step over from the previous loop (plan 48): the language and figures results do not
+        depend on the grade, so a revision does not run them again. The ledger lines of the step are marked done with the
+        note `carried`. The review does depend on the grade and is seeded instead (_seed_review).
+
+    Details:
+        Carried only when the loop revises, the previous output is complete, and the prepared file the step depends on is
+        not newer than the main output of the step (CARRY_FRESH_AGAINST: a report prepared again, by `prepare --only`, must
+        be judged again).
+
+    Inputs:
+        job (_Job): the shared state.
+        step (str): `language` or `figures`.
+
+    Outputs:
+        bool: True when the files were copied and the lines marked; False when the step must run.
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if not _revision_applies(job):
+        return False
+    previous = _previous_dir(job)
+    if not _previous_complete(step, previous):
+        return False
+    files = [previous / name for name in CARRY_FILES[step] if (previous / name).is_file()]
+    prepared = job.work_dir / job.report_id / load_config(default_config_path())[CARRY_FRESH_AGAINST[step]]
+    # The main output is written last (the figure check adds pictures to the element list before the figures are judged).
+    if prepared.exists() and prepared.stat().st_mtime > files[0].stat().st_mtime:
+        return False
+    for path in files:
+        shutil.copyfile(path, job.loop_dir / path.name)
+    if step == "figures":
+        saved = _load_json(job.loop_dir / "figures.json") or {}
+        job.ensure_figure_lines([f["figure_id"] for f in saved.get("figures", [])])
+        for record in saved.get("figures", []):
+            job.mark("figure " + record["figure_id"], *_figure_mark(record))
+    job.mark(step, "x", CARRIED)
+    return True
+
+
+def _page_modes(work_dir: Path, report_id: str) -> Dict[int, str]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the correction mode of each front page of a report, from the front roles recorded in its
+        report_meta.json (plan 16, N3).
+
+    Inputs:
+        work_dir (Path): the work folder of the run.
+        report_id (str): the report id, its folder is work_dir / report_id.
+
+    Outputs:
+        Dict[int, str]: 1-based page to mode; empty when the report has no recorded front roles.
+
+    Raises:
+        FrontMatterConfigError: when the front-matter data file is incomplete (named in the message).
+    --------------------------------------------------------------------------
+    """
+    meta = _load_json(work_dir / report_id / "report_meta.json") or {}
+    roles = meta.get("front_roles")
+    if not roles:
+        return {}
+    return front_pages.page_modes(roles, front_pages.load_front_matter())
+
+
+def _body_start(work_dir: Path, report_id: str) -> int:
+    """
+    Purpose: Give the first body page of a report, from the front roles recorded at preparation.
+    Inputs:
+        work_dir (Path): the work folder of the run.
+        report_id (str): the report id.
+    Outputs:
+        int: the 1-based first body page, 1 when the report has no recorded front roles.
+    Raises:
+        None.
+    """
+    meta = _load_json(work_dir / report_id / "report_meta.json") or {}
+    start = (meta.get("front_roles") or {}).get("body_start")
+    return start if isinstance(start, int) and not isinstance(start, bool) and start >= 1 else 1
 
 
 def _step_language(job: _Job) -> str:
@@ -343,11 +768,17 @@ def _step_language(job: _Job) -> str:
         NotRun: propagates from the model call; the pages answered before it are already saved.
     --------------------------------------------------------------------------
     """
+    if _carry_over(job, "language"):
+        return "done"
     path = job.loop_dir / "language.json"
     saved = _load_json(path) or {}
     existing = {int(number): record for number, record in saved.get("pages", {}).items()}
-    result = language_report(job.pages, job.call_for("language"), job.ctx, job.services["entries"], job.language,
-                             existing=existing, on_page=lambda _number, partial: job.save(path, partial))
+    # A contents block that sits on a content page is not the student's writing: its lines are not sent to the model.
+    meta = _load_json(job.work_dir / job.report_id / "report_meta.json") or {}
+    pages = page_roles_check.mask_inline_contents(job.pages, meta.get("front_roles"))
+    result = language_report(pages, job.call_for("language"), job.ctx, job.services["entries"], job.language,
+                             existing=existing, on_page=lambda _number, partial: job.save(path, partial),
+                             page_modes=_page_modes(job.work_dir, job.report_id))
     job.save(path, result)
     if result["not_run"]:
         job.mark("language", "!", "pages=%d" % len(result["not_run"]))
@@ -386,8 +817,61 @@ def _figure_inputs(job: _Job) -> Tuple[Optional[List[Dict[str, Any]]], Path]:
     return load_elements(elements_path), prepared
 
 
+def _run_figure_check(job: _Job) -> Optional[int]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The first phase of the figures step (plan 45, owner 2026-12-17): the vision model looks at every page that is not
+        excluded, with the list of what the script found, and the pictures it names that the script missed join the element
+        list, so the figures step judges them like any other.
+
+    Details:
+        Skipped when the vision role is not validated (the figures line is blocked for that already) or when the report has
+        no element file. The state is saved after each page in `figure_check.json` of the loop, so a resume asks only the
+        pages not done. The pictures added are written once to the report's elements.json, never twice.
+
+    Inputs:
+        job (_Job): the shared state of the report.
+
+    Outputs:
+        Optional[int]: None when the check is complete or skipped, else the number of pages the model could not check.
+
+    Raises:
+        NotRun: the vision model could not be reached.
+        ValueError: a setting of the check or of the image size is missing (named).
+    --------------------------------------------------------------------------
+    """
+    prepared = job.work_dir / job.report_id
+    elements_path = prepared / load_config(default_config_path())[ELEMENTS_NAME_KEY]
+    if not job.services["vision_ok"] or not elements_path.exists():
+        return None
+    elements = load_elements(elements_path)
+    excluded = _excluded_pages(job)
+    pages = [number for number in range(1, len(job.pages) + 1) if number not in excluded]
+    state_path = job.loop_dir / figure_check.STATE_FILE
+    figures_folder = load_config(default_config_path())["reports.figures_folder"]
+    doc = figure_check.check_report(job.src_pdf, elements, pages, job.call_for("figures"), figure_check.read_settings(),
+                                    figure_check.fit_from(job.services["criteria_doc"]), prepared / "model_images",
+                                    prepared / figures_folder, state=_load_json(state_path),
+                                    on_page=lambda current: job.save(state_path, current))
+    job.save(state_path, doc)
+    known = {element.get("element_id") for element in elements} | {element.get("vision_id") for element in elements}
+    new = [record for record in doc["added"] if record["element_id"] not in known]
+    if new:
+        # The same rules as the preparation decide what each picture is (figure or table drawn as an image, title kind).
+        new = report_prepare.classify_added_elements(job.work_dir.parent, job.work_dir, job.report_id, new)
+        _write_json(elements_path, elements + new)
+    return None if doc["complete"] else doc["counts"]["not_run"]
+
+
 def _step_figures(job: _Job) -> str:
     """Figures: partial file saved and each figure line marked after each figure, then the `figures` line."""
+    if _carry_over(job, "figures"):
+        return "done"
+    unchecked = _run_figure_check(job)
+    if unchecked is not None:  # a page nobody looked at is a named block, never a smaller figure count (R8)
+        job.mark("figures", "!", f"figure_check={unchecked}")
+        return "blocked"
     figures_path = job.loop_dir / "figures.json"
     saved = _load_json(figures_path) or {}
     doc = {"report_id": job.report_id, "figures": list(saved.get("figures", [])),
@@ -406,7 +890,8 @@ def _step_figures(job: _Job) -> str:
     elements, report_dir = _figure_inputs(job)
     result = figures_report(job.src_pdf, report_dir, job.report_id, job.pages, job.call_for("figures"), job.ctx,
                             job.services["criteria_doc"], job.language, job.services["vision_ok"],
-                            existing, on_figure, elements=elements)
+                            existing, on_figure, elements=elements,
+                            body_start=_body_start(job.work_dir, job.report_id))
     job.save(figures_path, result)
     job.ensure_figure_lines([f["figure_id"] for f in result["figures"]])
     for record in result["figures"]:
@@ -428,14 +913,61 @@ def _step_audit(job: _Job) -> str:
         _upsert(grade["items"], "item_id", item_id, record)
         job.save(grade_path, grade)
 
-    result = audit_report(job.services["rubric"], job.pages, grade, job.call_for("audit"), job.ctx, job.language,
-                          job.calibration_note, on_item)
+    # Loop 2 and later: the auditor and the arbitration read the pages with the picture descriptions the reviser read.
+    pages = ugs_revise.load_augmented_pages(job.loop_dir, job.pages) if _revision_applies(job) else job.pages
+    result = audit_report(job.services["rubric"], pages, grade, job.call_for("audit"), job.ctx, job.language,
+                          job.calibration_note, on_item, sections=_ensure_sections(job),
+                          grade_call=job.call_for("grade"))
     job.save(grade_path, result)
-    flags = sum(1 for item in result["items"] if item.get("flag"))
-    if flags:
-        job.mark("audit", "!", "flags=%d" % flags)
+    # A disagreement counts here only on an item that was graded: an item that was not graded carries a flag too, but
+    # its own grade line is already blocked and the auditor never judged it (R05 of a real batch, 2026-12-07).
+    disagreements = sum(1 for item in result["items"] if item.get("flag") and item.get("status") == "rated")
+    # A disagreement does not stop a note (owner, 2026-12-07): the auditor's own note sits beside the corrector's in
+    # the annex and the professor decides. The line stays done and the count is only a note.
+    # A rated item whose audit did not run is unaudited, not audited: it blocks the line (owner, 2026-12-06). An
+    # item that was never rated has nothing to audit and is not counted. A blocked line is settled for a plain resume,
+    # so `run --retry-blocked` is what opens it and audits the unaudited items again.
+    unaudited = sum(1 for item in result["items"] if item.get("status") == "rated" and item.get("audit") == "not_run")
+    notes = (["not_run=%d" % unaudited] if unaudited else []) + (["disagree=%d" % disagreements] if disagreements else [])
+    if unaudited:
+        job.mark("audit", "!", " ".join(notes))
         return "blocked"
-    job.mark("audit", "x")
+    job.mark("audit", "x", " ".join(notes) or None)
+    return "done"
+
+
+def _excluded_pages(job: _Job) -> set:
+    """The pages report_meta.json excludes (the cover, the signature pages, the pages the owner said hold nothing); none for an old folder."""
+    try:
+        return set(page_coverage.report_kinds(job.work_dir, job.report_id)["excluded"])
+    except page_coverage.CoverageError:
+        return set()
+
+
+def _step_review(job: _Job) -> str:
+    """
+    Purpose: Review each item, figure, table and equation, have the auditor confirm the problems and write the general text
+        (plan 44 Tasks 5 and 7). The state is saved after each unit in review.json, so a resume asks only what is left; a
+        unit the model could not answer blocks the line with its count.
+    """
+    write(job.ledger_path, add_step_line(read(job.ledger_path), job.report_id, "review", "assemble"))
+    _seed_review(job)
+    state_path = job.loop_dir / review_step.STATE_NAME
+    report_dir = job.work_dir / job.report_id
+    elements_path = report_dir / load_config(default_config_path())[ELEMENTS_NAME_KEY]
+    calls = {"grader": job.call_for("review"), "vision": job.call_for("review_vision"), "auditor": job.call_for("review_audit")}
+    state = review_step.review_report(
+        job.services["rubric"], job.pages, json.loads((job.loop_dir / "grade.json").read_text(encoding="utf-8")), _ensure_sections(job),
+        _load_json(job.loop_dir / "figures.json"), json.loads(elements_path.read_text(encoding="utf-8")) if elements_path.exists() else None,
+        _load_json(report_dir / "equations.json"), report_dir, calls, job.ctx, job.language, ugs_review.load_settings(),
+        quote_match.read_quote_settings(default_config_path()), review_checks.load_checks(),
+        ugs_grade._credit("partial", ugs_grade.load_grade_scale()), review_step._step_value(),
+        _load_json(state_path), lambda current: job.save(state_path, current),
+        skip_pages=_excluded_pages(job))
+    if state["counts"]["not_run"]:
+        job.mark("review", "!", "not_run=%d" % state["counts"]["not_run"])
+        return "blocked"
+    job.mark("review", "x", "problems=%d" % state["counts"]["confirmed"])
     return "done"
 
 
@@ -448,7 +980,7 @@ def _step_assemble(job: _Job) -> str:
 
 
 RUNNERS = (("grade", _step_grade), ("language", _step_language), ("figures", _step_figures),
-           ("audit", _step_audit), ("assemble", _step_assemble))
+           ("audit", _step_audit), ("review", _step_review), ("assemble", _step_assemble))
 
 
 def _failure_label(job: _Job, step: str) -> str:
@@ -470,7 +1002,8 @@ def run_report(
     services: dict,
     calibration_note: str,
     fetch: Optional[Callable],
-    on_step: Optional[Callable[[str], None]] = None
+    on_step: Optional[Callable[[str], None]] = None,
+    only_steps: Optional[List[str]] = None
 ) -> dict:
     """
     --------------------------------------------------------------------------
@@ -500,7 +1033,8 @@ def run_report(
 
     Outputs:
         summary (dict): `report_id`, `status` (`done` or `failed`) and `steps`, a map of each step to
-        `done`, `blocked` or `skipped`. It holds no text of the report. A report whose metadata is refused
+        `done`, `blocked` or `skipped`, and, for a step that raised, `error` (`type` and `where`, a file name and a
+        line of the toolkit, never the message). It holds no text of the report. A report whose metadata is refused
         is `failed` with a `reason` naming the key or the file (never report text) and no step run. A report
         whose language cannot be decided is `failed` with the reason `<report id>: language undecidable`. A report
         with no pages folder, or an empty one, is `failed` with the reason `<report id>: pages missing`.
@@ -528,6 +1062,8 @@ def run_report(
     job = _Job(work_dir, report_id, loop, src_pdf, call, ctx, services, calibration_note, fetch, pages,
                language, work_dir / "ledger.md", loop_dir)
     for name, runner in RUNNERS:
+        if only_steps is not None and name not in only_steps:
+            continue  # N1: `run --steps` restricts the run; the other steps stay skipped and open
         if _settled(read(job.ledger_path), report_id, name):
             continue
         if on_step is not None:
@@ -537,7 +1073,13 @@ def run_report(
         except NotRun:
             raise
         except Exception as exc:  # noqa: BLE001 - an ordinary failure blocks this report only
-            job.mark(_failure_label(job, name), "!", "error=" + type(exc).__name__)
+            # Plan 29: an exception that names a code (ScoreNotReproduced) blocks the line with that code.
+            # Review round 2, finding 9: GradeError, RubricError and AnnexError name their code; a ledger_note wins.
+            note = getattr(exc, "ledger_note", None) or "error=" + getattr(exc, "code", type(exc).__name__)
+            job.mark(_failure_label(job, name), "!", note)
             steps[name] = "blocked"
-            return {"report_id": report_id, "status": "failed", "steps": steps}
+            # The type and the place of the exception, never its message (which can hold report text): the terminal
+            # says what failed and where to look (owner request, 2026-12-06).
+            return {"report_id": report_id, "status": "failed", "steps": steps,
+                    "error": {"type": type(exc).__name__, "where": raised_in(exc)}}
     return {"report_id": report_id, "status": "done", "steps": steps}

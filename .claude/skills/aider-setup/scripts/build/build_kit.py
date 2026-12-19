@@ -956,7 +956,9 @@ print("leak check: clean, %d terms" % len(FORBIDDEN))
 _manifest = kit_manifest.replace(OUT, DECLARED)
 print("declared %d files -> %s" % (len(DECLARED), _manifest))
 
-# The provenance of every shipped file (Issue #137): written last so that it lists every declared
-# file, and declared so publish_kit.ps1 does not refuse it as an undeclared one.
+# The provenance of every shipped file (Issue #137): a first write here, declared so publish_kit.ps1 does
+# not refuse it. finish_kit.py, newproject_ps1.py and patch_setup.py declare files of their own afterwards,
+# so the pipeline ends with `python kit_provenance.py <kit>` (SKILL.md), which rewrites it complete.
+kit_provenance.save_sources(OUT, SOURCES)
 _provenance = kit_provenance.write_provenance(OUT, SOURCES, DECLARED, REPO_ROOT)
 print("provenance written -> %s" % _provenance)

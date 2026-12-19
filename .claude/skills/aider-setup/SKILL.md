@@ -168,6 +168,7 @@ python build_kit.py       $out aider.conf.yml.saved
 python finish_kit.py      $out
 python newproject_ps1.py  $out
 python patch_setup.py     $out
+python kit_provenance.py   $out        # last: provenance.json must list the files the steps above declared (add --verify to check)
 .\verify-kit-install.ps1  -Kit $out
 ```
 

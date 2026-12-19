@@ -277,6 +277,21 @@ try {
         Assert-True ($a.researchgate -eq "") "author researchgate"
     }
 
+    Invoke-Case "new profile file does not inherit the licence header of the base profile" {
+        $dir = New-ScratchDir "newprofile-header"
+        New-Item -ItemType Directory -Path (Join-Path $dir "profiles") -Force | Out-Null
+        $header = @("# SPDX-License-Identifier: Example-1.0", "# SPDX-FileCopyrightText: 2026 Example Holder",
+                    "# SPDX-FileContributor: Sam Doe", "# Created: 2026-01-02", "")
+        [IO.File]::WriteAllText((Join-Path $dir "profiles\base.yaml"), ((($header + $baseProfile) -join "`n") + "`n"), $utf8)
+        $author = @{ name = "Jane Wick"; email = ""; institution = ""; department = ""; orcid = "0000-0002-1825-0097"; researchgate = "" }
+        $out = New-RtProfileFile -RepoRoot $dir -BaseProfile "base" -Slug "jane-wick" -Author $author -CommentLines @("Notice.")
+        $raw = [IO.File]::ReadAllText($out)
+        Assert-True ($raw -notmatch "SPDX-") "the base author's header was copied"
+        Assert-True ($raw -notmatch "Created: 2026-01-02") "the base creation date was copied"
+        Assert-True ($raw.StartsWith("# Notice.")) "the notice is not first: '$($raw.Substring(0, 30))'"
+        Assert-True ($raw.Contains("# Header comment of the base profile")) "the other comments of the base were dropped"
+    }
+
     Invoke-Case "new profile file refuses bad slugs and writes nothing" {
         $dir = New-ScratchDir "newprofile-bad"
         $pd = Join-Path $dir "profiles"

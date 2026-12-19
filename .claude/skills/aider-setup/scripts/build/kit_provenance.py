@@ -13,11 +13,14 @@ A file the build generated has no source and gets licence and holder only. No e-
 written. The file is declared through kit_manifest.declare because publish_kit.ps1 refuses an
 undeclared file.
 
-Pipeline stage: called once by build_kit.py after the declaration is written, so the three steps that
-follow (finish_kit.py and the others) see provenance.json already declared. It lives in its own
-module because build_kit.py runs the whole build when it is loaded, which no test may do.
+Pipeline stage: written a first time by build_kit.py, then REFRESHED as the last step of the build
+(`python kit_provenance.py <kit>`, after finish_kit.py, newproject_ps1.py and patch_setup.py), because
+those steps declare files of their own (setup.ps1, README.md, new-project.ps1, the git hooks) that
+the first write could not list. `--verify` exits 2 when a declared file has no entry. It lives in its
+own module because build_kit.py runs the whole build when it is loaded, which no test may do.
 """
 
+import argparse
 import json
 import pathlib
 import sys
@@ -86,7 +89,7 @@ def write_provenance(out: pathlib.Path, sources, declared, repo_root: pathlib.Pa
         entry = dict(by_source[src])
         entry["path"] = dst
         files[dst] = entry
-    for rel in declared:
+    for rel in list(declared) + [PROVENANCE_NAME]:
         kit_rel = str(rel).replace("\\", "/")
         if kit_rel not in files:
             files[kit_rel] = {"path": kit_rel, "licence": licence_id, "holder": config.holder}
@@ -96,3 +99,115 @@ def write_provenance(out: pathlib.Path, sources, declared, repo_root: pathlib.Pa
     target.write_text(json.dumps(document, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     kit_manifest.declare(pathlib.Path(out), [PROVENANCE_NAME])
     return target
+
+
+def sources_path(out: pathlib.Path) -> pathlib.Path:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Where the (source, kit path) pairs of a build are kept for the later refresh.
+
+    Inputs:
+        out (pathlib.Path): the assembled kit directory.
+
+    Outputs:
+        pathlib.Path: a file BESIDE the kit, like its declaration, never inside it.
+    --------------------------------------------------------------------------
+    """
+    out = pathlib.Path(out)
+    return out.parent / (out.name + ".sources.json")
+
+
+def save_sources(out: pathlib.Path, sources) -> pathlib.Path:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Keep the pairs of the copied files so a later step can rebuild the provenance.
+
+    Inputs:
+        out (pathlib.Path): the assembled kit directory. sources (iterable of (str, str)).
+
+    Outputs:
+        pathlib.Path: the file written.
+    --------------------------------------------------------------------------
+    """
+    target = sources_path(out)
+    target.write_text(json.dumps([[str(a), str(b)] for a, b in sources], indent=1) + "\n", encoding="utf-8")
+    return target
+
+
+def refresh(out: pathlib.Path, repo_root: pathlib.Path) -> pathlib.Path:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Rewrite provenance.json so it covers every file declared so far, including those the later
+        build steps declared.
+
+    Inputs:
+        out (pathlib.Path): the assembled kit directory. repo_root (pathlib.Path): the clone.
+
+    Outputs:
+        pathlib.Path: provenance.json. A file with no saved source gets licence and holder only.
+
+    Raises:
+        As write_provenance.
+    --------------------------------------------------------------------------
+    """
+    saved = sources_path(out)
+    pairs = json.loads(saved.read_text(encoding="utf-8")) if saved.is_file() else []
+    return write_provenance(out, [tuple(p) for p in pairs], kit_manifest._read(pathlib.Path(out)), repo_root)
+
+
+def verify(out: pathlib.Path) -> list:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Find the declared files that provenance.json does not list.
+
+    Inputs:
+        out (pathlib.Path): the assembled kit directory.
+
+    Outputs:
+        list[str]: sorted kit paths (forward slashes), empty when the file is complete. A missing
+        provenance.json lists every declared file.
+    --------------------------------------------------------------------------
+    """
+    target = pathlib.Path(out) / PROVENANCE_NAME
+    listed = set()
+    if target.is_file():
+        listed = {entry["path"] for entry in json.loads(target.read_text(encoding="utf-8"))["files"]}
+    declared = {rel.replace("\\", "/") for rel in kit_manifest._read(pathlib.Path(out))}
+    return sorted(declared - listed)
+
+
+def main(argv=None) -> int:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Command line: refresh the provenance of an assembled kit, or verify it.
+
+    Inputs:
+        argv (list[str] | None): the kit directory, then optionally --verify or --repo-root <dir>.
+
+    Outputs:
+        int: 0 done or complete, 2 --verify found a declared file with no entry (listed on
+        standard output).
+    --------------------------------------------------------------------------
+    """
+    parser = argparse.ArgumentParser(prog="kit_provenance", description="Refresh or verify provenance.json of a kit.")
+    parser.add_argument("kit", help="the assembled kit directory")
+    parser.add_argument("--verify", action="store_true", help="exit 2 when a declared file has no entry")
+    parser.add_argument("--repo-root", default=str(pathlib.Path(__file__).resolve().parents[5]), help="the ResearchTools clone")
+    args = parser.parse_args(argv)
+    if args.verify:
+        missing = verify(pathlib.Path(args.kit))
+        for rel in missing:
+            print(f"no provenance entry: {rel}")
+        return 2 if missing else 0
+    path = refresh(pathlib.Path(args.kit), pathlib.Path(args.repo_root))
+    print(f"provenance written -> {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

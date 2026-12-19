@@ -85,7 +85,7 @@ class TestWriteProvenance(ProvenanceFixture):
     def test_every_declared_file_has_an_entry_and_the_order_is_fixed(self):
         data = json.loads(self.write().read_text(encoding="utf-8"))
         paths = [f["path"] for f in data["files"]]
-        self.assertEqual(paths, sorted(self.declared))
+        self.assertEqual(paths, sorted(self.declared | {"provenance.json"}), "the file lists itself too, so verify() sees it complete")
         first = self.write().read_bytes()
         self.assertEqual(first, self.write().read_bytes())
 
@@ -99,6 +99,41 @@ class TestWriteProvenance(ProvenanceFixture):
         with self.assertRaises(ValueError) as ctx:
             self.write()
         self.assertIn("absent.py", str(ctx.exception))
+
+
+class TestRefreshAfterTheLaterBuildSteps(ProvenanceFixture):
+    """finish_kit.py, newproject_ps1.py and patch_setup.py declare files after build_kit.py (review finding)."""
+
+    def test_a_file_declared_after_the_first_write_gets_an_entry_on_refresh(self):
+        kit_provenance.save_sources(self.out, self.sources)
+        self.write()
+        (self.out / "new-project.ps1").write_text("later step\n", encoding="utf-8")
+        kit_manifest.declare(self.out, ["new-project.ps1"])
+        kit_provenance.refresh(self.out, self.repo)
+        data = json.loads((self.out / "provenance.json").read_text(encoding="utf-8"))
+        entries = {f["path"]: f for f in data["files"]}
+        self.assertEqual(entries["new-project.ps1"], {"path": "new-project.ps1", "licence": "Example-1.0", "holder": "Example Holder"})
+        self.assertEqual(entries["tool.py"]["created"], "1999-01-15", "a copied file lost its history on refresh")
+        self.assertIn("provenance.json", entries)
+
+    def test_verify_names_a_declared_file_without_an_entry(self):
+        self.write()
+        kit_manifest.declare(self.out, ["late.md"])
+        self.assertEqual(kit_provenance.verify(self.out), ["late.md"])
+        kit_provenance.refresh(self.out, self.repo)
+        self.assertEqual(kit_provenance.verify(self.out), [])
+
+    def test_the_command_line_refuses_an_incomplete_file_and_repairs_it(self):
+        self.write()
+        kit_manifest.declare(self.out, ["late.md"])
+        self.assertEqual(kit_provenance.main([str(self.out), "--verify"]), 2)
+        self.assertEqual(kit_provenance.main([str(self.out), "--repo-root", str(self.repo)]), 0)
+        self.assertEqual(kit_provenance.main([str(self.out), "--verify"]), 0)
+
+    def test_refresh_without_the_sources_file_still_covers_every_declared_file(self):
+        kit_manifest.declare(self.out, ["tool.py", "generated.md"])
+        kit_provenance.refresh(self.out, self.repo)
+        self.assertEqual(kit_provenance.verify(self.out), [])
 
 
 if __name__ == "__main__":

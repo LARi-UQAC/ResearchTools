@@ -427,8 +427,9 @@ function New-RtProfileFile {
     .OUTPUTS
         string. Path of the created file.
     .DESCRIPTION
-        Replaces the top-level name and the six author values, drops the letter block
-        and the top-level cv block, keeps every other line and the newline style.
+        Replaces the top-level name and the six author values, drops the letter block, the
+        top-level cv block and the licence header of the base profile, keeps every other line
+        and the newline style.
         Throws, writing nothing, on a bad slug, an existing file or a missing base.
     #>
     param(
@@ -454,6 +455,14 @@ function New-RtProfileFile {
     $text = [System.IO.File]::ReadAllText($basePath)
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     [string[]]$lines = $text -split "\r?\n"
+    # The base profile carries the licence header of ITS author and creation date (R40): a new profile
+    # must not inherit it, the header tool writes the new one (license_header.py --apply --path).
+    $skip = 0
+    while ($skip -lt $lines.Count -and $lines[$skip] -match '^#\s*(SPDX-[A-Za-z-]+:|Created:)') { $skip++ }
+    if ($skip -gt 0) {
+        if ($skip -lt $lines.Count -and $lines[$skip].Trim().Length -eq 0) { $skip++ }
+        $lines = @($lines | Select-Object -Skip $skip)
+    }
     $lines = Remove-RtYamlBlock -Lines $lines -KeyPattern '^\s+letter:\s*(#.*)?$'
     $lines = Remove-RtYamlBlock -Lines $lines -KeyPattern '^cv:\s*(#.*)?$'
 

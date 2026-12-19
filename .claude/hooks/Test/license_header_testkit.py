@@ -110,3 +110,61 @@ def commit_all(root: Path, message: str, author=AUTHOR, date: str = FIRST_DATE) 
            "GIT_COMMITTER_NAME": author[0], "GIT_COMMITTER_EMAIL": author[1], "GIT_COMMITTER_DATE": date}
     run_git(root, "add", "-A")
     run_git(root, "commit", "-q", "--allow-empty", "-m", message, env=env)
+
+
+def tool_config_text(authors: Optional[dict] = None, holder: str = "Example Holder") -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        A data file for a fixture repository: the real tables, a fixed holder and the given
+        e-mail-to-name map.
+
+    Inputs:
+        authors (dict): e-mail address to display name. holder (str): holder written in headers.
+
+    Outputs:
+        str: JSON text of the data file.
+    --------------------------------------------------------------------------
+    """
+    import json
+    raw = json.loads((SCRIPTS_DOCS / "license-header.json").read_text(encoding="utf-8"))
+    raw["holder"]["value"] = holder
+    raw["authors"]["value"] = dict(authors or {})
+    return json.dumps(raw, indent=2)
+
+
+def make_tool_repo(root: Path, authors: Optional[dict] = None, licence_id: str = "Example-1.0") -> Path:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        A repository that carries a LICENSE and the data file, ready for the tool.
+
+    Inputs:
+        root (Path): folder to create. authors (dict): see tool_config_text. licence_id (str).
+
+    Outputs:
+        Path: the repository folder (nothing committed).
+    --------------------------------------------------------------------------
+    """
+    make_repo(root)
+    write_file(root, "LICENSE", f"SPDX-License-Identifier: {licence_id}\n\nExample licence text.\n")
+    write_file(root, "scripts/docs/license-header.json", tool_config_text(authors))
+    return root
+
+
+def write_record(root: Path, profile: str = "wick") -> Path:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Write the attestation record in the main checkout and the profile it names.
+
+    Inputs:
+        root (Path): the main checkout. profile (str): profile name.
+
+    Outputs:
+        Path: the record file.
+    --------------------------------------------------------------------------
+    """
+    import json
+    write_file(root, f"profiles/{profile}.yaml", f"name: {profile}\nauthor:\n  name: Jane Wick\n  email: student@example.org\n")
+    return write_file(root, ".claude/local-attestation.json", json.dumps({"schema": 1, "profile": profile}))

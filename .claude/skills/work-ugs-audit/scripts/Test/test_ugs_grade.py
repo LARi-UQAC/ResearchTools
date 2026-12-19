@@ -8,6 +8,7 @@ from unittest import mock
 # Put the parent folder of the test folder on sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import ugs_grade
 from ugs_config import default_path
 from ugs_grade import (
     normalize_rubric,
@@ -685,7 +686,7 @@ class TestReferenceElementsAreJudgedByScript(unittest.TestCase):
 
 
 class TestVerdictKey(unittest.TestCase):
-    """The one comparison of a grade record that a revision and an arbitration share (code review 2026-12-19: it was written
+    """The one comparison of a grade record that a revision and an arbitration share (code review 2026-12-18: it was written
     twice, with the rounding as a literal; it now rounds to the score step of the configuration)."""
 
     def record(self, score, *verdicts, effective=None):
@@ -708,6 +709,15 @@ class TestVerdictKey(unittest.TestCase):
         step = Decimal("0.001")
         self.assertEqual(verdict_key(self.record(5.0, "present", effective="absent"), step),
                          verdict_key(self.record(5.0, "absent"), step))
+
+    def test_the_configuration_is_read_once_for_many_comparisons(self):
+        # code review round 2: one comparison per item, so one read of the file per item was a read per call
+        ugs_grade._configured_step.cache_clear()
+        self.addCleanup(ugs_grade._configured_step.cache_clear)
+        with mock.patch.object(ugs_grade, "read_grade_step", return_value=Decimal("0.001")) as read:
+            for _ in range(5):
+                verdict_key(self.record(5.0, "present"))
+        self.assertEqual(read.call_count, 1)
 
     def test_the_step_comes_from_the_configuration_when_none_is_given(self):
         self.assertEqual(verdict_key(self.record(5.0, "present")),

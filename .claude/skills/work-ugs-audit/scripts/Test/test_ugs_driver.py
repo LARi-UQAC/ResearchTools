@@ -1058,13 +1058,21 @@ class PageRolesCallTests(unittest.TestCase):
         self.assertNotIn("page_roles", lines[0])
 
     def test_a_missing_setting_of_the_check_is_a_refusal_naming_it_not_a_traceback(self):
-        # code review 2026-12-19: page_roles_check.read_settings raises ValueError (R3), which only DriverError was caught for
-        self.add_reports([9])
+        # code review 2026-12-18: page_roles_check.read_settings raises ValueError (R3), which only DriverError was caught for
         bad = ValueError("page_roles_check.dpi is missing from ugs_config.json")
-        with patch.object(ugs_driver, "_page_roles_call", side_effect=bad):
-            code, lines, _ = TestUgsDriver.prepare(self)
-        self.assertEqual(code, ugs_driver.EXIT_REFUSAL)
-        self.assertIn("page_roles_check.dpi", lines[-1]["error"])
+        with patch.object(ugs_driver, "run_vision_probe", return_value=("ran", "")), \
+                patch.object(ugs_driver, "_inputs", return_value=(lambda *a, **k: {}, 1000, len)), \
+                patch.object(ugs_driver.page_roles_check, "read_settings", side_effect=bad):
+            with self.assertRaises(ugs_driver.DriverError) as caught:
+                ugs_driver._page_roles_call(ugs_driver._load_config(), self.work, None)
+        self.assertIn("page_roles_check.dpi", str(caught.exception))
+
+    def test_a_value_error_that_is_not_a_setting_is_not_relabelled_as_one(self):
+        # round 2 of the same review: a corrupt probe verdict file must not send the owner looking for a missing key
+        with patch.object(ugs_driver, "run_vision_probe", side_effect=ValueError("Expecting value: line 1 column 1")):
+            with self.assertRaises(ValueError) as caught:
+                ugs_driver._page_roles_call(ugs_driver._load_config(), self.work, None)
+        self.assertNotIsInstance(caught.exception, ugs_driver.DriverError)
 
 
 class RunProbesBeforeItReadsTheVerdictTests(unittest.TestCase):

@@ -281,6 +281,18 @@ class ReviewStepTests(unittest.TestCase):
         self.assertEqual(state["counts"]["confirmed"], 1)
         del first
 
+    def test_an_entry_of_a_seeded_state_that_this_grade_no_longer_produces_is_dropped(self):
+        # code review round 2 (2026-12-18): loop 2 starts from the review state of loop 1; an item the grade does not rate any more
+        # or an element no page offers any more must not keep charging its findings to the report
+        stale = {"items": {"I99": {"status": "done", "findings": [dict(WRONG)], "fingerprint": "old"}},
+                 "elements": {"p9-old": {"status": "done", "item_id": "I99", "findings": [dict(WRONG)], "fingerprint": "old", "rect": None}},
+                 "confirmation": {"I99": {"status": "done", "confirmed": [dict(WRONG)], "fingerprint": "old"}}}
+        state = self.run_review(Calls(), state=stale)
+        self.assertNotIn("I99", state["items"])
+        self.assertNotIn("p9-old", state["elements"])
+        self.assertNotIn("I99", state["confirmation"])
+        self.assertEqual(state["counts"]["confirmed"], 0)
+
     def test_a_section_too_large_for_the_window_is_not_run_with_its_code_and_blocks_the_count(self):
         state = self.run_review(Calls(), ctx=make_ctx(window=60))
         self.assertEqual(state["items"]["I01"]["status"], "not_run")

@@ -89,7 +89,7 @@ class MarkNoContentTests(unittest.TestCase):
         self.assertNotIn("9", language["pages"])
 
     def test_a_loop_folder_moved_aside_by_reopen_is_never_rewritten(self):
-        # code review 2026-12-19: `loop-*/R01` also matched `loop-1.reopened/R01`, which `reopen` keeps untouched on purpose
+        # code review 2026-12-18: `loop-*/R01` also matched `loop-1.reopened/R01`, which `reopen` keeps untouched on purpose
         aside = self.tmp / "loop-1.reopened" / "R01"
         write(aside / "language.json", {"annotations": [], "rejected": 0, "not_run": [], "pages": {
             "9": {"annotations": [{"page": 9, "code": "O", "quote": "x"}], "rejected": 0, "not_run": False}}})

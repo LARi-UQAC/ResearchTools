@@ -540,8 +540,8 @@ def _page_roles_call(config: dict, work: Path, call: Optional[Callable]) -> Opti
             roles and says so in its metadata and the run line).
 
     Raises:
-        DriverError: the vision probe fixture is missing (run_vision_probe).
-        ValueError: a setting of the check or of the image size is missing (named).
+        DriverError: the vision probe fixture is missing (run_vision_probe), or a setting of the check or of the image size is
+            missing or malformed (named by its key).
     --------------------------------------------------------------------------
     """
     if call is not None:
@@ -552,8 +552,11 @@ def _page_roles_call(config: dict, work: Path, call: Optional[Callable]) -> Opti
         _emit({"step": "vision_probe", "status": "failed", "reason": reason})
         return None
     model_call, _window, _count = _inputs(None, None, None, config, work)
-    settings = page_roles_check.read_settings()
-    fit = figure_check.fit_from(load_criteria(CRITERIA_FILE))
+    try:
+        settings = page_roles_check.read_settings()
+        fit = figure_check.fit_from(load_criteria(CRITERIA_FILE))
+    except ValueError as error:  # only these two readers: a missing or malformed setting names its key (R3)
+        raise DriverError(str(error)) from None
 
     def check(pdf_path: Path, texts: List[str], image_dir: Path) -> Dict[str, Any]:
         return page_roles_check.check_report(pdf_path, texts, lambda prompt, schema, images=None: model_call("vision", prompt, schema, images),
@@ -602,11 +605,7 @@ def cmd_prepare(args, call, window, count) -> int:
         return EXIT_OK
     only = [part.strip() for part in args.only.split(",") if part.strip()] if getattr(args, "only", None) else None
     try:
-        roles_call = _page_roles_call(config, work, call)
-    except ValueError as error:  # a missing or malformed page_roles_check or image setting names its key (R3)
-        raise DriverError(str(error)) from None
-    try:
-        results = report_prepare.prepare(reports, work, page_roles_call=roles_call, only=only)
+        results = report_prepare.prepare(reports, work, page_roles_call=_page_roles_call(config, work, call), only=only)
     except (report_prepare.PrepareError, TablesError) as error:  # TablesError names the missing key (R3)
         raise DriverError(str(error)) from None
     work.mkdir(parents=True, exist_ok=True)

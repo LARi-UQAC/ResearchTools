@@ -635,7 +635,7 @@ def _seed_review(job: _Job) -> bool:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Start the review of a revising loop from the review state of the previous loop (code review, 2026-12-19). The review
+        Start the review of a revising loop from the review state of the previous loop (code review, 2026-12-18). The review
         reads the grade records, so it is never carried as a result: it runs, and the fingerprint of each saved unit decides
         what is asked again, so a unit whose item, pages and elements did not change costs no model call and a changed grade
         record is reviewed again.

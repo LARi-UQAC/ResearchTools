@@ -374,7 +374,8 @@ every item again with a neutral note reproduces the same verdicts, so from loop 
   report prepared again (`prepare --only`) is therefore judged again.
 - The review is never carried, because it is computed from the grade records that a revision changes. The review state of the
   previous loop only seeds it, and the fingerprint of each unit decides what is asked again: a unit whose item, pages and elements
-  did not change costs no model call, a changed grade record is reviewed again.
+  did not change costs no model call, a changed grade record is reviewed again, and a unit the new grade or pages no longer produce
+  is dropped.
 - The loop 2 run of a corrected method starts from `reopen` for the reports already run the old way.
 
 Not proven here (R15): that the revision raises a real batch into its bands; the real check is the corrected loop 2 of the batch.

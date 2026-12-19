@@ -12,6 +12,7 @@ import re
 import sys
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -223,10 +224,24 @@ def read_grade_step(path: Path) -> Decimal:
     return Decimal(str(value))
 
 
+@lru_cache(maxsize=None)
+def _configured_step() -> Decimal:
+    """
+    Purpose: Read grade.score_step of the UGS configuration once per process, for the comparisons made item after item.
+    Inputs:
+        None.
+    Outputs:
+        Decimal - The score step in points.
+    Raises:
+        ValueError: As read_grade_step. A failure is not cached, so a repaired file is read on the next call.
+    """
+    return read_grade_step(default_path())
+
+
 def verdict_key(record: dict, step: Optional[Decimal] = None) -> Tuple[int, Tuple[str, ...]]:
     """
     Purpose: Reduce a grade record to what a revision or an arbitration can change, so two records compare equal exactly when
-        neither the score (to the score step) nor any verdict differs (code review 2026-12-19: this was written twice, with
+        neither the score (to the score step) nor any verdict differs (code review 2026-12-18: this was written twice, with
         the rounding as a literal).
     Inputs:
         record: dict - A grade record with `score` and `elements` (each with `effective`, else `verdict`).
@@ -236,7 +251,7 @@ def verdict_key(record: dict, step: Optional[Decimal] = None) -> Tuple[int, Tupl
     Raises:
         ValueError: As read_grade_step, when step is None and the configuration has no valid score step.
     """
-    step = read_grade_step(default_path()) if step is None else step
+    step = _configured_step() if step is None else step
     score = Decimal(str(record.get("score") or 0))
     verdicts = (str(element.get("effective", element.get("verdict"))) for element in record.get("elements") or [])
     return int((score / step).to_integral_value(rounding=ROUND_HALF_UP)), tuple(sorted(verdicts))

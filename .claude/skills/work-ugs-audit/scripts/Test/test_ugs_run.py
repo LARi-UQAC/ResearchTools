@@ -763,7 +763,7 @@ class TestRevisionLoop(TestRunReport):
         self.carried_files()
         with self.steps() as m, self.revision():
             result = self.run_it(loop=2)
-        # The review is not carried: it is computed from the grade records, which loop 2 changes (code review 2026-12-19).
+        # The review is not carried: it is computed from the grade records, which loop 2 changes (code review 2026-12-18).
         self.assertEqual((m["language"].call_count, m["figures"].call_count, m["review"].call_count), (0, 0, 1))
         self.assertEqual(result["steps"]["language"], "done")
         for name in ("language.json", "figures.json", "figure_check.json", "review.json"):

@@ -227,6 +227,12 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
     first_page = min((min(e["pages"]) for e in (sections.get("items") or {}).values() if e.get("status") == "ok" and e.get("pages")), default=1)
     jobs = [job for job in element_jobs(pages, figures_doc, elements, equations_doc, report_dir, settings["citation_min_words"], first_page)
             if job["page"] not in (skip_pages or set())]  # pages the owner excluded hold nothing to evaluate
+    # A state seeded from the previous loop may hold units this grade and these pages no longer produce (an item not rated or with
+    # no section now, an element on a page the owner excluded since): they would keep charging their findings, so they are dropped.
+    reviewed_items = {item_id for item_id in records if ((sections.get("items") or {}).get(item_id) or {}).get("status") == "ok"}
+    state["items"] = {key: unit for key, unit in state["items"].items() if key in reviewed_items}
+    job_keys = {job["key"] for job in jobs}
+    state["elements"] = {key: unit for key, unit in state["elements"].items() if key in job_keys}
     for item_id, record in sorted(records.items(), key=lambda pair: natural(pair[0])):  # phase A: the items
         entry = (sections.get("items") or {}).get(item_id)
         if not entry or entry.get("status") != "ok":
@@ -276,6 +282,7 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
                     state["overruled"] += 1
                     continue
                 pool.setdefault(review["item_id"], []).append(dict(finding, origin=key))
+    state["confirmation"] = {key: unit for key, unit in state["confirmation"].items() if key in pool}  # none for a unit dropped above
     for item_id, findings in sorted(pool.items(), key=lambda pair: natural(pair[0])):
         stamp = _fingerprint(findings)
         saved = state["confirmation"].get(item_id) or {}

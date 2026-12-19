@@ -175,6 +175,9 @@ before use begins. Contact martin_otis@uqac.ca to discuss terms.
 
 At install time the setup scripts ask for a declaration of noncommercial use, the basis of that use
 (personal, institution or company) and an ORCID or ResearchGate link, and they stop without them.
+Every file of the repository carries a licence header (identifier, holder, author, creation date)
+written by `scripts/docs/license_header.py` and checked by the offline suite, the git pre-commit
+stage, a Claude Code guard and a pull-request workflow (rule R40).
 If the status of your use changes, a notification is mandatory to comply with the licence. That
 notification is the licensor's condition of use, stated here and in the installer, and it is not a
 clause of the PolyForm text. Send it to the contact above.

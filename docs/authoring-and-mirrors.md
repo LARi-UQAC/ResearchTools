@@ -215,7 +215,8 @@ A skill and its command wrapper commonly coexist (`/geolocalisation` -> the
      any inventory count.
    - [.claude/rules/workflows.md](../.claude/rules/workflows.md): add a flow row if it maps a
      user goal to this agent.
-3. Regenerate + commit (section 9). `install.ps1` emits the Copilot, OpenCode, and Continue
+3. Give every file you created its licence header (R40): `python scripts/docs/license_header.py --apply --path <file> [--path <file>]`, after `skill-creator` when it was used (it cannot be edited here and writes files with no header). The tool reads the identifier from `LICENSE` and takes the author of the profile named in `.claude/local-attestation.json`; `python scripts/docs/license_header.py --check` must exit 0.
+4. Regenerate + commit (section 9). `install.ps1` emits the Copilot, OpenCode, and Continue
    mirrors automatically.
 
 Agent bodies over ~28k chars become a Copilot **stub** that points back at the canonical
@@ -267,7 +268,8 @@ one) must ALSO be distilled into the three master files (`.github/copilot-instru
 3. Add a command wrapper if the skill is user-invokable (section 8) - this makes `/<name>`
    first-class and emits a Copilot prompt. Optional: a skill may advertise `/<name>` and let
    the Skill tool handle the trigger with no command file (precedent: `drawio2tikz`).
-4. Regenerate + commit (section 9).
+4. Give every file you created its licence header (R40): `python scripts/docs/license_header.py --apply --path <file> [--path <file>]`, after `skill-creator` when it was used (it cannot be edited here and writes files with no header). The tool reads the identifier from `LICENSE` and takes the author of the profile named in `.claude/local-attestation.json`; `python scripts/docs/license_header.py --check` must exit 0.
+5. Regenerate + commit (section 9).
 
 ## 8. Add a new COMMAND
 
@@ -293,7 +295,8 @@ one) must ALSO be distilled into the three master files (`.github/copilot-instru
    - [Architecture.md](../Architecture.md): add the command node + edge (command -> agent, or
      command -> skill directly when the skill has no agent).
    - [.claude/rules/workflows.md](../.claude/rules/workflows.md): add the flow row.
-3. Regenerate + commit (section 9). A Copilot prompt `.github/prompts/<name>.prompt.md` is
+3. Give every file you created its licence header (R40): `python scripts/docs/license_header.py --apply --path <file> [--path <file>]`, after `skill-creator` when it was used (it cannot be edited here and writes files with no header). The tool reads the identifier from `LICENSE` and takes the author of the profile named in `.claude/local-attestation.json`; `python scripts/docs/license_header.py --check` must exit 0.
+4. Regenerate + commit (section 9). A Copilot prompt `.github/prompts/<name>.prompt.md` is
    emitted (unless `<name>` is a session-mode command: `concis`, `slim`, `focus`, `ctx`).
 
 ## 9. Regenerate, verify, commit
@@ -328,6 +331,7 @@ those docs are not mirrored).
 | Architecture.md graph/inventory | node/edge | inventory count | node/edge |
 | workflows.md flow row | if user-facing | if user-facing | yes |
 | Dependencies + `pip-audit` | if scripted | if scripted | n/a |
+| Licence header (`license_header.py --apply --path`) | yes | yes (every file of the skill) | yes |
 | Run `install.ps1` + commit mirrors | yes | yes (for routing/master) | yes (emits prompt) |
 
 ## 11. See also

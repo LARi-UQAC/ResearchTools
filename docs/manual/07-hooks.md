@@ -35,11 +35,18 @@ guards exits 2, a refusal by design. A missing or broken JSON config disables th
 | `worktree-link-guard.py` | `Bash`, `PowerShell` | `git worktree remove` on a worktree that holds a junction or symbolic link, since the removal follows the link and deletes its target | R37 |
 | `review-loop-guard.py` | `Skill` | A review skill (`code-review`, `security-review`) with no declared bounds, or past `max_rounds`, `max_tokens` or `plateau` | R35 |
 | `local-coder-dispatch-guard.py` | `Agent` | A `local-coder` dispatch whose prompt has no `PLAN: <path>` line, or whose plan header does not validate | R38 |
+| `license_header_guard.py` | `Write` | A write that CREATES a file inside a ResearchTools clone or worktree whose content has no valid licence header, with the exact header in the message (exit 2) | R40 |
 
 `vault-access-guard.py` guards the path touched, not the command used, so a `cat`, a `grep` or a
 script pointed at the vault is refused like an `obsidian read`. It also refuses a `graphify-out/`
 path, the `graphify` command at command position, and the two graph audit scripts by name. See
 [chapter 06](06-skills.md#the-two-memories---the-vault-and-the-code-graph).
+
+`license_header_guard.py` judges only a new file: the path is resolved first, a path git ignores, a missing
+attestation record, a missing tool or any failure allows in silence (exit 0). It calls the same `classify()` as the
+command line `scripts/docs/license_header.py`, so the header it prints always passes `--check`. Its settings are
+`license_header_guard.json` beside it. The entry is in `settings.template.json`; on a machine already installed it
+becomes active in `~/.claude/settings.json` after `install-junctions.ps1 -Sync` and a hand edit of that file.
 
 `review-loop-guard.py` and `local-coder-dispatch-guard.py` are detailed in
 [chapter 11](11-local-coding.md), and `worktree-link-guard.py` in
@@ -96,6 +103,13 @@ would look configured and do nothing (see [chapter 01](01-installation.md)).
 The global `pre-commit` and `pre-push` hooks of the personal-data guard run on every `git commit`
 and `git push` of every repository on the machine, not inside a Claude session. They are installed
 once with `.claude/hooks/git/install-git-hooks.ps1`, see [chapter 15](15-security-audit.md).
+
+The `pre-commit` hook also calls `_license-header-stage.sh`, after its privacy refusal and before the repository's own
+hook. The stage runs `scripts/docs/license_header.py --check --staged` and refuses the commit (exit 1) when a staged
+file has no valid licence header, listing the paths and printing `python scripts/docs/license_header.py --apply --path <file>`.
+It uses the interpreter named by `LICENSE_HEADER_PYTHON`, else the `.venv-skills` of the main checkout. With no
+interpreter or no tool it exits 0 and prints nothing, and with a tool that fails it warns once and allows: the
+`license-header` workflow of GitHub is the backstop. Run `install-git-hooks.ps1` again on each machine to install the stage.
 
 ## Adding or changing a hook
 

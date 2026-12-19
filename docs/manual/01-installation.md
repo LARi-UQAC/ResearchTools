@@ -448,5 +448,18 @@ conventions and environment facts (English-only definition files, agent/skill
 layout, local-model routing, git/GitHub workflow) live in
 [docs/contributor-notes.md](../contributor-notes.md).
 
+**Two improvement modes, chosen at install.** The installer asks whether you submit your improvements to GitHub through
+pull requests, and records the answer in `.claude/local-attestation.json` (`submits_pull_requests`). If you do,
+improve ResearchTools in a worktree (`.worktrees\<name>`, a branch from `main`) and open the pull request from it, so
+the shared main checkout stays clean. If you do not, improve it in your own clone. In both modes every file you create
+needs the licence header: `python scripts/docs/license_header.py --apply --path <file>` writes it, and the pre-commit
+stage, the Claude Code `Write` guard, the offline suite and the `license-header` workflow refuse a file without it.
+
+In a fork, `origin` is your fork and `upstream` is this repository: no tool assumes the remote. The holder named in
+`scripts/docs/license-header.json` is the upstream maintainer, so a forker outside the maintainer's institution changes
+it for their own files, and the acceptance of such files is decided at pull request review. The notification duty (if
+the status of your use changes, a notification is mandatory) is the licensor's condition of use, stated in the README and
+by the installer. It is not a clause of the PolyForm text. The licence notice of R41 is only a reminder.
+
 ---
 [← 00 Purpose & overview](00-purpose.md) | [Table of contents](../../README.md) | [02 Profiles & environment →](02-profiles.md)

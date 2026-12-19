@@ -115,6 +115,43 @@ Startup shortcut passes no argument, so a login-started daemon reads the user en
 block and nothing a shell exported. An already-open terminal keeps its old block, and VS Code
 has to be restarted before a session sees the new one.
 
+## Declare noncommercial use
+
+ResearchTools is source-available under PolyForm Noncommercial 1.0.0 (see the
+[License section of the README](../../README.md#license)). `setup.ps1` and `install.ps1` therefore
+ask for an attestation before they change anything, and stay silent once a valid record exists:
+
+1. The licence name and URL, the definition of commercial use, and the contact.
+2. A declaration of noncommercial use, yes or no. No ends the run with exit code 2.
+3. The basis of use: personal, institution (educational or public research, government, charity) or
+   company. Company prints the limit of the licence and ends the run with exit code 2.
+4. Whether you submit improvements to GitHub through pull requests. It decides whether
+   improvements are made in a worktree or directly in the clone.
+5. Your profile. An existing profile shows its author and asks whether it is you. Otherwise a new
+   profile is created from the domain content of a profile you choose, and needs at least one of an
+   ORCID iD or a ResearchGate link, checked for format only. With neither, the installation stops.
+6. A reminder that a change in the status of your use must be notified.
+
+The answers are kept in `.claude/local-attestation.json` of the main clone, a gitignored file that
+is asked for again when the licence identifier changes. A scripted run never creates a profile and
+names every switch it is missing:
+
+```powershell
+.\setup.ps1 -NonInteractive -AcceptNoncommercialUse -Basis institution -SubmitsPullRequests no -Profile engineering
+.\install.ps1 -Language fr   # prompts in French instead of English
+```
+
+| Switch | Meaning |
+|---|---|
+| `-AcceptNoncommercialUse` | The declaration of step 2, given in advance |
+| `-Basis <name>` | The basis of use of step 3: `personal` or `institution` (`company` is refused) |
+| `-SubmitsPullRequests <answer>` | The answer of step 4: `yes` or `no` |
+| `-Profile <name>` | A complete existing profile, never a new one |
+| `-Language <code>` | Language of the prompts: `en` (default) or `fr` |
+
+Exit code 2 always means a refusal by design: the declaration was refused, the basis was company, or
+a required item is missing.
+
 `ollama ps` must then show `Forever` in the `UNTIL` column. Restart the daemon with
 `.claude\skills\opt-local-vram-llm\scripts\restart-ollama.ps1`, never by killing `ollama*` by
 name: the model runs in a child process called `llama-server.exe`, which that pattern does not

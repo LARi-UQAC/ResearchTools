@@ -55,6 +55,7 @@ Planned (fields exist in the schema, consumers not wired yet):
 | Field | Planned consumer |
 |---|---|
 | `author.name` / `email` / `institution` / `department` | cover-paper, submit-checker (`author.letter` is wired, see above) |
+| `author.orcid` / `author.researchgate` | the install attestation of the noncommercial-use declaration: at least one of the two is required and the installation stops without one. The format is checked offline only (ORCID: 16 characters with a check digit; ResearchGate: an https URL on `researchgate.net` under `/profile/`), never against the live site |
 | `stats_profile` | extract-statistic (audit + mine) |
 | `course_context` | course authoring (null = none) |
 | `language` | manuscript + response language defaults |

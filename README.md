@@ -173,6 +173,12 @@ Commercial use — any use intended for or directed toward commercial advantage 
 compensation — needs a separate written licensing agreement with the copyright holder
 before use begins. Contact martin_otis@uqac.ca to discuss terms.
 
+At install time the setup scripts ask for a declaration of noncommercial use, the basis of that use
+(personal, institution or company) and an ORCID or ResearchGate link, and they stop without them.
+If the status of your use changes, a notification is mandatory to comply with the licence. That
+notification is the licensor's condition of use, stated here and in the installer, and it is not a
+clause of the PolyForm text. Send it to the contact above.
+
 v0.1.0 and earlier were released under the MIT License; that release is unaffected and
 keeps its original terms. The cut-over to PolyForm Noncommercial took effect in the commit
 that introduced this LICENSE file.

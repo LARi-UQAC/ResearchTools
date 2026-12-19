@@ -23,6 +23,13 @@ remaining fields (`author`, `stats_profile`, `course_context`, `language`) are s
 and will be wired incrementally. Field-by-field spec, fallback rules, and the add-a-profile
 procedure: [profiles/README.md](../../profiles/README.md).
 
+Every profile carries two identity fields under `author`: `orcid` and `researchgate`. At least one
+must be filled, because the install attestation stops without one (see
+[Declare noncommercial use](01-installation.md#declare-noncommercial-use)). Their format is checked
+offline, never against the live site. A user's own profile is created during that attestation, from
+the domain content of a profile they choose, so nobody has to copy `_template.yaml` by hand to get
+started.
+
 ## Environment variables / API keys
 
 Set these at the Windows **User** scope (PowerShell), then restart Claude Code:

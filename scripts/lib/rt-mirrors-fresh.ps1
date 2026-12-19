@@ -5,6 +5,9 @@
 # canonical .claude\ definitions and committed. Editing a canonical file without re-running
 # install.ps1 leaves them stale, and nothing failed until this check existed.
 
+# The record location of the install attestation is asked of the identity library (Issue #137).
+. (Join-Path $PSScriptRoot "rt-identity.ps1")
+
 function Test-RtMirrorsFresh {
     <#
         --------------------------------------------------------------------------
@@ -63,7 +66,13 @@ function Test-RtMirrorsFresh {
             $hashes[$f.FullName.Substring($copy.Length + 1)] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
         }
         $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $copy "install.ps1") -Profile $ProfileName *>&1 | Out-String
+        # A repository that carries the install attestation (Issue #137) needs its record: the
+        # copy has no git folder, so the real record's path is passed and nothing may be asked.
+        $attestArgs = @()
+        if (Test-Path -LiteralPath (Join-Path $Root "scripts\lib\rt-attestation.ps1")) {
+            $attestArgs = @("-NonInteractive", "-AttestationRecord", (Get-RtAttestationRecordPath -RepoRoot $Root))
+        }
+        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $copy "install.ps1") -Profile $ProfileName @attestArgs *>&1 | Out-String
         $code = $LASTEXITCODE
         $ErrorActionPreference = $prev
         if ($code -ne 0) {

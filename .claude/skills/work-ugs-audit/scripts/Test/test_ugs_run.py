@@ -710,7 +710,9 @@ class TestRevisionLoop(TestRunReport):
                                                      encoding="utf-8")
         (self.previous / "figure_check.json").write_text(json.dumps({"complete": True, "counts": {"not_run": 0}}), encoding="utf-8")
         if with_review:
-            (self.previous / "review.json").write_text(json.dumps({"counts": {"not_run": 0, "confirmed": 2}}), encoding="utf-8")
+            (self.previous / "review.json").write_text(json.dumps(
+                {"counts": {"not_run": 0, "confirmed": 2}, "items": {"I01": {"status": "done", "fingerprint": "loop1"}}}),
+                encoding="utf-8")
 
     def test_loop_2_revises_instead_of_grading_again(self):
         audited = dict(REVISED, items=[dict(REVISED["items"][0], audit="agree")])
@@ -761,14 +763,45 @@ class TestRevisionLoop(TestRunReport):
         self.carried_files()
         with self.steps() as m, self.revision():
             result = self.run_it(loop=2)
-        self.assertEqual((m["language"].call_count, m["figures"].call_count, m["review"].call_count), (0, 0, 0))
+        # The review is not carried: it is computed from the grade records, which loop 2 changes (code review 2026-12-19).
+        self.assertEqual((m["language"].call_count, m["figures"].call_count, m["review"].call_count), (0, 0, 1))
         self.assertEqual(result["steps"]["language"], "done")
         for name in ("language.json", "figures.json", "figure_check.json", "review.json"):
             self.assertTrue((self.work_dir / "loop-2" / "R01" / name).is_file(), name)
         text = self.ledger()
         self.assertIn("- [x] language - carried", text)
         self.assertIn("- [x] figures - carried", text)
-        self.assertIn("- [x] review - carried", text)
+        self.assertNotIn("review - carried", text)
+        self.assertIn("- [x] review - problems=0", text)
+
+    def test_the_review_of_loop_1_only_starts_the_review_of_loop_2(self):
+        """Its units keep their fingerprints, so an unchanged unit is not asked again and a changed grade record is."""
+        self.carried_files()
+        with self.steps() as m, self.revision():
+            self.run_it(loop=2)
+        started_from = m["review"].call_args.args[16]
+        self.assertEqual(started_from["items"]["I01"]["fingerprint"], "loop1")
+
+    def test_a_review_already_begun_in_loop_2_is_not_overwritten_by_the_seed(self):
+        self.carried_files()
+        folder = self.work_dir / "loop-2" / "R01"
+        folder.mkdir(parents=True)
+        (folder / "review.json").write_text(json.dumps({"items": {"I01": {"status": "done", "fingerprint": "loop2"}}}), encoding="utf-8")
+        with self.steps() as m, self.revision():
+            self.run_it(loop=2)
+        self.assertEqual(m["review"].call_args.args[16]["items"]["I01"]["fingerprint"], "loop2")
+
+    def test_a_preparation_newer_than_the_language_of_loop_1_is_not_carried(self):
+        """prepare --only rewrites the page texts and report_meta.json: a language judged on the old pages is judged again."""
+        self.carried_files()
+        meta = self.work_dir / "R01" / "report_meta.json"
+        meta.write_text(json.dumps({"language": "fr", "excluded_pages": [], "front_roles": {"body_start": 1}}), encoding="utf-8")
+        newer = (self.previous / "language.json").stat().st_mtime + 100
+        os.utime(meta, (newer, newer))
+        with self.steps() as m, self.revision():
+            self.run_it(loop=2)
+        self.assertEqual(m["language"].call_count, 1)
+        self.assertEqual(m["figures"].call_count, 0)
 
     def test_an_element_list_newer_than_the_figures_of_loop_1_is_not_carried(self):
         self.carried_files()
@@ -789,18 +822,12 @@ class TestRevisionLoop(TestRunReport):
             self.run_it(loop=2)
         self.assertEqual(m["figures"].call_count, 1)
 
-    def test_a_review_with_pages_not_run_is_not_carried(self):
-        self.carried_files()
-        (self.previous / "review.json").write_text(json.dumps({"counts": {"not_run": 1, "confirmed": 0}}), encoding="utf-8")
-        with self.steps() as m, self.revision():
-            self.run_it(loop=2)
-        self.assertEqual(m["review"].call_count, 1)
-
     def test_nothing_is_carried_in_loop_1_or_when_the_revision_is_off(self):
         self.carried_files()
         with self.steps() as m, self.revision(enabled=False):
             self.run_it(loop=2)
         self.assertEqual((m["language"].call_count, m["figures"].call_count, m["review"].call_count), (1, 1, 1))
+        self.assertFalse((self.work_dir / "loop-2" / "R01" / "review.json").is_file())  # no seed either
 
 
 # TestRevisionLoop reuses the fixtures of TestRunReport; its inherited tests are not run again here.

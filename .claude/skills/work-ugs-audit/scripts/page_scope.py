@@ -19,6 +19,8 @@ import ugs_language
 
 NO_CONTENT_REASON = "owner_no_content"
 RANGE_RE = re.compile(r"^(\d+)(?:-(\d+))?$")
+# A live loop folder is `loop-N`; `loop-N.reopened` holds what `reopen` moved aside and is never rewritten (ugs_driver.cmd_reopen).
+LOOP_DIR_RE = re.compile(r"^loop-\d+$")
 
 
 class PageScopeError(ValueError):
@@ -93,7 +95,7 @@ def mark_no_content(work: Path, report_id: str, pages: List[int], dry_run: bool 
         meta["excluded_pages"] = list(meta.get("excluded_pages", [])) + [{"page": page, "reason": NO_CONTENT_REASON} for page in new]
         _write_json(meta_path, meta)
     wanted = set(pages)
-    for loop_dir in sorted(work.glob(f"loop-*/{report_id}")):
+    for loop_dir in sorted(path for path in work.glob(f"loop-*/{report_id}") if LOOP_DIR_RE.match(path.parent.name)):
         language_path = loop_dir / "language.json"
         if language_path.is_file():
             data = json.loads(language_path.read_text(encoding="utf-8"))

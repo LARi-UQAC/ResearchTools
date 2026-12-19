@@ -1057,6 +1057,15 @@ class PageRolesCallTests(unittest.TestCase):
         code, lines, _ = TestUgsDriver.prepare(self)
         self.assertNotIn("page_roles", lines[0])
 
+    def test_a_missing_setting_of_the_check_is_a_refusal_naming_it_not_a_traceback(self):
+        # code review 2026-12-19: page_roles_check.read_settings raises ValueError (R3), which only DriverError was caught for
+        self.add_reports([9])
+        bad = ValueError("page_roles_check.dpi is missing from ugs_config.json")
+        with patch.object(ugs_driver, "_page_roles_call", side_effect=bad):
+            code, lines, _ = TestUgsDriver.prepare(self)
+        self.assertEqual(code, ugs_driver.EXIT_REFUSAL)
+        self.assertIn("page_roles_check.dpi", lines[-1]["error"])
+
 
 class RunProbesBeforeItReadsTheVerdictTests(unittest.TestCase):
     """The first run of a fresh work folder probes the vision role, and the same run then uses the verdict it wrote

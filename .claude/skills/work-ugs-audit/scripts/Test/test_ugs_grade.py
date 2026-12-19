@@ -1,16 +1,20 @@
 import json
 import sys
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
 # Put the parent folder of the test folder on sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from ugs_config import default_path
 from ugs_grade import (
     normalize_rubric,
     grade_item,
     grade_report,
+    read_grade_step,
+    verdict_key,
 )
 from ugs_text import StepContext
 import ugs_bridge
@@ -678,6 +682,36 @@ class TestReferenceElementsAreJudgedByScript(unittest.TestCase):
         answer = _rated([{"element": "Schéma clair", "verdict": "absent"}])
         result = grade_item(self.item, pages, FakeCall([answer, answer]), self.ctx, self.language, "")
         self.assertEqual(result["elements"][0]["tier"], None)
+
+
+class TestVerdictKey(unittest.TestCase):
+    """The one comparison of a grade record that a revision and an arbitration share (code review 2026-12-19: it was written
+    twice, with the rounding as a literal; it now rounds to the score step of the configuration)."""
+
+    def record(self, score, *verdicts, effective=None):
+        elements = [{"element": f"e{n}", "verdict": v} for n, v in enumerate(verdicts)]
+        if effective:
+            elements[0]["effective"] = effective
+        return {"score": score, "elements": elements}
+
+    def test_scores_within_one_step_and_the_same_verdicts_in_any_order_are_equal(self):
+        step = Decimal("0.001")
+        self.assertEqual(verdict_key(self.record(5.0004, "present", "absent"), step),
+                         verdict_key(self.record(5.0, "absent", "present"), step))
+
+    def test_a_score_a_step_apart_or_another_verdict_is_different(self):
+        step = Decimal("0.001")
+        self.assertNotEqual(verdict_key(self.record(5.002, "present"), step), verdict_key(self.record(5.0, "present"), step))
+        self.assertNotEqual(verdict_key(self.record(5.0, "present"), step), verdict_key(self.record(5.0, "partial"), step))
+
+    def test_the_verified_verdict_wins_over_the_model_verdict(self):
+        step = Decimal("0.001")
+        self.assertEqual(verdict_key(self.record(5.0, "present", effective="absent"), step),
+                         verdict_key(self.record(5.0, "absent"), step))
+
+    def test_the_step_comes_from_the_configuration_when_none_is_given(self):
+        self.assertEqual(verdict_key(self.record(5.0, "present")),
+                         verdict_key(self.record(5.0, "present"), read_grade_step(default_path())))
 
 
 if __name__ == "__main__":

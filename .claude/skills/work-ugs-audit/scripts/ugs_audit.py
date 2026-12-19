@@ -18,7 +18,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from ugs_text import StepContext, PromptError, fill, page_blocks, select_pages
 from ugs_bridge import NotRun
-from ugs_grade import VERDICTS, grade_item, note_from_verdicts
+from ugs_grade import VERDICTS, grade_item, note_from_verdicts, verdict_key
 import ugs_sections
 from rubric_split import item_prompt_text
 
@@ -451,11 +451,6 @@ def arbitrate_item(item: dict, record: dict, audit_result: dict, pages: List[str
                       prompt_name=ARBITRATE_PROMPT)
 
 
-def _verdict_key(record: dict) -> tuple:
-    """What an arbitration can change: the score and the verdicts of the elements, in no particular order."""
-    return (round(float(record.get("score") or 0), 3), tuple(sorted(str(_effective(e)) for e in record.get("elements") or [])))
-
-
 def _finish_arbitration(record: dict, decided: dict, audit_result: dict, item: dict) -> dict:
     """
     --------------------------------------------------------------------------
@@ -485,7 +480,7 @@ def _finish_arbitration(record: dict, decided: dict, audit_result: dict, item: d
     auditor = audit_result.get("elements")
     agrees = bool(auditor) and sorted(str(_effective(e)) for e in final.get("elements") or []) == sorted(auditor)
     new_record = _with_note(_unflagged(final), audit_result, item)
-    new_record["arbitration"] = "changed" if _verdict_key(final) != _verdict_key(record) else "maintained"
+    new_record["arbitration"] = "changed" if verdict_key(final) != verdict_key(record) else "maintained"
     new_record["audit_fingerprint"] = audit_fingerprint(final)
     new_record["audit_pages_sent"] = audit_result["pages_sent"]
     if agrees:

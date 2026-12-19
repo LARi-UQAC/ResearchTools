@@ -600,9 +600,13 @@ def cmd_prepare(args, call, window, count) -> int:
     if args.dry_run:
         _emit({"dry_run": True, "step": "prepare", "reports": len([p for p in reports.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"])})
         return EXIT_OK
+    only = [part.strip() for part in args.only.split(",") if part.strip()] if getattr(args, "only", None) else None
     try:
-        only = [part.strip() for part in args.only.split(",") if part.strip()] if getattr(args, "only", None) else None
-        results = report_prepare.prepare(reports, work, page_roles_call=_page_roles_call(config, work, call), only=only)
+        roles_call = _page_roles_call(config, work, call)
+    except ValueError as error:  # a missing or malformed page_roles_check or image setting names its key (R3)
+        raise DriverError(str(error)) from None
+    try:
+        results = report_prepare.prepare(reports, work, page_roles_call=roles_call, only=only)
     except (report_prepare.PrepareError, TablesError) as error:  # TablesError names the missing key (R3)
         raise DriverError(str(error)) from None
     work.mkdir(parents=True, exist_ok=True)

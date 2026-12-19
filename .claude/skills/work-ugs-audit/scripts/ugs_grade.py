@@ -223,6 +223,25 @@ def read_grade_step(path: Path) -> Decimal:
     return Decimal(str(value))
 
 
+def verdict_key(record: dict, step: Optional[Decimal] = None) -> Tuple[int, Tuple[str, ...]]:
+    """
+    Purpose: Reduce a grade record to what a revision or an arbitration can change, so two records compare equal exactly when
+        neither the score (to the score step) nor any verdict differs (code review 2026-12-19: this was written twice, with
+        the rounding as a literal).
+    Inputs:
+        record: dict - A grade record with `score` and `elements` (each with `effective`, else `verdict`).
+        step: Decimal | None - The score step in points; None reads grade.score_step of the UGS configuration.
+    Outputs:
+        tuple - (the score in whole steps, the sorted verdicts of the elements).
+    Raises:
+        ValueError: As read_grade_step, when step is None and the configuration has no valid score step.
+    """
+    step = read_grade_step(default_path()) if step is None else step
+    score = Decimal(str(record.get("score") or 0))
+    verdicts = (str(element.get("effective", element.get("verdict"))) for element in record.get("elements") or [])
+    return int((score / step).to_integral_value(rounding=ROUND_HALF_UP)), tuple(sorted(verdicts))
+
+
 def read_max_elements(path: Path) -> int:
     """
     Purpose: Read the cap on the elements verified in one item (review round 2, item 3, grade.max_elements).

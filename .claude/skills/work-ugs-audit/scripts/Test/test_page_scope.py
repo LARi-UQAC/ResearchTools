@@ -88,6 +88,16 @@ class MarkNoContentTests(unittest.TestCase):
         self.assertEqual((again["excluded"], again["language_pages"]), (0, 1))
         self.assertNotIn("9", language["pages"])
 
+    def test_a_loop_folder_moved_aside_by_reopen_is_never_rewritten(self):
+        # code review 2026-12-19: `loop-*/R01` also matched `loop-1.reopened/R01`, which `reopen` keeps untouched on purpose
+        aside = self.tmp / "loop-1.reopened" / "R01"
+        write(aside / "language.json", {"annotations": [], "rejected": 0, "not_run": [], "pages": {
+            "9": {"annotations": [{"page": 9, "code": "O", "quote": "x"}], "rejected": 0, "not_run": False}}})
+        before = (aside / "language.json").read_text(encoding="utf-8")
+        result = page_scope.mark_no_content(self.tmp, "R01", [9])
+        self.assertEqual((aside / "language.json").read_text(encoding="utf-8"), before)
+        self.assertEqual(result["language_pages"], 1)  # the one of loop-1 only
+
     def test_a_report_with_no_metadata_is_refused(self):
         with self.assertRaises(page_coverage.CoverageError):
             page_scope.mark_no_content(self.tmp, "R09", [3])

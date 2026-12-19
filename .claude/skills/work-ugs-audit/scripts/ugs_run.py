@@ -613,8 +613,11 @@ def _step_revise(job: _Job) -> str:
 
 
 CARRIED = "carried"
-CARRY_FILES = {"language": ("language.json", "language_count.json"), "figures": ("figures.json", "figure_check.json"),
-               "review": (review_step.STATE_NAME,)}
+# The review is not here: it is computed from the grade records, which a revision changes, so it is seeded (_seed_review), not carried.
+CARRY_FILES = {"language": ("language.json", "language_count.json"), "figures": ("figures.json", "figure_check.json")}
+# The prepared file of the report a carried step must be newer than: the page texts and roles live in the metadata file written
+# last by the preparation (the language is judged on them), the pictures in the element list.
+CARRY_FRESH_AGAINST = {"language": META_NAME_KEY, "figures": ELEMENTS_NAME_KEY}
 
 
 def _previous_complete(step: str, previous: Path) -> bool:
@@ -622,29 +625,58 @@ def _previous_complete(step: str, previous: Path) -> bool:
     try:
         if step == "language":
             return not json.loads((previous / "language.json").read_text(encoding="utf-8")).get("not_run")
-        if step == "figures":
-            check = json.loads((previous / "figure_check.json").read_text(encoding="utf-8"))
-            return bool(check.get("complete")) and (previous / "figures.json").is_file()
-        return json.loads((previous / review_step.STATE_NAME).read_text(encoding="utf-8"))["counts"]["not_run"] == 0
+        check = json.loads((previous / "figure_check.json").read_text(encoding="utf-8"))
+        return bool(check.get("complete")) and (previous / "figures.json").is_file()
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def _seed_review(job: _Job) -> bool:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Start the review of a revising loop from the review state of the previous loop (code review, 2026-12-19). The review
+        reads the grade records, so it is never carried as a result: it runs, and the fingerprint of each saved unit decides
+        what is asked again, so a unit whose item, pages and elements did not change costs no model call and a changed grade
+        record is reviewed again.
+
+    Inputs:
+        job (_Job): the shared state.
+
+    Outputs:
+        bool: True when the previous state was copied; False when the loop does not revise, the previous loop has no review
+            state or this loop already began its own (an interrupted run keeps its units).
+
+    Raises:
+        None.
+    --------------------------------------------------------------------------
+    """
+    if not _revision_applies(job):
+        return False
+    source = _previous_dir(job) / review_step.STATE_NAME
+    target = job.loop_dir / review_step.STATE_NAME
+    if target.exists() or not source.is_file():
+        return False
+    shutil.copyfile(source, target)
+    return True
 
 
 def _carry_over(job: _Job, step: str) -> bool:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Carry the finished output of a step over from the previous loop (plan 48): the language, figures and review
-        results do not depend on the grade, so a revision does not run them again. The ledger lines of the step are marked
-        done with the note `carried`.
+        Carry the finished output of a step over from the previous loop (plan 48): the language and figures results do not
+        depend on the grade, so a revision does not run them again. The ledger lines of the step are marked done with the
+        note `carried`. The review does depend on the grade and is seeded instead (_seed_review).
 
     Details:
-        Carried only when the loop revises, the previous output is complete, and, for the figures and the review, the
-        element list is not newer than the main output of the step (a report prepared again must be judged again).
+        Carried only when the loop revises, the previous output is complete, and the prepared file the step depends on is
+        not newer than the main output of the step (CARRY_FRESH_AGAINST: a report prepared again, by `prepare --only`, must
+        be judged again).
 
     Inputs:
         job (_Job): the shared state.
-        step (str): `language`, `figures` or `review`.
+        step (str): `language` or `figures`.
 
     Outputs:
         bool: True when the files were copied and the lines marked; False when the step must run.
@@ -659,11 +691,10 @@ def _carry_over(job: _Job, step: str) -> bool:
     if not _previous_complete(step, previous):
         return False
     files = [previous / name for name in CARRY_FILES[step] if (previous / name).is_file()]
-    if step != "language":
-        elements = job.work_dir / job.report_id / load_config(default_config_path())[ELEMENTS_NAME_KEY]
-        # The main output is written last (the figure check adds pictures to the element list before the figures are judged).
-        if elements.exists() and elements.stat().st_mtime > files[0].stat().st_mtime:
-            return False
+    prepared = job.work_dir / job.report_id / load_config(default_config_path())[CARRY_FRESH_AGAINST[step]]
+    # The main output is written last (the figure check adds pictures to the element list before the figures are judged).
+    if prepared.exists() and prepared.stat().st_mtime > files[0].stat().st_mtime:
+        return False
     for path in files:
         shutil.copyfile(path, job.loop_dir / path.name)
     if step == "figures":
@@ -920,8 +951,7 @@ def _step_review(job: _Job) -> str:
         unit the model could not answer blocks the line with its count.
     """
     write(job.ledger_path, add_step_line(read(job.ledger_path), job.report_id, "review", "assemble"))
-    if _carry_over(job, "review"):
-        return "done"
+    _seed_review(job)
     state_path = job.loop_dir / review_step.STATE_NAME
     report_dir = job.work_dir / job.report_id
     elements_path = report_dir / load_config(default_config_path())[ELEMENTS_NAME_KEY]

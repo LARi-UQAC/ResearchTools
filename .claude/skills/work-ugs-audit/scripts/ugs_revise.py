@@ -15,7 +15,7 @@ import batch_stats
 import ugs_ask
 import ugs_config
 from ugs_bridge import NotRun
-from ugs_grade import _item_text, grade_item  # _item_text: the item as the grade prompt prints it
+from ugs_grade import _item_text, grade_item, verdict_key  # _item_text: the item as the grade prompt prints it
 from ugs_text import PromptError, StepContext, fill, page_blocks
 
 SETTING_KEYS = {"enabled": "revise.enabled", "page_margin": "revise.page_margin",
@@ -297,6 +297,13 @@ def _picture_validator(count: int, kinds: List[str]) -> Callable[[Any], Tuple[An
     --------------------------------------------------------------------------
     """
     def validate(answer: Any) -> Tuple[Any, Optional[str]]:
+        """
+        Purpose: Check one answer of the picture-description call against the page's picture count and the kind list.
+        Inputs:
+            answer (Any): the parsed model answer.
+        Outputs:
+            tuple: (the cleaned entries, None) when valid, (None, a fault sentence for the retry) when not.
+        """
         if not isinstance(answer, dict) or not isinstance(answer.get("pictures"), list):
             return None, "the answer needs a list `pictures`"
         entries = answer["pictures"]
@@ -402,11 +409,6 @@ def _effective(element: dict) -> str:
     return element.get("effective", element.get("verdict"))
 
 
-def _signature(record: dict) -> Tuple[float, Tuple[str, ...]]:
-    """What a revision can change: the score and the verdicts of the elements, in no particular order."""
-    return (round(float(record.get("score") or 0), 3), tuple(sorted(str(_effective(e)) for e in record.get("elements") or [])))
-
-
 def _earlier_grade_text(record: dict, item: dict) -> str:
     """The earlier grade of one item as the reviser reads it: score over maximum and one line per element."""
     if record.get("status") != "rated":
@@ -484,6 +486,13 @@ def revise_item(item: dict, record: dict, pages: List[str], section_pages: List[
             raise
 
     def ask(window: List[int]) -> dict:
+        """
+        Purpose: Grade the item once more with the revise prompt, over a window of pages.
+        Inputs:
+            window (List[int]): the 1-based page numbers the grader reads.
+        Outputs:
+            dict: the grade record (status `rated` or `not_run`).
+        """
         return grade_item(item, pages, call, ctx, language, full_note, report_id, section_pages=window,
                           prompt_name=REVISE_PROMPT)
 
@@ -500,7 +509,7 @@ def revise_item(item: dict, record: dict, pages: List[str], section_pages: List[
             wider = ask(widest)
             if wider.get("status") == "rated" and float(wider.get("score") or 0) > float(chosen.get("score") or 0):
                 chosen, chosen_pass = wider, 2
-    if _signature(chosen) == _signature(record):
+    if verdict_key(chosen) == verdict_key(record):
         return _kept(record, "unchanged")
     result = dict(chosen)
     result["revision"] = "revised"

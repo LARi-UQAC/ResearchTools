@@ -369,8 +369,12 @@ every item again with a neutral note reproduces the same verdicts, so from loop 
   report meets the minimum.
 - A changed record keeps the loop 1 record under `revised_from` (`revision` is `revised`, `unchanged` or `skipped`, `revision_pass` 1
   or 2). The audit step validates a revised record on the pages the reviser read and arbitrates a disagreement as above.
-- The language, figures and review outputs of the previous loop are carried over (ledger note `carried`) when they are complete
-  and the element list is not newer than them. A report prepared again (`prepare --only`) is therefore judged again.
+- The language and figures outputs of the previous loop are carried over (ledger note `carried`) when they are complete and the
+  prepared file they depend on is not newer than them (`report_meta.json` for the language, the element list for the figures). A
+  report prepared again (`prepare --only`) is therefore judged again.
+- The review is never carried, because it is computed from the grade records that a revision changes. The review state of the
+  previous loop only seeds it, and the fingerprint of each unit decides what is asked again: a unit whose item, pages and elements
+  did not change costs no model call, a changed grade record is reviewed again.
 - The loop 2 run of a corrected method starts from `reopen` for the reports already run the old way.
 
 Not proven here (R15): that the revision raises a real batch into its bands; the real check is the corrected loop 2 of the batch.

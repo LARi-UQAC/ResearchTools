@@ -208,8 +208,9 @@ def refusal_message(rel, header, reason=""):
     head = (f"[LICENSE HEADER GUARD] Write refused: {rel} is a new file with no valid licence header (R40).\n"
             + (reason + "\n" if reason else "")
             + "Put exactly this header at the top of the content, except after a shebang, an encoding line, a #Requires\n"
-            "line or a doctype when the file starts with one, and AFTER the closing --- of a YAML front matter\n"
-            "(a header before the front matter breaks it), then write the file again:")
+            "line or a doctype when the file starts with one, AFTER the closing --- of a YAML front matter\n"
+            "(a header before the front matter breaks it) and AFTER the first title line `# ...` of a Markdown\n"
+            "file with no front matter (a command takes that line as its description), then write the file again:")
     tail = ("The identifier comes from LICENSE, the author from the profile named in\n"
             ".claude/local-attestation.json. Check the whole tree with\n"
             "  python scripts/docs/license_header.py --check\n"

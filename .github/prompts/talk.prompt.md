@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-08-14
 -->
 
-
 Build the presentation for an accepted paper: a deck on the lab gabarit with timed speaker notes, in PowerPoint, LaTeX Beamer, or a self-contained web page, plus the projector-grade figures and the printable PDF.
 
 ```

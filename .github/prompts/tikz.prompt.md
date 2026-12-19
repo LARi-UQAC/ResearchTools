@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-06-11
 -->
 
-
 Validate the provided TikZ code or the .tikz/.tex file open in the IDE with the `figure-review` skill. The rules are
 not kept here: read `.claude/skills/figure-review/assets/figure_criteria.json` and judge every criterion whose
 `applies_to` contains `tikz` (`tikz_node_line_breaks`, `tikz_backgrounds_scaling`, `tikz_arrows_clear_of_shapes`,

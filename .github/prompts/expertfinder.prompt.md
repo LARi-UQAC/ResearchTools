@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-10-08
 -->
 
-
 Find university professors closest to a set of expertise keywords, via the
 `professor-expertise-finder` agent and skill.
 

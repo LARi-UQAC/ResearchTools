@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-09-26
 -->
 
-
 Thin wrapper over the `opt-local-stt-vram` skill. Read
 `.claude/skills/opt-local-stt-vram/SKILL.md` first, then follow it exactly.
 

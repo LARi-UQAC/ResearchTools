@@ -9,7 +9,6 @@ SPDX-FileContributor: Jean d'Amour Umuhoza
 Created: 2026-08-31
 -->
 
-
 Thin wrapper over the `form-service` skill. Read
 `.claude/skills/form-service/SKILL.md` and follow its workflow.
 

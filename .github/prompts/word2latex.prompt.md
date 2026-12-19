@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-06-11
 -->
 
-
 Convert a Word `.docx` gabarit into a LaTeX source that renders identically: Arial font, full-grid tables, centered sections, landscape pages on Legal paper when needed, first-page banner, header/footer.
 
 Procedure:

@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-07-21
 -->
 
-
 Generate a supervisor letter in LaTeX -> PDF, signed by the active profile's
 author. Read the skill at
 `.claude/skills/recommendation-letter/SKILL.md` and follow its workflow.

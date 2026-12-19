@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-06-11
 -->
 
-
 Run the tests for the active project following the procedure in `.claude/rules/testing.md`.
 
 Steps:

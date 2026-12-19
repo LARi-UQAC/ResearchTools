@@ -1,11 +1,10 @@
+# Run the bounded develop-and-improve loop
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-07-17
 -->
-
-# Run the bounded develop-and-improve loop
 
 Develop one feature through a design -> plan -> code -> comment -> test -> review -> score ->
 correct loop that stops on a quality gate or on a bound the owner declared. Thin wrapper over

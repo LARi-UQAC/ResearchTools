@@ -308,7 +308,8 @@ def insert_position(text: str, kind: str) -> int:
     Outputs:
         int: the offset after a shebang, a Python encoding cookie (first two lines only),
         PowerShell #Requires lines, Dockerfile parser directives, the closing --- line of
-        YAML front matter (html kind), or a doctype line. 0 when nothing leads.
+        YAML front matter (html kind), a doctype line, or the title line of a Markdown file with no
+        front matter (html kind, first line `# `). 0 when nothing leads.
     --------------------------------------------------------------------------
     """
     lines = _lines_of(text)
@@ -321,6 +322,10 @@ def insert_position(text: str, kind: str) -> int:
                     return closing[2]
             return 0
         if _DOCTYPE.match(lines[0][3]):
+            return lines[0][2]
+        if lines[0][3].startswith("# "):
+            # A file with no front matter whose first line is a title: Claude Code reads that line as the
+            # description of a command (Issue 143), so the header goes below the title.
             return lines[0][2]
         return 0
     position = 0

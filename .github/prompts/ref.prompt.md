@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-06-11
 -->
 
-
 Format, verify, or find the following academic reference per LAR.i / UQAC requirements.
 
 **Accepted publishers only**: IEEE, Springer, Elsevier, Taylor & Francis, Cambridge, Wiley, IET, IOP, ACM, MDPI, ASME, ACME, BioMed Central (BMC).

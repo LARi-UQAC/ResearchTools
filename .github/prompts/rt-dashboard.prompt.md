@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-08-31
 -->
 
-
 Thin wrapper over the `rt-observe` skill's launcher. Read
 `.claude/skills/rt-observe/SKILL.md` first, then follow it exactly.
 

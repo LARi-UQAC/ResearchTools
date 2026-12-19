@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-09-25
 -->
 
-
 Draft, refresh, or tailor the narrative "CV descriptif" to a grant competition, via the
 `narrative-cv-writer` agent and the `narrative-cv` skill.
 

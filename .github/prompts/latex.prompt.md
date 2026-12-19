@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-06-11
 -->
 
-
 Diagnose and fix the LaTeX problem described or visible in the file open in the IDE.
 
 Procedure:

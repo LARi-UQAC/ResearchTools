@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-06-11
 -->
 
-
 Generate or update documentation for: the file(s) or topic given after the command in the chat message (if none was given, use the file currently open in the editor)
 
 Read `.claude/rules/code-style.md` if present, then apply the project conventions:

@@ -1,11 +1,10 @@
+# WordPress portfolio migration (CIHR XML -> WordPress)
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-10-02
 -->
-
-# WordPress portfolio migration (CIHR XML -> WordPress)
 
 Migrate a researcher's final CIHR / Canadian Common CV XML export into their WordPress
 portfolio, once, via the `wp-portfolio-agent` agent and the `wp-portfolio-sync` skill.

@@ -9,7 +9,6 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-10-02
 -->
 
-
 Migrate a researcher's final CIHR / Canadian Common CV XML export into their WordPress
 portfolio, once, via the `wp-portfolio-agent` agent and the `wp-portfolio-sync` skill.
 

@@ -1,11 +1,10 @@
+# Finish a branch
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-11-04
 -->
-
-# Finish a branch
 
 Use the `finish-branch` skill with `$ARGUMENTS` as the branch name (for example
 `feat/my-change`). With no argument, ask which branch.

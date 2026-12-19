@@ -1,2 +1,10 @@
 # Default owner for everything not matched below.
 * @LARi-UQAC
+
+# The files that decide whether a file carries the licence header: a change to one of them
+# is reviewed by the owner, because it can weaken the check for every later pull request.
+/.github/workflows/ @LARi-UQAC
+/scripts/docs/license_header*.py @LARi-UQAC
+/scripts/docs/license-header.json @LARi-UQAC
+/LICENSE @LARi-UQAC
+/.claude/hooks/ @LARi-UQAC

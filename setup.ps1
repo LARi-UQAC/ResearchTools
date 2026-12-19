@@ -65,6 +65,13 @@
                               -RunSuite answers the suite question. Use -Preview first:
                               links and sync run as WhatIf, install.ps1 and the suite
                               are skipped, nothing is written.
+        -AcceptNoncommercialUse, -Basis <personal|institution>, -SubmitsPullRequests <yes|no>, -Language <en|fr>
+                           -> the declaration of noncommercial use that every run makes first
+                              (scripts\lib\rt-attestation.ps1). Silent when a valid record exists
+                              in the main clone (.claude\local-attestation.json, gitignored).
+                              A non-interactive run needs the first three switches and a complete
+                              -Profile (an author with an ORCID or ResearchGate link), else it
+                              exits 2 naming the missing item. -Basis company exits 2.
         -All               -> config generation + junctions + tools, plus the daemon
                               WHEN a vault is configured; with no vault it is skipped
                               with a stated reason, since a login daemon with no vault

@@ -61,6 +61,10 @@
     .\install.ps1 -Personal   # also copy Copilot agents to ~/.copilot/agents
                                      # (available in every project via Copilot CLI)
     .\install.ps1 -Profile cosmetic   # select the active domain profile
+    .\install.ps1 -Profile jane-wick -AcceptNoncommercialUse -Basis institution -SubmitsPullRequests no -NonInteractive
+                                     # the install attestation (scripts\lib\rt-attestation.ps1) runs first and
+                                     # is silent when .claude\local-attestation.json of the main clone is valid;
+                                     # a non-interactive run needs these answers and a complete profile, else exit 2
     .\install.ps1 -Manifest           # also write .rt-mirrors.json (verdicts + policy hash)
 #>
 param(

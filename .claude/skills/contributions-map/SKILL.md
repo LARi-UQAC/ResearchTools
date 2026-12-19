@@ -107,15 +107,20 @@ reading aid, not a calibrated measure of scientific proximity.
 - `<basename>_research_map.tex` — TikZ fragment produced from the
   `.drawio` by the existing `drawio2tikz` skill (see
   `references/drawio2tikz-usage.md`). Label `fig:research-map`.
-- `<basename>_uncovered_futurework.json` + `.md` — the uncovered future
-  works ranked by Pareto value (`impact / effort`, the existing
-  `extract-futureworks` rule, recurrence-weighted), with citekey,
-  verbatim statement, effort, impact, recurrence and partial
-  candidates (near misses: papers checked whose overlap stayed below
-  the threshold). This file is a handoff to the hypothesis-design agent
-  (ResearchTools issue #113): no hypothesis, objective or methodology is
-  formulated here. `unjudgeable` items are listed separately, never
-  ranked.
+- `<basename>_uncovered_futurework.json` + `.md` — the OPEN future works
+  (`uncovered` and `partially-covered`, the Step 9f rule) ranked by one
+  rule held in `scripts/map_config.json`: Pareto front layer first (no other
+  open item beats it on low effort and high impact), then `impact / effort`
+  times the recurrence multiplier, then `fw_id`. Each row carries citekey,
+  verbatim statement, status, covering paper and the agent's reason, effort,
+  impact, recurrence, partial candidates (near misses under the threshold),
+  and a confidence (`low` when readable later papers were not all checked or
+  when no later paper exists in the corpus). Items with no rating are listed
+  apart in `unrated`, never defaulted, and `unjudgeable` ones apart, never
+  ranked. The JSON is an object with a `schema_version`: it is the versioned
+  ENTRY POINT of the hypothesis-design agent (ResearchTools issue #113), see
+  `references/handoff-contract.md`. No hypothesis, objective or methodology
+  is formulated here.
 
 An optional VOSviewer export (`.net` co-occurrence file) is documented
 in `references/map-protocol.md` but not shipped as code.
@@ -126,18 +131,42 @@ Drive the Python API from the skill's `scripts/` directory, in order:
 
 ```python
 from merge_inputs import Load_Corpus
-from coverage import Match_Coverage, Build_Coverage_Table
+from coverage import Apply_Judgements, Match_Coverage, Build_Coverage_Table
 from axes import Compute_Layout
 from render_map import Write_All_Outputs
 from rank_uncovered import Rank_Uncovered
 
 corpus = Load_Corpus("refs/review_corpus_futurework.json",
                      "refs/contributions.json", "refs/review.bib")
-coverage = Match_Coverage(corpus)
+proposed = Match_Coverage(corpus)          # candidates only, with evidence
+# The agent judges each future work: {fw_id: {"status", "covering_citekey", "reason"}}
+coverage = Apply_Judgements(corpus, proposed, judgements)
 layout = Compute_Layout(corpus, coverage)
 Write_All_Outputs(corpus, coverage, layout, "review", "out/")
 Rank_Uncovered(corpus, coverage, "review", "out/")
 ```
+
+`Match_Coverage` keeps its candidate evidence (`considered_candidates`,
+`unchecked_citekeys`, `checked_count`) even when it proposes `unjudgeable`
+because the source paper has no readable entry, so the agent can override with
+the evidence in hand. `Apply_Judgements` is the one place where a decision
+enters: it returns new rows with the final status, covering paper and reason,
+and raises a `ValueError` naming the future work for a missing, unknown or
+unreasoned judgement, a covering paper absent from the corpus, the future
+work's own paper, or one that is not strictly later (`covered`).
+
+The decision values (overlap thresholds, recurrence bonus, rating range, the
+statuses that count as open, the hand-off schema version) are in
+`scripts/map_config.json` with their unit and provenance; a missing key is an
+error naming the key and the file. Measured 2026-12-19 on a real corpus of 11
+future works: the coverage threshold is insensitive from 0.20 to 0.60, and the
+agent overrode the `unjudgeable` proposal 8 times, which is why the evidence
+above is now kept.
+
+`python scripts/rank_uncovered.py rank --fw <basename>_corpus_futurework.json
+--out ranking.json` applies the same ranking rule to the rows of
+`extract-futureworks` before any coverage exists (its Step 4). Exit 0 on
+success, 2 on a refusal with nothing written.
 
 `Write_All_Outputs(..., covering=None)` accepts an optional mapping from a
 future-work id to the id of the contribution sentence that covers it. Pass it
@@ -154,6 +183,16 @@ or earlier (partially-covered), or has no single matching edge.
 Then judge the candidate pairs, name the axes, and write the review
 prose (including the two sentences that cite Figure `fig:research-map`,
 per the `scientific-writing` float rules).
+
+## Entry point for the hypothesis skill (Issue 113)
+
+The hypothesis-design skill starts from `<basename>_uncovered_futurework.json`
+(`schema_version` 1), the Step 9f files `<basename>_remaining_futurework.md` and
+`<basename>_scientific_contribution_proposal.md`, and the contract in
+`references/handoff-contract.md`: fields, the rules a consumer follows (bind every
+hypothesis to a `fw_id`, claim only the residual of a partial item, state a low
+confidence, never read absence from the corpus as worldwide novelty), and the
+versioning rule.
 
 ## Rules
 

@@ -75,8 +75,9 @@ critiqued there. This keeps one panel per run.
   3. Synthesize a **corpus future-works table** (one row per stated future-work item: paper,
      statement, category, fit to the review theme/gap, effort 1-5, impact 1-5) and a
      **research-opportunity list** (recurring "X remains future work" across papers = high-value,
-     author-declared gap). The host ranks the rows by a Pareto 80/20 score (lowest effort x highest
-     impact first).
+     author-declared gap). The rows are ranked by the one shared rule of the
+     `contributions-map` skill (`rank` command, protocol Step 4): Pareto front layer on low effort and
+     high impact, then impact / effort times recurrence.
 - **Presence-gated:** a paper whose full text could not be retrieved (status `pdf-missing`)
   contributes title/abstract-level future works only and is flagged `[FW FULLTEXT-MISSING]`; it never
   blocks the pipeline.
@@ -139,5 +140,6 @@ together when an agent mines statistics and future works in the same pass.
   missing.
 - Every proposed hypothesis must be testable by a named method and validated for novelty against
   Scopus before it is offered (reuse the `scopus_api.py search` pattern).
-- The Pareto 80/20 ranking is the host's: this skill supplies the per-paper future-work rows; the host
-  scores effort vs impact and maps each row to the review's themes and gaps.
+- The host rates effort and impact (1 to 5) and maps each row to the review's themes and gaps; the ranking
+  is NOT the host's to improvise: it comes from the shared `rank` command of `contributions-map`, so the
+  corpus table and the map order the future works the same way.

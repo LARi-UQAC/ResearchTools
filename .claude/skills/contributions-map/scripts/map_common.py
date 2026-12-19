@@ -25,6 +25,56 @@ MAX_INPUT_FILE_BYTES = 50 * 1024 * 1024
 # MaxCorpusNodes — Papers Plus Future Works Refused Above This Count
 MAX_CORPUS_NODES = 5000
 
+# MapConfigPath — The Decision Values Live In A Data File Beside The Scripts
+MAP_CONFIG_PATH = Path(__file__).resolve().parent / "map_config.json"
+
+# RequiredConfigKeys — Every Key The Scripts Read, Each With Value And Provenance
+REQUIRED_CONFIG_KEYS = (
+    "coverage_overlap_threshold",
+    "grouping_overlap_threshold",
+    "axis_clustering_threshold",
+    "recurrence_bonus_per_repeat",
+    "rating_min",
+    "rating_max",
+    "ranked_statuses",
+    "handoff_schema_version",
+)
+
+# FinalStatuses — The Only Statuses An Agent Judgement May Record
+FINAL_STATUSES = ("covered", "partially-covered", "uncovered", "unjudgeable")
+
+_CONFIG_CACHE = {}
+
+
+def Load_Map_Config(config_path=None):
+    """Load The Decision Values Of The Map As A Flat Dict.
+
+    Inputs: config_path (optional path; default ``map_config.json`` beside
+    this module).
+    Outputs: dict mapping each required key to its value; a copy, so a
+    caller may override one key for a test without touching the file.
+    Raises: FileNotFoundError naming the file when it is missing, and
+    ValueError naming the key and the file when a required key lacks its
+    value or its provenance (R3, R4: no silent default).
+    """
+    path = Path(config_path) if config_path else MAP_CONFIG_PATH
+    cache_key = str(path.resolve())
+    if cache_key not in _CONFIG_CACHE:
+        if not path.is_file():
+            raise FileNotFoundError("Missing map configuration: %s" % path)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        values = {}
+        for key in REQUIRED_CONFIG_KEYS:
+            entry = data.get(key)
+            if not isinstance(entry, dict) or "value" not in entry or not entry.get("provenance"):
+                raise ValueError(
+                    "Missing configuration key '%s' in %s (needs a value and a provenance)"
+                    % (key, path.name)
+                )
+            values[key] = entry["value"]
+        _CONFIG_CACHE[cache_key] = values
+    return dict(_CONFIG_CACHE[cache_key])
+
 
 # ---------------------------------------------------------------------------
 # Shared Types
@@ -270,9 +320,6 @@ def Group_Concept_Tokens(node_tokens, future_work_ids=None):
         concepts.append((stem, display, sorted(all_nodes)))
     return sorted(concepts, key=lambda c: c[1])
 
-# GroupingOverlapThreshold — Minimum Token Jaccard To Count As The Same Future Work
-GROUPING_OVERLAP_THRESHOLD = 0.5
-
 
 # ---------------------------------------------------------------------------
 # Shared File Loading
@@ -364,25 +411,27 @@ def _Find_Entry_End(bib_text, entry_start):
     return min(candidates)
 
 
-def Tokens_Match(first_tokens, second_tokens):
+def Tokens_Match(first_tokens, second_tokens, config=None):
     """Check Whether Two Token Sets Overlap Enough To Count As The Same Work."""
     if not first_tokens or not second_tokens:
         return False
+    threshold = (config or Load_Map_Config())["grouping_overlap_threshold"]
     shared_tokens = first_tokens & second_tokens
     union_tokens = first_tokens | second_tokens
-    return bool(union_tokens) and len(shared_tokens) / len(union_tokens) >= GROUPING_OVERLAP_THRESHOLD
+    return bool(union_tokens) and len(shared_tokens) / len(union_tokens) >= threshold
 
 
-def Group_Recurrent_Future_Works(future_works):
+def Group_Recurrent_Future_Works(future_works, config=None):
     """Group Future Works By Token Overlap, Counting Recurrence.
 
     Returns a list of (representative FutureWork, recurrence count) pairs
     in first-seen order. Two future works group when the Jaccard overlap
-    of their normalised statement tokens plus category reaches
-    GROUPING_OVERLAP_THRESHOLD, so the same work stated in different
-    words is one group. An empty normalised statement never groups: it
-    carries no content to compare.
+    of their normalised statement tokens plus category reaches the
+    ``grouping_overlap_threshold`` of the configuration, so the same work
+    stated in different words is one group. An empty normalised statement
+    never groups: it carries no content to compare.
     """
+    config = config or Load_Map_Config()
     grouped_future_works = []
     representative_tokens = []
     for future_work in future_works:
@@ -390,7 +439,7 @@ def Group_Recurrent_Future_Works(future_works):
         grouped = False
         if future_work_tokens:
             for group_index, grouped_entry in enumerate(grouped_future_works):
-                if Tokens_Match(future_work_tokens, representative_tokens[group_index]):
+                if Tokens_Match(future_work_tokens, representative_tokens[group_index], config):
                     grouped_entry[1] += 1
                     grouped = True
                     break

@@ -138,7 +138,7 @@ function New-RtAttestationResult {
     return [pscustomobject]@{ Accepted = $Accepted; ExitCode = $ExitCode; ProfileName = $ProfileName; Reason = $Reason }
 }
 
-function Get-RtProfileNames {
+function Get-RtAttestationProfileNames {
     <#
     .SYNOPSIS
         Lists the profile names of the repository.
@@ -217,6 +217,9 @@ function Invoke-RtAttestation {
         Acceptance time text, injected by the caller (R19).
     .PARAMETER Preview
         Report only, ask nothing and write nothing.
+    .PARAMETER RecordPath
+        Record file to read and write. Empty means the record of the main clone, found
+        through git. A caller that runs in a copy with no git folder passes the real one.
     .OUTPUTS
         pscustomobject with Accepted (bool), ExitCode (int), ProfileName (string) and
         Reason (string). 0 accepted, 2 refusal by design, 1 any other failure. A refusal
@@ -237,13 +240,14 @@ function Invoke-RtAttestation {
         [scriptblock]$Ask = { param($prompt) Read-Host $prompt },
         [scriptblock]$Out = { param($line) Write-Host $line },
         [string]$Now = "",
-        [switch]$Preview
+        [switch]$Preview,
+        [string]$RecordPath = ""
     )
     try {
         $text = Get-RtAttestationText -RepoRoot $RepoRoot -Language $Language
         $contact = Get-RtContactAddress -RepoRoot $RepoRoot
         $licenceId = Get-RtLicenceId -RepoRoot $RepoRoot
-        $recordPath = Get-RtAttestationRecordPath -RepoRoot $RepoRoot
+        $recordPath = if ($RecordPath -ne "") { $RecordPath } else { Get-RtAttestationRecordPath -RepoRoot $RepoRoot }
         $record = Read-RtAttestationRecord -Path $recordPath
         if ($null -ne $record -and $record.licence_id -eq $licenceId) {
             $recorded = [string]$record.profile
@@ -370,10 +374,10 @@ function Invoke-RtAttestationFlow {
         return (& $refuse "-Profile is required in a non-interactive run" "-Profile is required in a non-interactive run")
     }
     if ($chosen -eq "") {
-        & $Out ($Text["profile_list_line"] -f ((Get-RtProfileNames -RepoRoot $RepoRoot) -join ", "))
+        & $Out ($Text["profile_list_line"] -f ((Get-RtAttestationProfileNames -RepoRoot $RepoRoot) -join ", "))
         $chosen = ([string](& $Ask $Text["profile_prompt"])).Trim()
     }
-    $names = Get-RtProfileNames -RepoRoot $RepoRoot
+    $names = Get-RtAttestationProfileNames -RepoRoot $RepoRoot
     $attempt = 1
     while ($chosen -ne "" -and ($names -notcontains $chosen)) {
         if (-not $Interactive -or $Profile.Trim() -ne "" -or $attempt -ge $maxAttempts) {

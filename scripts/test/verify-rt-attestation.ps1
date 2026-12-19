@@ -443,6 +443,20 @@ try {
         Assert-True (($before -join "`n") -eq ((Get-TreeSnapshot $root) -join "`n")) "preview changed the tree"
     }
 
+    Invoke-Case "an injected -RecordPath is the file read and written, even without a git repository" {
+        $root = New-Fixture "record-path"
+        $elsewhere = Join-Path $Scratch "record-path-elsewhere\rec.json"
+        $run = Invoke-Attest $root @("yes", "personal", "no", "wick", "yes") @{ RecordPath = $elsewhere }
+        Assert-True ($run.Result.Accepted) "got $($run.Result.ExitCode) '$($run.Result.Reason)'"
+        Assert-True (Test-Path -LiteralPath $elsewhere) "record not written at the injected path"
+        Assert-True (-not (Test-Path -LiteralPath (Get-RtAttestationRecordPath $root))) "record written at the default path"
+        $copy = Join-Path $Scratch "record-path-copy"
+        Copy-Item -LiteralPath $root -Destination $copy -Recurse
+        Remove-Item -LiteralPath (Join-Path $copy ".git") -Recurse -Force
+        $r = Invoke-RtAttestation -RepoRoot $copy -Interactive $false -RecordPath $elsewhere -Ask { param($p) throw "must not ask" } -Out { param($l) throw "must not print" } -Now $NowText
+        Assert-True ($r.Accepted -and $r.ProfileName -eq "wick") "silent path from a copy without git: $($r.ExitCode) '$($r.Reason)'"
+    }
+
     Invoke-Case "an empty -Now outside a preview throws naming -Now" {
         $root = New-Fixture "now-empty"
         Assert-Throws { Invoke-RtAttestation -RepoRoot $root -Interactive $false -AcceptNoncommercialUse -Basis personal -SubmitsPullRequests no -Profile wick -Ask { param($p) } -Out { param($l) } -Now "" } "-Now" "empty -Now accepted"

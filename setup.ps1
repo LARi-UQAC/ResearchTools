@@ -108,7 +108,13 @@ param(
     [switch]$All,
     [switch]$Personal,
     [switch]$Preview,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    # Declaration of noncommercial use (scripts\lib\rt-attestation.ps1). A non-interactive run
+    # needs the three answers as switches and a complete -Profile, else it exits 2 naming the missing item.
+    [switch]$AcceptNoncommercialUse,
+    [string]$Basis = "",
+    [string]$SubmitsPullRequests = "",
+    [string]$Language = "en"
 )
 
 Set-StrictMode -Version Latest
@@ -149,6 +155,11 @@ if (-not $WorkspaceRoot) {
 . (Join-Path $WorkspaceRoot "scripts\lib\rt-venv.ps1")
 . (Join-Path $WorkspaceRoot "scripts\lib\rt-python-env.ps1")
 
+# The install attestation (declaration of noncommercial use, basis, author profile) and the
+# identity primitives it composes, separate for the same reason: a verifier loads them alone.
+. (Join-Path $WorkspaceRoot "scripts\lib\rt-identity.ps1")
+. (Join-Path $WorkspaceRoot "scripts\lib\rt-attestation.ps1")
+
 # The aider-setup PATH step, separate for the same reason: it puts this clone's scripts folder on the user Path.
 . (Join-Path $WorkspaceRoot "scripts\lib\rt-aider-path.ps1")
 
@@ -162,6 +173,20 @@ if (-not $WorkspaceRoot) {
 Write-Header "ResearchTools — Setup"
 Write-Host "  Workspace : $WorkspaceRoot"
 Write-Host "  User      : $env:USERNAME"
+
+# ─── Declare noncommercial use ────────────────────────────────────────────────
+
+# First step, before any junction, configuration or daemon change: nothing is installed
+# without the declaration. Silent when a valid record already exists (same licence, complete
+# profile). The time is read here and passed in, the helper reads no clock (R19).
+$attestNow = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+$attestInteractive = (-not $NonInteractive) -and (-not [Console]::IsInputRedirected)
+$attestation = Invoke-RtAttestation -RepoRoot $WorkspaceRoot -Interactive $attestInteractive `
+    -AcceptNoncommercialUse:$AcceptNoncommercialUse -Basis $Basis -SubmitsPullRequests $SubmitsPullRequests `
+    -Profile $DomainProfile -Language $Language -Preview:$Preview -Now $attestNow
+if ($attestation.ExitCode -eq 1) { Write-Err $attestation.Reason }
+if ($attestation.ExitCode -ne 0) { exit $attestation.ExitCode }
+if (-not $DomainProfile -and $attestation.ProfileName) { $DomainProfile = $attestation.ProfileName }
 
 # ─── InstallJunctions mode ────────────────────────────────────────────────────
 

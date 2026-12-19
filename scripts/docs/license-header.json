@@ -1,0 +1,67 @@
+{
+  "holder": {
+    "value": "Example Holder",
+    "provenance": "placeholder, 2026-12-19: plan 7 task 3 of Issue 137 replaces it with the holder chosen by the owner on 2026-12-17"
+  },
+  "kinds": {
+    "value": {
+      "hash": {"prefix": "# "},
+      "html": {"open": "<!--", "close": "-->"},
+      "slash": {"prefix": "// "},
+      "block": {"open": "/*", "prefix": " * ", "close": " */"},
+      "dashdash": {"prefix": "-- "},
+      "jinja": {"open": "{#", "close": "#}"},
+      "percent": {"prefix": "%% "},
+      "rem": {"prefix": "REM "}
+    },
+    "provenance": "specified: spec.md of Issue 137 (comment syntax per file kind), 2026-12-17"
+  },
+  "by_extension": {
+    "value": {
+      ".py": "hash", ".ps1": "hash", ".yml": "hash", ".yaml": "hash", ".sh": "hash", ".toml": "hash", ".pl": "hash",
+      ".md": "html", ".html": "html",
+      ".go": "slash", ".js": "slash",
+      ".css": "block",
+      ".sql": "dashdash",
+      ".j2": "jinja",
+      ".mmd": "percent",
+      ".bat": "rem"
+    },
+    "provenance": "specified: spec.md of Issue 137, 2026-12-17; plan 7 task 3 adds the extensions the sweep dry run reports"
+  },
+  "by_name": {
+    "value": {
+      "Dockerfile": "hash", "Caddyfile": "hash", "CODEOWNERS": "hash",
+      "pre-commit": "hash", "pre-push": "hash", "_chain": "hash"
+    },
+    "provenance": "specified: spec.md of Issue 137, 2026-12-17"
+  },
+  "glob_table": {
+    "value": ["**/*.json", "**/*.geojson", "**/*.csv", "**/*.png", "**/*.txt"],
+    "provenance": "specified: spec.md of Issue 137 (files that cannot carry a comment, or that code reads as data), 2026-12-17"
+  },
+  "excluded": {
+    "value": ["LICENSE"],
+    "provenance": "specified: spec.md of Issue 137, the licence text is not given a header, 2026-12-17"
+  },
+  "third_party": {
+    "value": [],
+    "provenance": "specified: spec.md of Issue 137, empty until the sweep dry run lists a vendored file, 2026-12-17"
+  },
+  "authors": {
+    "value": {},
+    "provenance": "specified: spec.md of Issue 137, git e-mail to display name, filled by the owner at plan 7 task 3, 2026-12-17"
+  },
+  "git_timeout_s": {
+    "value": 30,
+    "provenance": "initial guess, 2026-12-19, adjust after use"
+  },
+  "test_timeout_s": {
+    "value": 300,
+    "provenance": "initial guess, 2026-12-19, adjust after use (the live-tree check runs the tool over about 1100 files)"
+  },
+  "header_scan_lines": {
+    "value": 20,
+    "provenance": "initial guess, 2026-12-19, adjust after use (how many lines from the top are searched for a header)"
+  }
+}

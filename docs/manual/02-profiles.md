@@ -134,7 +134,7 @@ all three environments after the install.
 | ☑ | `markitdown` | markitdown | 0.1.6 | extract-statistic `[pdf]==0.1.6` | extract-statistic | yes | MIT licence |
 | ☑ | `MarkupSafe` | markupsafe | 3.0.3 | paper2talk `==3.0.3` | paper2talk | yes | a dependency of Jinja2, imported directly by talk_model.py |
 | ☑ | `matplotlib` | matplotlib | 3.9.2 | geolocalisation `==3.9.2` | geolocalisation | yes |  |
-| ☑ | `numpy` | numpy | 2.4.6 | word2latex `==2.4.6` | aider-setup, word2latex | yes | aider-setup also imports it, in aider's own interpreter |
+| ☑ | `numpy` | numpy | 2.4.6 | word2latex `==2.4.6` | aider-setup, contributions-map, word2latex | yes | aider-setup also imports it, in aider's own interpreter |
 | ☑ | `nvidia-cublas-cu12` | (none) | 12.9.2.10 | rt-observe `==12.9.2.10` | - | yes | never imported: stt_engine.py puts its DLL folder on PATH for GPU speech-to-text; Windows and Linux only |
 | ☑ | `nvidia-cuda-nvrtc-cu12` | (none) | 12.9.86 | rt-observe `==12.9.86` | - | yes | same, Windows and Linux only |
 | ☑ | `nvidia-cudnn-cu12` | (none) | 9.26.0.51 | rt-observe `==9.26.0.51` | - | yes | same, Windows and Linux only |

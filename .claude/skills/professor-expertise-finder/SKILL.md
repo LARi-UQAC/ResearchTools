@@ -1,6 +1,6 @@
 ---
 name: professor-expertise-finder
-description: "Find professors by expertise keywords in any country, province/state, region, or worldwide: a faculty finder that builds or reuses a verified university/department/faculty-list table, ranks professors with a /5 correspondence score, scores named candidates, applies an exclusion list, and allocates reviewers across several funding applications with no-reuse, one-university-per-evaluator, and conflict-of-interest guards. Trigger on: find professors by expertise, score these professors, /expertfinder."
+description: "Find professors by expertise keywords in any country, province/state, region, or worldwide: a faculty finder that builds or reuses a verified university/department/faculty-list table, ranks professors with a /5 correspondence score, scores named candidates, and applies an exclusion list. It also allocates reviewers across several funding applications with no-reuse, one-university-per-evaluator, and conflict-of-interest guards. Trigger on: find professors by expertise, score these professors, /expertfinder."
 ---
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

@@ -427,6 +427,7 @@ Pick the agent, skill or command that matches the task; full arguments are in `R
 | Cross-model debate before finalizing | `deliberation` skill | inside auditors and researchers |
 | Audit a work's own statistics, or mine corpus statistics | `extract-statistic` skill | inside the auditors and `scopus-researcher` |
 | Audit a work's future works and hypotheses, or mine corpus future works | `extract-futureworks` skill | inside the auditors and `scopus-researcher` |
+| Map the future works of a corpus that no later contribution has covered, find the ones still open, draw the interactive map, and draft the contribution text from them (runs at the end of `extract-futureworks` mode mine, inputs `corpus_futurework.json` and `contributions.json`) | `contributions-map` skill | inside `extract-futureworks` and `scopus-researcher` Step 9e and 9f |
 | Check that a citing sentence says what the cited paper claims (`validate`, `mine`; evidence verbatim, statuses never merged) | `extract-contributions` skill | by name |
 | Extract a paper's own content, then draft or refresh its abstract (thesis: Resume plus Abstract) | `extract-paper-idea` skill, `abstract-writer` agent | `/abstract` |
 | Map a review corpus's study locations from its `.bib` | `geolocalisation` skill | by name |

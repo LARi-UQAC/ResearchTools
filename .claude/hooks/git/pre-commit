@@ -93,6 +93,13 @@ if [ $status -ne 0 ]; then
     exit 1
 fi
 
+# The licence header stage (Issue #137, R40): after the privacy refusal above, so a privacy
+# refusal is never hidden by it, and before the repository's own hook. Skipped when its file is
+# absent, and it exits 0 by itself when its interpreter or tool is absent (R11).
+if [ -f "$here/_license-header-stage.sh" ]; then
+    sh "$here/_license-header-stage.sh" || exit 1
+fi
+
 repo_hooks="$(git rev-parse --git-common-dir 2>/dev/null)/hooks"
 if [ -x "$repo_hooks/$name" ] && [ "$(cd "$repo_hooks" && pwd)" != "$here" ]; then
     exec "$repo_hooks/$name" "$@"

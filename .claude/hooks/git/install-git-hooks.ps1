@@ -64,7 +64,7 @@ if (-not [System.IO.Path]::IsPathRooted($Target)) { $Target = Join-Path $PWD.Pro
 
 # Files that make up the extra scan, copied beside the hooks. privacy-guard.conf owns the
 # shortest deny-list term (one owner for the installer and the hook, R0).
-$ExtraFiles = @("privacy-lib.sh", "privacy-extra.awk", "fixture-path-allow.txt", "privacy-guard.conf")
+$ExtraFiles = @("privacy-lib.sh", "privacy-extra.awk", "fixture-path-allow.txt", "privacy-guard.conf", "_license-header-stage.sh")
 # Installer-only data, read from the source folder and not copied: ordinary words that are
 # never written into a generated deny list.
 $StopwordsFile = "deny-term-stopwords.txt"

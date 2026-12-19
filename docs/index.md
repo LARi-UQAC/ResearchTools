@@ -31,7 +31,8 @@ does.</p>
 
 Literature reviews, paper and thesis audits, BibTeX cleanup, reviewer responses, submission
 packages — a ScholarEval score before the reviewer ever sees it. The figures of a paper or a
-thesis (TikZ, draw.io, SVG, bitmap) are reviewed with one shared `figure-review` skill, and
+thesis (TikZ, draw.io, SVG, bitmap) are reviewed with one shared `figure-review` skill; a
+quote or product brief becomes a priced, risk-weighted submission with `/project-plan`, and
 `/work-ugs-audit` grades a folder of undergraduate PDF reports against your rubric with local
 models only, so a confidential report never reaches a cloud model.
 

@@ -8,8 +8,8 @@ The agents, commands, skills, hooks and rules live under this repository's `.cla
 ResearchTools\
 ├── .claude\
 │   ├── agents\               21 flat .md files, one per agent           (chapter 05)
-│   ├── commands\             32 .md files, one per slash command        (chapter 04)
-│   ├── skills\               25 folders: SKILL.md, scripts\, Test\      (chapter 06)
+│   ├── commands\             35 .md files, one per slash command        (chapter 04)
+│   ├── skills\               31 folders: SKILL.md, scripts\, Test\      (chapter 06)
 │   │   └── AGENTS.md         nested instructions that Codex reads
 │   ├── hooks\                8 hook scripts with their JSON configs, Test\,
 │   │   └── git\              the global personal-data guard             (chapters 07, 15)

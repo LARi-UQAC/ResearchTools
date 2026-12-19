@@ -1,0 +1,6 @@
+{
+  "scale": {
+    "value": 5,
+    "provenance": "Likelihood and impact are rated 1 to 5, the 5x5 AMDEC-style grid adopted by the model; moved from pp_model.SCALE to this file on the owner's decision of 2026-12-19 (Issue #139)."
+  }
+}

@@ -250,7 +250,8 @@ one) must ALSO be distilled into the three master files (`.github/copilot-instru
    `scripts/` directory, and is called from there by path; it is never left behind in
    that project's own directory.
 2. **Register it (critical - a skill has no mirror outside Codex):**
-   - `.claude/CLAUDE.md` "Tooling" table: add a routing row. This is the ONLY thing that
+   - `.claude/contract/rt-contract.md` "Tooling" table (`.claude/CLAUDE.md` is its generated
+     mirror): add a routing row. This is the ONLY thing that
      makes a user-invoked skill discoverable in Copilot/OpenCode/Continue. Codex gets a
      generated `.agents/skills/<name>/SKILL.md` pointer instead, so keep the canonical
      `description` trigger-rich AND reasonably short: it is the whole trigger surface there,

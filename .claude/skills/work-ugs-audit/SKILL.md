@@ -1,6 +1,6 @@
 ---
 name: work-ugs-audit
-description: "Grade undergraduate (premier cycle) student reports in PDF against the professor's rubric or grille de correction, with local models only, then annotate each PDF and append a correction annex: grading, correction, rubric, language, figures and references, with a batch calibration across reports. The reports are confidential, so no cloud model reads them. Trigger on: grade the reports, correct the student reports, grille de correction, corriger les rapports, rapport de laboratoire, premier cycle, /work-ugs-audit."
+description: "Grade undergraduate student reports in PDF against the professor's rubric, with local models only, then annotate each PDF and append a correction annex: grading, correction, rubric, language, figures and references, with a batch calibration across reports. The reports are confidential, so no cloud model reads them. Trigger on: grade the reports, correct the student reports, grille de correction, corriger les rapports, rapport de laboratoire, premier cycle, /work-ugs-audit."
 allowed-tools: [Read, Bash]
 ---
 

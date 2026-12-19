@@ -405,6 +405,7 @@ Pick the agent, skill or command that matches the task; full arguments are in `R
 | Choose the voice panel's speech-to-text model for this GPU | `opt-local-stt-vram` skill | `/opt-local-stt-vram` |
 | File a RAW knowledge drop unattended (the vault daemon classifies, drafts, files, journals) | `obsidian-cli` skill, `vault_daemon.py` | `python vault_daemon.py` (`--once`, `--drain`) |
 | Find, validate and cite the standards and laws (CSA, IEC and IP codes, IEEE, ISED ICES, Quebec laws) of an engineering contract, each justified as required or not; evidence JSON, no standard PDF | `engineering-standards` skill | by name |
+| Turn a quote or requirement docs into a priced, risk-weighted LaTeX submission: hours, contingency by risk level, matrices, weekly Gantt, banks vs blended rate (no development plans, R38) | `project-plan` skill | `/project-plan` |
 | Fetch an official PDF form over https (validated ingest, SHA-256); stateless `POST /cv/build` | `form-service` skill | `/fetchform` |
 | Set up, tune or run the aider nightly local-coding pipeline; rebuild the student zip | `aider-setup` skill | by name; `aider-night.ps1` |
 | Read or search the Obsidian vault, or deposit a captured learning (writes go through the outbox only) | `obsidian-cli` skill, ONLY through `local-writer`; `vault-access-guard.py` refuses every other caller | dispatch `local-writer` |

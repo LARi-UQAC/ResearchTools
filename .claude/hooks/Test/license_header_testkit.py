@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Shared fixtures of the licence header suites (Issue #137): throwaway git repositories with fixed
 dates and fictitious identities (R34), built in a temporary folder (R21).

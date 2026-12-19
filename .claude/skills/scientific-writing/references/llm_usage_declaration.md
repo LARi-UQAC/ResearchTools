@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-08-14
+-->
+
 # LLM usage declaration (UQAC IAg pictograms)
 
 When a production has been authored with an AI tool, the level of generative-AI involvement is

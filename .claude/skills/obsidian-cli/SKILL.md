@@ -2,6 +2,12 @@
 name: obsidian-cli
 description: Use when a task needs Claude to act on the Obsidian vault - read or search a note, list or count notes, inspect tags, tasks, links or properties, move or rename a file, or deposit a captured learning for the vault. Also use when a vault write appeared to succeed but the note is absent, when a numbered duplicate such as "Decisions 1.md" appears, or when Obsidian shows "A JavaScript error occurred in the main process". Skip for questions about the Obsidian GUI, themes, plugins or sync conflicts, where an explanation is wanted rather than a vault operation.
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-08-14
+-->
 
 # Obsidian CLI
 

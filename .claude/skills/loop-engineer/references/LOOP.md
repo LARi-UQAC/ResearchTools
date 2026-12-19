@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-17
+-->
+
 # LOOP.md - loop-engineering contract
 
 The contract for a live loop run. The driver (`scripts/loop_engineer.py`) and the scorer

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-30
+
 """
 test_rt_collectors - the core collectors: registry, repo, progress, graph, services.
 

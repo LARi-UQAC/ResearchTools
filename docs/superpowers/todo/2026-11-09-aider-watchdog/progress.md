@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-09
+-->
+
 # Progress
 
 **Goal.** Build `aider-watchdog.exe`, a Go program with the commands `watch` and `reference`, described in spec.md.

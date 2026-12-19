@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-27
+
 """
 test_tex_build.py - offline unit tests for tex_build.py (subcommands `accept`
 and `build` of the latex-hygiene skill).

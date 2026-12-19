@@ -4,6 +4,12 @@ description: "Two-round multi-model deliberation panel: Gemini and GitHub Copilo
 allowed-tools: [Read, Write, Edit, Bash]
 permissions: [env, read, write, shell]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
 
 # Deliberation panel
 

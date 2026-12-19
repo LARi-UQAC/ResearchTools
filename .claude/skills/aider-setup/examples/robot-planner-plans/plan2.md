@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 # Plan 2 — Theta* path planning
 
 **Goal.** Waypoints from the start cell to the goal cell that avoid the

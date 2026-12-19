@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-18
+
 """
 Offline tests of ugs_revise.py (Issue #126, plans 47 and 48, owner 2026-12-18): loop 2 revises the grade of loop 1 instead
 of grading every item again. The settings and the data files of the revision (Task 1), the pure parts (Task 3) and the

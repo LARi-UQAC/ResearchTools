@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 ugs_blocked - what a report that ended failed or with blocked steps tells the person at the terminal (2026-12-06,
 owner request): for each blocked ledger line, why it is blocked and which file holds the result.

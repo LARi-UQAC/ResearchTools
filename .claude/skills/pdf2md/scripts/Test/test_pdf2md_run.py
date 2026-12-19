@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-15
+
 """Offline tests for `pdf2md.py run`. Every stage module is patched at the
 attribute `_run_full_pipeline` imports at call time, so no pip, server or
 conversion process is ever started (R20/R21).

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-01
+
 <#
 .SYNOPSIS
     Install the global privacy-guard git hooks (core.hooksPath) for every repository on this machine.

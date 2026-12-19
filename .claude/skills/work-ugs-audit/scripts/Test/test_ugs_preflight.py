@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 Offline tests of ugs_preflight.py (2026-12-06, owner request): before any model call, a run checks that every page of
 every report fits the context window, and refuses with a clear message when a page does not. A page is never skipped.

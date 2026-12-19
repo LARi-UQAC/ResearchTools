@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Offline suite for .claude/hooks/git/_license-header-stage.sh and its call in the privacy hook
 .claude/hooks/git/pre-commit (Issue #137, R40, gate 2): a commit whose staged files lack the licence

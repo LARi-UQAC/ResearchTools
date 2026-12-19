@@ -1,3 +1,8 @@
+REM SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+REM SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+REM SPDX-FileContributor: Martin J.-D. Otis
+REM Created: 2026-09-25
+
 @echo off
 REM ---------------------------------------------------------------------------
 REM  aider-night.bat - start a night of coding on one project.

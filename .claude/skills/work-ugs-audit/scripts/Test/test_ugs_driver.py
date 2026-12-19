@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-14
+
 """
 Offline tests of ugs_driver.py (Issue #104): fictitious reports built with PyMuPDF in a temporary folder, a
 fake kind-aware model call, an injected window and counter and no network. Fictitious data only (R34).

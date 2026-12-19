@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-17
+
 """
 Purpose: Offline tests of the annex labels and of the annex layout (spec R8, plan 7 task 1).
 Details: Fictitious report PDFs and fictitious grade data only (R34). Layout numbers are read from

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """Offline tests for pdf2md_validate. No real PDF, network, or Ollama call
 happens: extract_pdf_chapters takes an injected reader, and the CLI's model and
 PDF-page effects are patched at module level (R20/R21). Fixtures below are pinned to real shapes

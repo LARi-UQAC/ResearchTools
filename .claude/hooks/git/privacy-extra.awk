@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-12
+
 # Privacy guard, extra scan - installed by install-git-hooks.ps1, read by privacy-lib.sh.
 #
 # Purpose: two checks no betterleaks rule can make.

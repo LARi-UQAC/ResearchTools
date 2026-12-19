@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """Offline tests for pdf2md_vlmcheck. No model, PDF render or network is used:
 the renderer and the HTTP caller are injected (R20, R21), and every text
 fixture is fictitious (R34).

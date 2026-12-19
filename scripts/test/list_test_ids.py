@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-15
+
 """
 list_test_ids - the unittest ids of one test file, one per line, so a runner can cut a slow suite into
 several processes (scripts/test/run-offline-tests.ps1, Issue #120).

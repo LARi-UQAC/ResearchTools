@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """
 pdf2md_postprocess - Stage 5 of the pdf2md pipeline: clean mineru's raw
 markdown output and split it into UQAC-shaped files.

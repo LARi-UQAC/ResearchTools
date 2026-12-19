@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-18
+
 """
 Offline tests of page_roles_check.py (Issue #126, owner 2026-12-18): the vision model says what each first page of a report is
 and so where the content begins, with no threshold. The cases are the nine profiles the owner described: a report that opens

@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-05
+-->
+
 # work-ugs-audit - local undergraduate report grading, and one language skill
 
 Date: 2026-11-05. Issue: #104. Branch: `feat/work-ugs-audit`.

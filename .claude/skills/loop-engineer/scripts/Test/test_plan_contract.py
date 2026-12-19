@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 test_plan_contract.py - offline tests for plan_contract.py, which validates a plan header
 (executor, tier, bounds), enforces the file limit and the size ceilings, and resolves a tier to

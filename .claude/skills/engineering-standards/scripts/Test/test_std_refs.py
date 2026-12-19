@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 Offline tests of std_refs: verdict validation, BibTeX, the LaTeX tables (first creation and
 iteration with changes marks) and the report check. Fictitious standards only (R34).

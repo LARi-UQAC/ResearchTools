@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 # rt-update.ps1 - the pure half of `setup.ps1 -Update`.
 #
 # Dot-sourced by setup.ps1 and by scripts\test\verify-setup-writes.ps1. It holds the decisions

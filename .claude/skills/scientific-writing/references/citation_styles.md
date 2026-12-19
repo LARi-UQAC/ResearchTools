@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
+
 # Citation Styles Guide
 
 > **Project override (ResearchTools).** In this repo, citations are LaTeX `\cite{}` with BibTeX

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-12
+
 """
 Offline tests of formula_ocr.py (Issue #126, plan 44, owner 2026-12-12): every equation is read by an independent specialised model
 (MinerU2.5, as pdf2md does). The processes are injected, so no server, no model and no second environment are needed. A missing

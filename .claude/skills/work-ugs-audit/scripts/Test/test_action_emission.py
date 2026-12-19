@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-17
+
 """
 Offline tests of the action emission of the grading steps (plan 10, task 2, R11): the grade step emits `read` and
 `call`, the run step emits `write` and `mark`, and the driver builds the emitter from the bridge log writer.

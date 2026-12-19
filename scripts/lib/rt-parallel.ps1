@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-15
+
 # rt-parallel.ps1 - run several child processes at once and collect their output, for the test runners.
 #
 # Dot-sourced by scripts\test\run-offline-tests.ps1 and scripts\test\run-all-checks.ps1, and proven by

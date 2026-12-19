@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-26
+-->
+
 # GitHub Repository Presentation Playbook
 
 **Audience:** a Claude Code session setting up (or overhauling) a GitHub repository's public

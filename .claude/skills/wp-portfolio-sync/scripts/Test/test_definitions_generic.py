@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-02
+
 """
 test_definitions_generic.py - R7 regression guard for the skill, agent,
 command and templates: no owner identity, the agent's tool surface and

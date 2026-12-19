@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Jean d'Amour Umuhoza
+# Created: 2026-08-31
+
 """
 test_field_map.py - Offline unit tests for field_map.py.
 

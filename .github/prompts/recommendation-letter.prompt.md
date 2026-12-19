@@ -1,6 +1,12 @@
 ---
 description: "Recommendation, support, appreciation, acceptance, and dispense letters"
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-21
+-->
 
 Generate a supervisor letter in LaTeX -> PDF, signed by the active profile's
 author. Read the skill at

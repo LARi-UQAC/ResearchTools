@@ -1,6 +1,12 @@
 ---
 description: "Audit a UQAC Master's or PhD thesis (LaTeX, uqac.cls): front matter compliance, hypothesis flow across all chapters, chapter structure (sujet amené/posé/divisé), reference validation via Scopus, figure/table/equation/acronym audits, LLM-style detection, bilingual résumé/abstract consistency, and UQAC formatting compliance. Produces an executable improvement plan. Trigger on: /auditthesis, requests to audit or improve a thesis, UQAC mémoire audit requests."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
 
 Launch the `thesis-auditor` agent to audit the following thesis:
 

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-17
+
 """
 Offline tests of heading_check.py (Issue #126, owner 2026-12-17): the headings the converter gave are checked against the
 layout of the PDF text layer (size and weight against the body text), the doubtful ones and the lines that look like a

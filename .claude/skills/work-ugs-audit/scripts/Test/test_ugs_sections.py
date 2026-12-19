@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-07
+
 """
 Offline tests of ugs_sections.py (Issue #126, plan 37, owner 2026-12-07): the heading map of a report, the pages of a
 section, and the locate step that names the section of each rubric item. Fictitious text only (R34).

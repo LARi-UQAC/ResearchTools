@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-01
+
 # Privacy guard rules - read by betterleaks (gitleaks-compatible format) in the
 # global pre-commit hook and in the privacy-scan CI workflow. Data, not code (R6):
 # add a pattern here, never in the hook or the workflow.

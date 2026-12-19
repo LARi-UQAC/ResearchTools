@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-02
+
 """
 cihr_cv.py - parse a CIHR / Canadian Common CV generic-cv XML export into a
 structured JSON document.

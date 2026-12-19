@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-18
+-->
+
 # Contributor notes (shared project knowledge)
 
 Durable, non-obvious conventions for working on ResearchTools. These were previously held

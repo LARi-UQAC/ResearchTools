@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-07
+-->
+
 # Roadmap - aider-setup self-contained, validated by two live tests, then the work-ugs-audit code
 
 One file, one order. Update the marks here and nowhere else. Marks: `[ ]` not done, `[x]` done, `[!]` blocked.

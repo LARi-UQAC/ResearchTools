@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Jean d'Amour Umuhoza
+# Created: 2026-08-31
+
 """
 Offline unit tests for pdf_ingest.py (no network, no API key): the validated
 PDF-ingest contract that RT-1 publishes and TT-8 reimplements in Node.

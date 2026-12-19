@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 # Configuring Ollama for this harness
 
 **Goal.** Work out the Ollama settings for YOUR computer: the smallest context window that can hold this harness's prompt, and how many CPU threads and GPU layers your hardware actually wants.

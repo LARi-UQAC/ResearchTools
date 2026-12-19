@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-05
+-->
+
 # Spec - grading of undergraduate reports and review of research documents
 
 This file holds what every plan needs: what is built, the choices that bind the code, the shapes of the data and the contracts between the scripts.

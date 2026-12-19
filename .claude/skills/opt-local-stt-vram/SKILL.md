@@ -4,6 +4,12 @@ description: "Benchmark speech-to-text models (Whisper, faster-whisper) for this
 allowed-tools: [Read, Write, Edit, Bash]
 permissions: [read]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-26
+-->
 
 # opt-local-stt-vram - measured speech-to-text selection for this GPU
 

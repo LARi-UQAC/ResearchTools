@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-12
+
 """
 Offline tests of ugs_ask.ask (Issue #126, 2026-12-12). Measured on the real R01: a vision answer cut at the reply reserve
 (4096 tokens, a string that never ends) came back identical on every retry, because the bridge is seeded and the prompt did not

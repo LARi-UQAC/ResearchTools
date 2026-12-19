@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-15
+-->
+
 # Map a review corpus's study locations
 
 Turn a corpus `.bib` into a spatial map of where each paper's study was conducted. Thin wrapper over the `geolocalisation` skill — read `.claude/skills/geolocalisation/SKILL.md` and follow its three-stage, human-in-the-loop workflow. The case-study site is inferred from text and is never certain, so the skill emits a reviewable draft with a confidence column and a per-paper provenance note; a manual override CSV always wins.

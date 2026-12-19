@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-17
+-->
+
 You decide which item of a grading rubric a part of a student report belongs to. The part is made of the pages below. No item section holds them, so no item would be graded on them. You see the text of these pages, and the rubric items. The part may have no clear heading: judge it by what the text is about (the results, tables, calculations, figures, code or explanations of an item, an annex that supports it) and not by a heading.
 
 Rules:

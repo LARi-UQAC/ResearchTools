@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """Offline tests for pdf2md_server. No real process is spawned (R20/R21):
 launch_server and wait_for_server take injected popen/read_text/sleep/clock
 callables. Log fixtures are verbatim from the real llama-server runs this

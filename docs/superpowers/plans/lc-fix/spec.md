@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-06
+-->
+
 # Spec - the dispatch guard and the kit script sync
 
 `local-coder` runs ONE plan on the aider kit. Since the owner's decision of 2026-11-13 the kit runs in place

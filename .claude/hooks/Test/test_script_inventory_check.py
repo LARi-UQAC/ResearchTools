@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-07
+
 """
 Offline suite for scripts/docs/script_inventory_check.py, the check behind rule R23: every test and
 verifier of the repository is listed in the script inventory, and a listed path still exists

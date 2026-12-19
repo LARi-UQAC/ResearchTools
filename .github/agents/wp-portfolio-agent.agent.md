@@ -2,6 +2,12 @@
 name: wp-portfolio-agent
 description: Use when a researcher wants their final CIHR / Canadian Common CV XML export migrated once into their WordPress portfolio. Produces the pushed sections, a per-page report and a public-page check.
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-10-02
+-->
 
 ## Pipeline integrity — NON-NEGOTIABLE
 

@@ -1,3 +1,8 @@
+REM SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+REM SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+REM SPDX-FileContributor: Martin J.-D. Otis
+REM Created: 2026-08-29
+
 @echo off
 REM ---------------------------------------------------------------------------
 REM run-drill.bat - double-click entry point for the vault daemon's e2e drill.

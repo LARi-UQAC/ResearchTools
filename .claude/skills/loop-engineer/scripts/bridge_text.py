@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-05
+
 """
 bridge_text.py - the pure text helpers of ollama_bridge, moved out so that no module of the
 bridge family goes over the 16000-token reading ceiling of context-budget.json.

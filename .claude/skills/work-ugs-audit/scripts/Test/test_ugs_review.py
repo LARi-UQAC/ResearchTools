@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Offline tests of ugs_review.py (Issue #126, plan 44 Tasks 2 to 6, owner 2026-12-07): the technical review of an item with
 only the checks that apply, the review of a figure, a table or an equation with every passage that cites it, the

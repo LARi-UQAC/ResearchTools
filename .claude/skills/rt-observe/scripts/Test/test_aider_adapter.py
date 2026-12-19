@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 Offline tests for the aider adapter. No network, no model, no ResearchTools
 clone: every fixture is a temporary directory and the clock is injected.

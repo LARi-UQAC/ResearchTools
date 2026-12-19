@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-04
+
 # rt-mirrors-fresh.ps1 - does install.ps1 still change something? (Issue #102)
 #
 # Dot-sourced by scripts\test\verify-mirrors-fresh.ps1, which run-all-checks.ps1 discovers.

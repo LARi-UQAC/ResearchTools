@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """
 pdf2md_repair - Stage 7d of the pdf2md pipeline: repair the conversion
 errors that pdf2md_fidelity finds, so the markdown is usable by a reader or

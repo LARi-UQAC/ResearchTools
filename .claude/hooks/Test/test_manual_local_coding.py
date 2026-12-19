@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 test_manual_local_coding - chapter 12 of the manual ("Local coding and the cloud") and its
 flowchart source (local coding contract, plan 9, R13, R14, R15, R20, R31, R33).

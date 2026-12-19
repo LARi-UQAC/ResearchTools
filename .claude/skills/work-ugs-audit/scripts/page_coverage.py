@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 page_coverage - a counter that proves every content page of a report is used in an evaluation (Issue #126, plan 43,
 owner 2026-12-07).

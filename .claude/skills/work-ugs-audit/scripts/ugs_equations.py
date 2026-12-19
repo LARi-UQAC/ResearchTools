@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 ugs_equations - the equations of a report made exact in its page text by the vision role (Issue #126, plan 44 Task 0b,
 owner 2026-12-09), with the pdf2md technique: the text layer is the reference, the model transcribes from the page image,

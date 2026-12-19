@@ -6,6 +6,12 @@ bounds:
   max_tokens: 1500000
   plateau: 2
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-06
+-->
 
 # Plan 3 - The manual test follows the one-plan local-coder
 

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 # Automated multi-dimension review gate (Issue #65). Parallel to privacy-scan.yml, which
 # covers secrets/personal-data only and costs nothing (static betterleaks scan). This one
 # runs a real headless Claude Code session (anthropics/claude-code-action) and therefore

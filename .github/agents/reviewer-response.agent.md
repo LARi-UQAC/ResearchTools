@@ -2,6 +2,12 @@
 name: reviewer-response
 description: "Use when the user provides reviewer comment files (one per reviewer) and wants point-by-point LaTeX response letters generated, with corrections applied directly in the paper using `\\added{}`/`\\deleted{}`/`\\replaced{}` (changes package). The reviewer ID embedded in each command is the permanent link between the paper markup and the response letter."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
 
 This is a compact profile. The complete, authoritative instructions live in
 `.claude/agents/reviewer-response.md` at the repository root; this stub exists because

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """Offline tests for pdf2md_repair. Everything is synthetic and fictitious
 (R34) and runs in temporary directories: no PDF, no model, no network.
 

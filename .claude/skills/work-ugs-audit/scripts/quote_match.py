@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-26
+
 """
 Purpose: Verify that a quote an element cites is on its page (review round 2, item 1), in three tiers: key (the
 normalised text is a substring), elision (fragments found in order), fuzzy (accent-folded words in a window, in order).

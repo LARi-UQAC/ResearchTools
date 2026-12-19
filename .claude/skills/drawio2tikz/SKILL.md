@@ -4,6 +4,12 @@ description: "Convert one sheet of a .drawio file (a draw.io diagram, flowchart 
 allowed-tools: [Read, Write, Edit, Bash]
 permissions: [write]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-18
+-->
 
 # drawio2tikz Skill
 

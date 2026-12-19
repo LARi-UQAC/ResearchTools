@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-16
+
 """
 Purpose: Offline tests of element_labels.py (title, legend and notes of a figure or a table, spec R2).
 Every page is built in the test with PyMuPDF from fictitious text (R34). No network, no model (R21).

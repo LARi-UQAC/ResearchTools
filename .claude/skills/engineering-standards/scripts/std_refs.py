@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 std_refs - turn the evidence records (docs/refs/<key>.json) and the model's verdicts
 (normes.json) into BibTeX, a LaTeX table, and a check of the standards a report cites.

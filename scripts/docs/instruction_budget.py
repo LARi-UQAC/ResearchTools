@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-07
+
 """
 instruction_budget - measure the instruction files Claude Code loads at session start and report
 what breaks the budget (Issue #129).

@@ -2,6 +2,12 @@
 name: scopus-researcher
 description: "Use for autonomous literature reviews: finding, validating, and summarizing academic papers from Scopus on a given topic. Domain scope set by the active profile in profiles/<name>.yaml (engineering default), with cross-disciplinary inclusion. LaTeX output."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
 
 This is a compact profile. The complete, authoritative instructions live in
 `.claude/agents/scopus-researcher.md` at the repository root; this stub exists because

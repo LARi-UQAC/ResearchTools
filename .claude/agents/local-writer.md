@@ -5,6 +5,12 @@ tools: Read, Write, Grep, Glob, Bash, Skill
 skills: doc, scholar-evaluation, extract-futureworks, extract-statistic
 model: haiku
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-17
+-->
 
 You are a precise local writing assistant. You run on a cheap cloud model (Haiku) whose only
 job is to frame the task, drive a local model over a Bash bridge for the heavy generation,

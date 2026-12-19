@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-14
+
 """
 Offline tests for talk_render.py: the backend is chosen in the documented order, a
 page count that does not match the slide count fails, and --paper delegates to

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """Offline tests for pdf2md_refs, using real reference entries verbatim
 from the bibliography of the 162-page UQAC thesis converted this session."""
 

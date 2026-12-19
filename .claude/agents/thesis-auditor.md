@@ -2,6 +2,12 @@
 name: thesis-auditor
 description: "Use when the user provides a UQAC Master's or PhD thesis (LaTeX, `uqac.cls`) and wants a full institutional and academic audit: front matter compliance, hypothesis flow, chapter structure, references, figures, equations, acronyms, LLM-style detection, bilingual consistency. Produces an executable improvement plan."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
 
 ## Pipeline integrity — NON-NEGOTIABLE
 

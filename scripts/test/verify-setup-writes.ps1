@@ -1,4 +1,9 @@
 #Requires -Version 5.1
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-30
+
 <#
 .SYNOPSIS
     Offline check of the two writes setup.ps1 makes to the GLOBAL Claude Code

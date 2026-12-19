@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-29
+-->
+
 # RT-7: Corpus Parse Cache and Semantic Index Implementation Plan
 
 **Executed. Merged to `main` 2026-09-25 (PR #26).** Last RT unit; its merge closed out the ResearchTools side of the 20-unit programme, which is why this plan and its six siblings were archived here. See `done/PROGRESS_RT.md`.

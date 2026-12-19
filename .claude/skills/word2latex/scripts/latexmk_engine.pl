@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-04
+
 # latexmk_engine.pl - engine choice for a word2latex output compiled by latexmk.
 #
 # Purpose: a form converted with word2latex must look like the Word original, which needs

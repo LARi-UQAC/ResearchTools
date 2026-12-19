@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-09
+
 """
 A browser that refreshes closes its connection while the server is still writing
 the answer. On Windows that raised ConnectionAbortedError (WinError 10053) out of

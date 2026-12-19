@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-14
+
 """
 Documentation contract of plan 10 (Issue #104): the four auditors and /tikz take their figure checks from the
 figure-review skill instead of carrying their own lists. It proves the rule is written where each reader

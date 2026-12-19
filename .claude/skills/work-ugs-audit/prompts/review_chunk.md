@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-11
+-->
+
 You review the technical content of one part of an undergraduate report, to find the evident errors in it. The language of the report is {{LANGUAGE_OF_REPORT}}: write every note in that language. You see only the pages given below, which belong to one item of the grading grid.
 
 Item (id | title | what is expected):

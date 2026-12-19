@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-26
+
 """Scoring of the STT benchmark: transcript error, live-caption speed, the LLM VRAM gate.
 
 Offline and pure: no model, no GPU, no network. The regression case replays the real

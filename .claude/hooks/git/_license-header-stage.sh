@@ -1,4 +1,9 @@
 #!/bin/sh
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 # Licence header stage - installed by install-git-hooks.ps1 beside the privacy hook, which calls it
 # after its privacy refusal (Issue #137, R40, gate 2 of the guarantee for new files).
 #

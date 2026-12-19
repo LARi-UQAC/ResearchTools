@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-12
+
 """
 Offline tests of review_step.py (Issue #126, plan 44 Tasks 5 and 7): the review of one whole report drives the unit functions
 of ugs_review in phases, saves its state after each unit, charges a confirmed problem to the element it names and takes the

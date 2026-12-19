@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Offline suite for scripts/docs/license_header.py, the command line of the licence header tool
 (Issue #137): the check mode, apply, dry run, refresh and the manifest flag.

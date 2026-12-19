@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-02
+
 """Tests for daemon_graph.py - keyword extraction, repository resolution via
 a vault project's `repo:` property, and the read-only `graphify query`
 subprocess the voice-ask queue runs against it."""

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 figure_context - every passage of a report that cites a figure, a table or an equation, with the text around it (Issue
 #126, plan 44 Tasks 2b to 2d, owner 2026-12-07 to 2026-12-10).

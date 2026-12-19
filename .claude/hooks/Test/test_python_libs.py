@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-23
+
 """
 Offline suite for scripts/docs/python_libs.py, the generator of the two library tables of manual
 chapter 02 and the check that finds an import no requirements file declares.

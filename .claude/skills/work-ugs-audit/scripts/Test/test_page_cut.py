@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-07
+
 """
 Offline tests of page_cut.py (Issue #126, plan 42, owner 2026-12-07): a sentence cut by a page break is completed at the
 bottom of its page and ignored at the top of the next one, so the language step judges it once and whole. Fictitious

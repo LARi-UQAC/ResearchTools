@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-08
+
 """Correspondence score (/5) for the professor-expertise-finder skill.
 
 Five subscores A-E, each one of pef_config.json's subscore_values (see

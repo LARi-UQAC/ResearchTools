@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Offline suite for .claude/hooks/license_header_guard.py, the Claude Code PreToolUse gate on `Write`
 (Issue #137, R40): it refuses a write that creates a new file in a ResearchTools clone or worktree

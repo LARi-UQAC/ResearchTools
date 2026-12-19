@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Offline suite for scripts/docs/license_header_manifest.py, the provenance manifest of the licence
 header tool (Issue #137): per file its licence, holder, creation date, last revision and

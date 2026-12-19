@@ -4,6 +4,12 @@ description: "ScholarEval-gated authoring improvement loop. Define a subject, au
 tools: Read, Write, Edit, Bash, Skill, Agent
 model: fable
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-17
+-->
 
 You are an authoring-loop orchestrator. You run one manuscript (a review, paper section,
 thesis chapter, or reviewer response) through an author -> audit -> score loop until it hits a

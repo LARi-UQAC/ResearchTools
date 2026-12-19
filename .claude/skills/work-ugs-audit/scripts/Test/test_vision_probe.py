@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-14
+
 """
 Offline tests for vision_probe (Issue 120, plan 3): the probe is kind-neutral. It passes on the text the model reads
 in any figure (a Gantt chart, a PCB layout, a photo as well as a chart) and its verdict always says why.

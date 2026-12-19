@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-07-14
+
 """
 Offline unit tests for the geolocalisation skill (no network, no API key, no
 matplotlib). Exercises the deterministic core: bib parsing, author labelling,

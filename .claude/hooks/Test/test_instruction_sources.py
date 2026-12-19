@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-09
+
 """
 Offline suite for the single-source helper (`_instruction_sources.py`) and for the real instruction
 files it describes (Issue #129).

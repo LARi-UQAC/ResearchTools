@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 test_plan_contract_rule - rule R38 (a coding request beyond a single step gets plan files with a
 header before any code) and the new `local-coder` procedure are WRITTEN where every project

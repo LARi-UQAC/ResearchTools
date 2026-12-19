@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-16
+
 """
 Offline tests of ugs_tables.py and of the `elements` parameter of ugs_figures.figures_report (Issue #122,
 plan 4). Fictitious element records and a fixture PDF built with PyMuPDF (R34). No model call: vision is off.

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 Offline suite for the table in .claude/rules/workflows.md that says when memory is read and
 written through `local-writer` (plan5 of the docs-site-links effort). Documentation only, standard

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-26
+
 # Normalize text files to LF in the repository and on checkout, regardless of platform.
 # Fixes the "LF will be replaced by CRLF" warning seen on every commit from Windows clients.
 * text=auto eol=lf

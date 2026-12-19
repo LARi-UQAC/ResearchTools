@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-17
+
 """
 test_collect_local_actions - the action records of a local role, in the `local_calls` section
 (work-ugs-audit extraction fixes, plan 11, task 1).

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-12
+
 """
 Offline tests of plan_clean.py: the mechanical cleaning of a spec or a plan for the local writer model.
 Fixtures are fictitious text written to a temporary folder. No model, no network.

@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-11
+-->
+
 You review one equation of an undergraduate report, from its image, its LaTeX and the text that accompanies it, to find the potential errors: is the text coherent and correct. The language of the report is {{LANGUAGE_OF_REPORT}}: write every note in that language.
 
 Equation {{NUMBER}} (printed number, empty when none) on page {{PAGE}}, status {{STATUS}}. {{STATUS_NOTE}}

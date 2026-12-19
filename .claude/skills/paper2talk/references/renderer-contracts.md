@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-08-14
+-->
+
 # One deck model, three renderers
 
 The skill is not a PowerPoint generator with two bolted-on exports. The deck is built **once**

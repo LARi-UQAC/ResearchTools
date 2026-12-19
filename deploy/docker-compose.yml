@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 # form engine stack. Host-agnostic by design: every hostname and secret comes
 # from the environment, so the final Docker host is chosen before real data
 # loads and not before build. Copy deploy/.env.example to deploy/.env.

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-05
+
 """test_grade_total - offline suite for grade totals (Issue 104, plan 3).
 
 Every fixture is fictitious (R34). Sums use Decimal, so a run of half points adds up exactly.

@@ -2,6 +2,12 @@
 name: scopus-auditor
 description: "Use when the user provides an existing review text (LaTeX, plain text, or pasted) and wants references validated, errors flagged, and an executable improvement plan produced."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
 
 This is a compact profile. The complete, authoritative instructions live in
 `.claude/agents/scopus-auditor.md` at the repository root; this stub exists because

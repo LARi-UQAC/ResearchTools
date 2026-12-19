@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-14
+
 """
 test_model_resolver.py - offline unit tests for the local-model resolver (P4 Task 3, plus
 fix round 1: the phantom-tag guard, the wired policy, the per-role win rule, and the

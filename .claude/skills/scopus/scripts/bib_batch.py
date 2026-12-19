@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-07-17
+
 """
 bib_batch.py - Batch title-to-DOI resolution, citation enrichment, venue grading,
 and BibTeX generation for literature-review corpora.

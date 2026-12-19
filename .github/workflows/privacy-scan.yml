@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-01
+
 # Privacy scan - the authoritative gate behind the local privacy-guard pre-commit hook
 # (.claude/hooks/git/). Scans the commits a push or a pull request adds with betterleaks
 # and .claude/hooks/git/privacy-rules.toml: secrets plus personal-data shapes (Quebec

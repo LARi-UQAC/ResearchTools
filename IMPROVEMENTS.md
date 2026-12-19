@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-08-28
+-->
+
 # ResearchTools improvements
 
 What the toolkit has learned, newest last. Appended automatically whenever a ResearchTools

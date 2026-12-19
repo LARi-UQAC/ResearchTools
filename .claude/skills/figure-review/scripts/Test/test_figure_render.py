@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-14
+
 """
 Offline tests of figure_render.py: which figures a model can see as they are, how the others are turned
 into a PNG or JPEG, and what is reported when a tool is missing. Every subprocess and every `which` is

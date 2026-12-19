@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Offline tests of equation_text.py (Issue #126, plan 44 Task 0a, owner 2026-12-09): the equations of a PDF page listed
 from the math fonts of its text layer, and written into the page markdown in place of the picture marks the converter

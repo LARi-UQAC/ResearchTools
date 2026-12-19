@@ -14,6 +14,12 @@ description: >
   dispense, PFLA, ELAP, CRSNG, FRQNT, MITACS, or /recommendation-letter.
 allowed-tools: [Read, Write, Edit, Bash, AskUserQuestion, Glob]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-21
+-->
 
 # Recommendation Letter Generator
 

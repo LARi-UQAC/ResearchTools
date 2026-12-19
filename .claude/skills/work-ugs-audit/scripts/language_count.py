@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 language_count - the reproducible count of the language errors of a student report, by class, and the penalty
 (Issue #126, plan 42 part C, owner 2026-12-07).

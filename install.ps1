@@ -1,4 +1,9 @@
 #Requires -Version 5.1
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-07-10
+
 <#
 .SYNOPSIS
     Generates per-tool agent mirrors from the canonical .claude/agents/*.md files

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-17
+
 """
 Offline tests of figure_check.py (Issue #126, plan 45, owner 2026-12-17): the vision model validates the work of PyMuPDF on
 every page, so a picture the script missed is added and nothing the script found is ever removed. Fictitious PDFs (R34),

@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-07
+-->
+
 # Plan 1 - grid path
 
 **Goal.** `scripts/grid_path.py` tells whether two cells see each other and measures a path.

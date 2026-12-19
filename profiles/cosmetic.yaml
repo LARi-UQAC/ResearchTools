@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-07-11
+
 # Domain profile - COSMETIC (formulation, SPF, microbiome, dermatology)
 # Selectable profile (Lionel Ripoll, UQAC). Select it at install time
 # (.\install.ps1 -Profile cosmetic) or set "active_profile: cosmetic" in

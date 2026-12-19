@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-12
+
 """
 pdf2md_formula_worker - reads the LaTeX of equation crops with MinerU, in the pdf2md environment (Issue #126, plan 44).
 

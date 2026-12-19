@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Live-tree suite for the licence header rule (Issue #137, R40, gate 1): the tool of
 scripts/docs/license_header.py runs `--check` over THIS repository, so a file with no header,

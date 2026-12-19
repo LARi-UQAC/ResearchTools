@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-18
+-->
+
 You REVISE the grade of ONE item of an undergraduate technical report. Another reader graded this item first, and the
 calibration of the whole batch found that the grades were too severe. You do not grade from zero: you look again at each
 element that was not given in full, and you keep every verdict you cannot show to be wrong.

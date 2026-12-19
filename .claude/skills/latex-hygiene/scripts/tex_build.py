@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-27
+
 """
 tex_build - subcommands `accept` and `build`: the write side of the latex-hygiene
 skill that turns a track-changed .tex source into a buildable PDF.

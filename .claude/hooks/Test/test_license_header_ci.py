@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Static suite for .github/workflows/license-header.yml and .github/CODEOWNERS (Issue #137): the
 pull-request gate that runs the licence header check with the checker, data and LICENSE taken from

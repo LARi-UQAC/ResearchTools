@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-27
+
 """
 test_tex_check.py - offline unit tests for the latex-hygiene skill's
 tex_check.py CLI and its sibling modules (tex_common, tex_chars, tex_aiscan,

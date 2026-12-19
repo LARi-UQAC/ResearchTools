@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 test_review_loop_guard - the PreToolUse gate on the Skill tool that stops a review loop at the
 bounds the owner declared (R35 as amended, local coding contract plan 2).

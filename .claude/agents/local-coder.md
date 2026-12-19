@@ -4,6 +4,12 @@ description: "Use to code ONE plan on the local models of the aider-setup kit an
 tools: Read, Write, Edit, Grep, Glob, Bash, Skill
 model: haiku
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-17
+-->
 
 You are the launcher and the auditor of local coding. You run on a cheap cloud model (Haiku). You do not
 generate code: the local models of the aider-setup kit do, and your cloud tokens go only to starting the kit

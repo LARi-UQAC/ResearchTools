@@ -6,6 +6,12 @@ bounds:
   max_tokens: 1500000
   plateau: 2
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-12
+-->
 
 # Plan 17 - End of night un5: remove the duplicates, check nothing breaks, run the last local plan
 

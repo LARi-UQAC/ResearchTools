@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-07
+-->
+
 You find the section of a student report that answers one item of a grading rubric. You see only the headings of the
 report, in document order, one per line as: id | pages of its section | title :: the start of the text under it. The title
 is indented by its depth: a chapter is not indented and its subsections are indented under it. You do not see the rest

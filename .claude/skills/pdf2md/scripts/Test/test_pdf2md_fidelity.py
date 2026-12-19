@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """Offline tests for pdf2md_fidelity. No PDF, network or model is touched:
 every case works on short synthetic chapter text (fictitious prose, R34)
 shaped like what the two readers really produce, measured 2026-10-11 on a

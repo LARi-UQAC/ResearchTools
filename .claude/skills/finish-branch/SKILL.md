@@ -4,6 +4,12 @@ description: "Finish a ResearchTools branch end to end: before the pull request 
 allowed-tools: [Read, Bash, PowerShell]
 permissions: [read, write]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-04
+-->
 
 # finish-branch
 

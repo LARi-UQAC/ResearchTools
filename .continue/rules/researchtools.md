@@ -2,6 +2,12 @@
 name: ResearchTools agents
 description: Routing to the canonical ResearchTools agent definitions
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
 
 This repository defines specialized academic agents as flat markdown files under
 `.claude/agents/` (canonical source of truth). When a task matches one of them,

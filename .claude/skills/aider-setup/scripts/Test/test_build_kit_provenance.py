@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-19
+
 """
 Offline suite for .claude/skills/aider-setup/scripts/build/kit_provenance.py, the step of the kit
 build that writes provenance.json into the assembled kit and declares it (Issue #137).

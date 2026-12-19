@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-09
+-->
+
 # Rule rationale and full texts
 
 This page is NOT loaded into sessions. It holds the evidence, the measurements and the long forms that the

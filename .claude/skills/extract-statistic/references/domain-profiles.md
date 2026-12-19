@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-17
+-->
+
 # Domain profiles
 
 The domain-specific checks for Step 6 of [statistical-audit-protocol.md](statistical-audit-protocol.md).

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """Offline documentation contract for the deliberation panel and its host agents (R15).
 
 Documentation only: it proves the rules are WRITTEN where every host agent reads them, never that a

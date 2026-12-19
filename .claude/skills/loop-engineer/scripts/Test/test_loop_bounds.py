@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 test_loop_bounds.py - offline tests for loop_bounds.py, the engine that stores and decides the
 bounds of a review loop (R35 as amended by the local coding contract, plan 1).

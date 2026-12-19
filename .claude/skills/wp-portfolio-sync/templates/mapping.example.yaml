@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-02
+
 # Fictitious example mapping.yaml for wp-portfolio-sync. Copy into
 # <data-dir>/config/mapping.yaml and adapt the site URL, page ids and
 # marker names to the researcher's own WordPress site (see discover.py).

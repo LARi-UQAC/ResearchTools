@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-06
+-->
+
 You list the language errors of one page of an undergraduate report. The language of the report is
 {{LANGUAGE_OF_REPORT}}. Class each error with one of the six classes of this table, by its code. They go from the
 word to the sentence to the whole text.

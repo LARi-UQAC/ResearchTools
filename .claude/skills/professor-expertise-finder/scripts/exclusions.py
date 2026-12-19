@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-08
+
 """Apply a user-supplied exclusion list to a ranking CSV.
 
 The exclusion file (Excel .xlsx or CSV) lists professors to remove, e.g.

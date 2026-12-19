@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-28
+
 """
 session-hooks-inventory - SessionStart hook that reports the hook inventory actually
 loaded from settings.json, plus any declared hook whose script is absent from disk.

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 Tests of ugs_retry.py (2026-12-06, R01 acceptance, owner decision): `run --retry-blocked` reopens what a run left
 blocked for a reason a rerun can lift. A record the resume would reuse (a not_run grade item, a figure with a

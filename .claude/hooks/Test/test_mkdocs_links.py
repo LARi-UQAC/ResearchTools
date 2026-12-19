@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 Offline suite for scripts/docs/mkdocs_hooks.py (the MkDocs build hook that sends links leaving
 docs/ to GitHub) and for the MkDocs wiring that uses it. Standard library only.

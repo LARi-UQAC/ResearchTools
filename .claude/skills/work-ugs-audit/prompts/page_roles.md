@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-18
+-->
+
 You look at one page of a student report. It is one of the first pages of the report, and the image of the page is attached. The text layer of the page, read by a program, is given below only so that you can copy a line exactly. Say what the page is.
 
 Roles (give every role that applies to the whole page):

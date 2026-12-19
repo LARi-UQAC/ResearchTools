@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-16
+
 """
 Purpose: Find the title, the legend and the notes of a figure or a table on a page (spec R2).
 Pure: text blocks and words in, labels out. The element extractor calls these functions.

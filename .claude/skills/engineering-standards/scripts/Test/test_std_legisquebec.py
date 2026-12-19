@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 Offline tests of the Quebec legislation adapter (std_legisquebec) and of its use by
 std_catalog and std_refs: citations, keys, the consolidated law page, the annual act text,

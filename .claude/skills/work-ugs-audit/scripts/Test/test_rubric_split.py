@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-15
+
 """
 Offline tests for rubric_split (Issue 120, plan 1): a Markdown rubric is split by the code on its numbered
 sections and every section keeps its exact text. Fictitious rubric text only (R34), no model, no network (R21).

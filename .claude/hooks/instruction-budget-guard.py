@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-07
+
 """
 instruction-budget-guard.py - PostToolUse hook that runs the instruction budget check after an edit
 of a loaded instruction file and speaks only when the check fails (Issue #129).

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 std_ised - ISED Canada adapter of the engineering-standards skill: reads the
 Interference-Causing Equipment Standards (ICES, NMB in French) published by Innovation,

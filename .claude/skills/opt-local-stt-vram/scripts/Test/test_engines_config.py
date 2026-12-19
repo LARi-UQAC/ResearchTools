@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-26
+
 """The engine registry and the shipped stt-bench-config.json.
 
 Two cannot-disagree checks carry the weight: the benchmark must transcribe with the same

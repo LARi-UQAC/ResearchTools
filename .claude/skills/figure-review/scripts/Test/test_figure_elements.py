@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-16
+
 """
 Purpose: Offline tests of extract_elements (spec R1, R2, R3; plan 3 task 1). Every PDF is built in the test
     with PyMuPDF from fictitious text (R34), in a temporary folder, so no report is read.

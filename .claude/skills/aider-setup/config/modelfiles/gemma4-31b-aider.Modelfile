@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-07
+
 # gemma4:31b-aider - the tuned REVIEWER tag.
 #
 # PREPARED 2026-09-06, NOT YET BUILT AND NOT YET MEASURED. Building it is one

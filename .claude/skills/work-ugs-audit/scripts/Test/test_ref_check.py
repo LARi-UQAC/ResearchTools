@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-08
+
 """
 Offline tests of ref_check.py. Hosts are fictitious, the resolver and the connector are fakes, and no socket is
 opened: the pinned connections are checked with socket.create_connection replaced.

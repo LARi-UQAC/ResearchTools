@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 Offline tests of std_common and std_csa: the configuration reader, the HTML tree, the CSA
 designation rules and the two page readers. Fictitious pages only (R34), no network.

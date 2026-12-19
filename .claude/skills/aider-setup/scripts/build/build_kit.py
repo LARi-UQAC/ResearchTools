@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 import kit_manifest
+import kit_provenance
 
 HOME = pathlib.Path.home()
 ACCOUNT = HOME.name
@@ -268,8 +269,17 @@ def write(rel: str, text: str) -> None:
     DECLARED.add(rel.replace("/", "\\"))
 
 
+# (repository-relative source, kit-relative path) of every copied file, for provenance.json
+# (Issue #137). A file the build writes with write() has no source and is not listed here.
+SOURCES = []
+
+
 def copy(src: pathlib.Path, rel: str) -> None:
     write(rel, src.read_text(encoding="utf-8", newline=""))
+    try:
+        SOURCES.append((src.resolve().relative_to(REPO_ROOT.resolve()).as_posix(), rel))
+    except ValueError:
+        pass   # a source outside the repository (none today) carries no repository history
 
 
 if OUT.exists():
@@ -940,3 +950,8 @@ print("leak check: clean, %d terms" % len(FORBIDDEN))
 # this one. The three steps that follow add to what is written here.
 _manifest = kit_manifest.replace(OUT, DECLARED)
 print("declared %d files -> %s" % (len(DECLARED), _manifest))
+
+# The provenance of every shipped file (Issue #137): written last so that it lists every declared
+# file, and declared so publish_kit.ps1 does not refuse it as an undeclared one.
+_provenance = kit_provenance.write_provenance(OUT, SOURCES, DECLARED, REPO_ROOT)
+print("provenance written -> %s" % _provenance)

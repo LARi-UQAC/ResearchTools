@@ -1,6 +1,6 @@
 #!/bin/sh
-# Licence header stage - called by the privacy hook (pre-commit) of this folder after the
-# privacy refusal (Issue #137, R40, gate 2 of the guarantee for new files).
+# Licence header stage - installed by install-git-hooks.ps1 beside the privacy hook, which calls it
+# after its privacy refusal (Issue #137, R40, gate 2 of the guarantee for new files).
 #
 # Runs `scripts/docs/license_header.py --check --staged` from the top of the repository being
 # committed. A staged file with no valid header, a foreign licence, an unknown kind or bytes that

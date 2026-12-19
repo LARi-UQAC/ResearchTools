@@ -147,6 +147,12 @@ class TestHookText(unittest.TestCase):
         text = (HOOKS / "pre-commit").read_text(encoding="utf-8")
         self.assertRegex(text, r'if \[ -f "\$here/_license-header-stage\.sh" \]')
 
+    def test_the_stage_carries_the_marker_the_installer_uses_to_recognise_its_own_files(self):
+        installer = (HOOKS / "install-git-hooks.ps1").read_text(encoding="utf-8")
+        marker = re.search(r'\$OwnMarkers\s*=\s*@\("([^"]+)"', installer).group(1)
+        stage = (HOOKS / "_license-header-stage.sh").read_text(encoding="utf-8")
+        self.assertIn(marker, stage, "a reinstall would refuse the folder as holding a foreign hook")
+
     def test_installer_copies_the_stage_beside_the_hooks(self):
         text = (HOOKS / "install-git-hooks.ps1").read_text(encoding="utf-8")
         self.assertRegex(text, r'\$ExtraFiles\s*=\s*@\([^)]*"_license-header-stage\.sh"')

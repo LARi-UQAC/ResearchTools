@@ -281,6 +281,27 @@ class TestApply(ToolFixture):
         self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
         self.assertTrue(data.startswith(b"# SPDX-License-Identifier: Example-1.0\r\n"))
 
+    def test_a_tracked_symlink_to_a_file_outside_the_repository_is_never_written(self):
+        outside = self.base / "outside.py"
+        outside.write_text("x = 1\n", encoding="utf-8")
+        link = self.repo / "link.py"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("this machine cannot create a symbolic link")
+        self.commit()
+        code, out, err = run_main(self.args("--apply", "--yes"))
+        self.assertEqual(outside.read_text(encoding="utf-8"), "x = 1\n", "a file outside the repository was rewritten")
+        code, out, err = run_main(self.args("--refresh", "--yes"))
+        self.assertEqual(outside.read_text(encoding="utf-8"), "x = 1\n")
+
+    def test_read_refuses_a_path_whose_resolution_leaves_the_repository(self):
+        outside = self.base / "outside.txt"
+        outside.write_text("secret", encoding="utf-8")
+        self.assertIsNone(lh._read(self.repo, "../outside.txt"))
+        (self.repo / "inside.txt").write_text("ok", encoding="utf-8")
+        self.assertEqual(lh._read(self.repo, "inside.txt"), b"ok")
+
     def test_apply_skips_files_that_need_no_header(self):
         kit.write_file(self.repo, "data.json", "{}")
         self.commit()

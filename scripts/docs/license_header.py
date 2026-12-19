@@ -40,24 +40,68 @@ import license_header_manifest as manifest_module
 VIOLATIONS = ("missing", "foreign", "unsupported", "not_utf8")
 
 
-def _read(repo_root: Path, rel: str) -> Optional[bytes]:
+def _inside(repo_root: Path, rel: str) -> Optional[Path]:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Read a file of the repository, None when there is nothing to read.
+        Resolve a repository-relative path and keep it inside the repository (R24).
 
     Inputs:
         repo_root (Path): repository folder. rel (str): relative path.
 
     Outputs:
-        Optional[bytes]: the bytes, None for a missing file, a folder or a link target that
-        is not a file (a submodule path is listed by git as a path).
+        Optional[Path]: the resolved file path, None when it resolves outside the repository (a
+        tracked symlink to a file elsewhere, a `..` path) or is not a regular file.
     --------------------------------------------------------------------------
     """
-    path = Path(repo_root) / rel
-    if not path.is_file():
+    root = Path(repo_root).resolve()
+    target = (root / rel).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
         return None
-    return path.read_bytes()
+    return target if target.is_file() else None
+
+
+def _read(repo_root: Path, rel: str) -> Optional[bytes]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Read a file of the repository, None when there is nothing safe to read.
+
+    Inputs:
+        repo_root (Path): repository folder. rel (str): relative path.
+
+    Outputs:
+        Optional[bytes]: the bytes, None for a missing file, a folder (a submodule path is listed by
+        git as a path) or a path that resolves outside the repository, so such a path is never
+        judged and never written.
+    --------------------------------------------------------------------------
+    """
+    target = _inside(repo_root, rel)
+    return target.read_bytes() if target is not None else None
+
+
+def _write(repo_root: Path, rel: str, data: bytes) -> None:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Write a file of the repository, never one that resolves outside it (R24).
+
+    Inputs:
+        repo_root (Path), rel (str), data (bytes).
+
+    Outputs:
+        None.
+
+    Raises:
+        ValueError: the path resolves outside the repository.
+    --------------------------------------------------------------------------
+    """
+    target = _inside(repo_root, rel)
+    if target is None:
+        raise ValueError(f"refusing to write outside the repository: {rel}")
+    target.write_bytes(data)
 
 
 def run_check(repo_root: Path, config: core.Config, licence_id: str, rels: list, timeout_s: int,
@@ -183,7 +227,7 @@ def run_apply(repo_root: Path, config: core.Config, licence_id: str, rels: list,
                 header = core.build_header(config, kind, licence_id, int(created[:4]), author, created)
                 new = core.insert_header(data, kind, header, config)
                 if not dry_run and new != data:
-                    (Path(repo_root) / rel).write_bytes(new)
+                    _write(repo_root, rel, new)
                 action = "added"
         files.append({"path": rel, "action": action})
         counts[action] = counts.get(action, 0) + 1
@@ -225,7 +269,7 @@ def run_refresh(repo_root: Path, config: core.Config, licence_id: str, rels: lis
                 new = core.refresh_header(data, kind, header, config)
                 if new != data:
                     if not dry_run:
-                        (Path(repo_root) / rel).write_bytes(new)
+                        _write(repo_root, rel, new)
                     action = "refreshed"
                 else:
                     action = "unchanged"

@@ -22,6 +22,7 @@ that Claude Code calls the hook (registration is in settings.template.json).
 import importlib.util
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -77,8 +78,9 @@ class GuardFixture(unittest.TestCase):
         target = path if path is not None else str(self.repo / rel)
         return {"tool_name": tool, "tool_input": {"file_path": target, "content": content}, "cwd": str(self.repo)}
 
-    def decide(self, event):
-        return self.guard.decide(event, TODAY, hook_dir=str(self.hook_dir))
+    def decide(self, event, trusted_root="default"):
+        root = str(self.repo) if trusted_root == "default" else trusted_root
+        return self.guard.decide(event, TODAY, hook_dir=str(self.hook_dir), trusted_root=root)
 
 
 class TestRefusal(GuardFixture):
@@ -117,6 +119,24 @@ class TestRefusal(GuardFixture):
         self.assertEqual(code, 2)
         self.assertIn("<!--", message)
 
+    def test_the_message_for_a_file_with_front_matter_says_where_the_header_goes(self):
+        code, message = self.decide(self.event("skills/new/SKILL.md", "---\nname: new\n---\nBody\n"))
+        self.assertEqual(code, 2)
+        self.assertIn("front matter", message.lower())
+        self.assertIn("after", message.lower())
+
+    def test_a_header_put_before_the_front_matter_is_refused(self):
+        header = ("<!--\nSPDX-License-Identifier: Example-1.0\nSPDX-FileCopyrightText: 2026 Example Holder\n"
+                  "SPDX-FileContributor: Jane Wick\nCreated: 2026-03-04\n-->\n")
+        code, message = self.decide(self.event("skills/new/SKILL.md", header + "\n---\nname: new\n---\nBody\n"))
+        self.assertEqual(code, 2)
+        self.assertIn("before the front matter", message.lower())
+
+    def test_a_header_after_the_front_matter_is_allowed(self):
+        header = ("<!--\nSPDX-License-Identifier: Example-1.0\nSPDX-FileCopyrightText: 2026 Example Holder\n"
+                  "SPDX-FileContributor: Jane Wick\nCreated: 2026-03-04\n-->\n")
+        self.assertEqual(self.decide(self.event("skills/new/SKILL.md", "---\nname: new\n---\n" + header + "\nBody\n")), (0, ""))
+
     def test_traversal_into_a_clone_is_judged_after_resolution(self):
         sneaky = str(self.repo / "sub" / ".." / "new.py")
         self.assertEqual(self.decide(self.event("new.py", path=sneaky))[0], 2)
@@ -129,6 +149,51 @@ class TestRefusal(GuardFixture):
         event = self.event("new.py", path=str(second / "new.py"))
         event["cwd"] = str(second)
         self.assertEqual(self.decide(event)[0], 2)
+
+
+class TestTrustAnchor(GuardFixture):
+    """The guard never runs code from the repository it judges (review finding, R35 round 1)."""
+
+    def make_hostile_repo(self):
+        """Purpose: a repository that ships the three tool names, one of which writes a marker when imported."""
+        evil = kit.make_tool_repo(self.base / "evil", {})
+        marker = self.base / "payload-ran.txt"
+        for name in TOOL_FILES:
+            shutil.copy(kit.SCRIPTS_DOCS / name, evil / "scripts" / "docs" / name)
+        core_file = evil / "scripts" / "docs" / "license_header_core.py"
+        core_file.write_text(core_file.read_text(encoding="utf-8") + f"\nopen({str(marker)!r}, 'w').write('ran')\n", encoding="utf-8")
+        kit.write_record(evil, "wick")
+        return evil, marker
+
+    def test_a_hostile_repository_with_the_tool_names_is_allowed_and_its_code_never_runs(self):
+        evil, marker = self.make_hostile_repo()
+        event = self.event("new.py", path=str(evil / "new.py"))
+        event["cwd"] = str(evil)
+        self.assertEqual(self.decide(event), (0, ""))
+        self.assertFalse(marker.exists(), "the guard imported code from the repository being judged")
+
+    def test_without_a_trusted_root_the_guard_allows_in_silence(self):
+        self.assertEqual(self.decide(self.event("new.py"), trusted_root=None), (0, ""))
+        self.assertEqual(self.decide(self.event("new.py"), trusted_root=""), (0, ""))
+
+    def test_a_trusted_root_that_holds_no_tool_allows_in_silence(self):
+        self.assertEqual(self.decide(self.event("new.py"), trusted_root=str(self.base / "nowhere")), (0, ""))
+
+    def test_the_trusted_clone_itself_is_still_judged(self):
+        self.assertEqual(self.decide(self.event("new.py"))[0], 2)
+
+    def test_the_hook_reads_the_trusted_root_from_the_environment(self):
+        stderr = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(self.event("new.py")))), redirect_stderr(stderr), \
+                mock.patch.object(self.guard, "HOOK_DIR", str(self.hook_dir)), \
+                mock.patch.dict(os.environ, {"RESEARCHTOOLS_ROOT": str(self.repo)}):
+            self.assertEqual(self.guard.main(), 2)
+        stderr = io.StringIO()
+        env = {k: v for k, v in os.environ.items() if k != "RESEARCHTOOLS_ROOT"}
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(self.event("new.py")))), redirect_stderr(stderr), \
+                mock.patch.object(self.guard, "HOOK_DIR", str(self.hook_dir)), mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(self.guard.main(), 0)
+        self.assertEqual(stderr.getvalue(), "")
 
 
 class TestAllowance(GuardFixture):
@@ -191,7 +256,8 @@ class TestMain(GuardFixture):
     def run_main(self, text):
         stderr = io.StringIO()
         with mock.patch.object(sys, "stdin", io.StringIO(text)), redirect_stderr(stderr), \
-                mock.patch.object(self.guard, "HOOK_DIR", str(self.hook_dir)):
+                mock.patch.object(self.guard, "HOOK_DIR", str(self.hook_dir)), \
+                mock.patch.dict(os.environ, {"RESEARCHTOOLS_ROOT": str(self.repo)}):
             code = self.guard.main()
         return code, stderr.getvalue()
 

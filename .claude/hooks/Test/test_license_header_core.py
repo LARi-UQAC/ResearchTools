@@ -256,6 +256,20 @@ class TestInsertion(unittest.TestCase):
             twice = core.insert_header(once, kind, header_for(kind, self.config), self.config)
             self.assertEqual(once, twice, kind)
 
+    def test_a_long_front_matter_keeps_the_header_found_and_the_insert_idempotent(self):
+        front = "---\n" + "".join(f"key{i}: value{i}\n" for i in range(30)) + "---\n"
+        text = front + "# Title\n"
+        once = core.insert_header(text.encode("utf-8"), "html", header_for("html", self.config), self.config)
+        self.assertIsNotNone(core.parse_header(once.decode("utf-8"), "html", self.config),
+                             "a header after a front matter longer than the scan window is not found")
+        self.assertEqual(core.classify("docs/a.md", once, self.config, LICENCE_ID), "ok")
+        self.assertEqual(core.insert_header(once, "html", header_for("html", self.config), self.config), once)
+
+    def test_a_header_just_below_a_long_shebang_block_is_still_found(self):
+        lines = "#!/bin/sh\n" + "".join(f"#Requires -Module m{i}\n" for i in range(3))
+        out = self.insert(lines + "echo hi\n", "hash")
+        self.assertIsNotNone(core.parse_header(out, "hash", self.config))
+
     def test_non_utf8_raises(self):
         with self.assertRaises(core.NotUtf8Error):
             core.insert_header(b"\xff\xfe\x00 not utf-8 \x80", "hash", header_for("hash", self.config), self.config)

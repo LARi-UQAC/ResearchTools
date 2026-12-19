@@ -7,16 +7,23 @@
 license_header_guard.py - PreToolUse gate on `Write` for the licence header (Issue #137, R40).
 
 A write that CREATES a file inside a ResearchTools clone or worktree is refused (exit 2) when its
-content has no valid licence header, and the message shows the exact header to put at the top: the
-identifier read from LICENSE, the holder of the data file, the author of the profile named by the
-attestation record, today's date. The decision is the one of the offline suite, the pre-commit
-stage and CI, because it calls the same classify() of scripts/docs/license_header_core.py, loaded
-from the repository the write lands in, never from the folder of this hook.
+content has no valid licence header, and the message shows the exact header to use: the identifier
+read from LICENSE, the holder of the data file, the author of the profile named by the attestation
+record, today's date. The decision is the one of the offline suite, the pre-commit stage and CI,
+because it calls the same classify() of scripts/docs/license_header_core.py.
+
+TRUST (review finding, R35 round 1, 2026-12-19). This hook is registered at user level, so it
+runs for every `Write` in every project. It must never execute code that sits in the repository it
+judges, since that repository can be a third-party clone. The tool modules are therefore loaded ONLY
+from the clone named by the user-scope variable RESEARCHTOOLS_ROOT, and a repository is judged only
+when it shares its git common folder with that clone (the clone itself, or one of its worktrees).
+With the variable unset, or pointing at a folder with no tool, the hook allows in silence (R11).
+Repository DATA (the data file, LICENSE, the record, the profile) is still read from the repository.
 
 It judges only: tool `Write`, a target that does not exist yet, whose path (resolved first, R24)
-lies in a repository (the nearest ancestor holding a `.git` entry, folder or file, so a second
-checkout counts) that carries scripts/docs/license_header.py, a path git does not ignore, with a
-record present, and a verdict of `missing` or `foreign`. Everything else is allowed.
+lies in a repository of that clone, a path git does not ignore, with a record present, and a
+verdict of `missing` or `foreign`, or a header placed before a YAML front matter. Everything else
+is allowed.
 
 EXIT CODES (R12): 0 allow, 2 refusal with the message on standard error. Any missing dependency
 (settings, tool, record, profile, git), unreadable input or exception allows in silence (R11): a
@@ -78,28 +85,72 @@ def find_repository(path):
         path (Path): the resolved target path.
 
     Outputs:
-        Path | None: the nearest ancestor that holds a `.git` entry (folder or file) when it also
-        holds the licence header tool, else None.
+        Path | None: the nearest ancestor that holds a `.git` entry (folder or file), else None.
     --------------------------------------------------------------------------
     """
     for parent in path.parents:
         if (parent / ".git").exists():
-            tool = parent.joinpath(*TOOL_REL)
-            return parent if all((tool / name).is_file() for name in TOOL_FILES) else None
+            return parent
     return None
+
+
+def common_git_dir(folder, timeout):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The common git folder of a checkout, the same for a clone and all its worktrees.
+
+    Inputs:
+        folder (Path): a folder inside the checkout. timeout (int): seconds.
+
+    Outputs:
+        str | None: its resolved, case-folded path, None when git cannot answer.
+    --------------------------------------------------------------------------
+    """
+    try:
+        proc = subprocess.run(["git", "-C", str(folder), "rev-parse", "--git-common-dir"],
+                              capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    raw = Path(proc.stdout.decode("utf-8", "replace").strip())
+    if not raw.is_absolute():
+        raw = Path(folder) / raw
+    return os.path.normcase(os.path.realpath(raw))
+
+
+def trusted_tool(trusted_root):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Validate the folder that holds the tool the hook may execute.
+
+    Inputs:
+        trusted_root (str | None): the value of RESEARCHTOOLS_ROOT.
+
+    Outputs:
+        Path | None: the clone folder when it holds the three tool files, else None.
+    --------------------------------------------------------------------------
+    """
+    if not trusted_root:
+        return None
+    root = Path(trusted_root)
+    docs = root.joinpath(*TOOL_REL)
+    return root if all((docs / name).is_file() for name in TOOL_FILES) else None
 
 
 def load_tool(repo, name):
     """
     --------------------------------------------------------------------------
     Purpose:
-        Load one module of the tool from the repository the write lands in.
+        Load one module of the tool from the TRUSTED clone, never from the repository judged.
 
     Inputs:
-        repo (Path): the repository. name (str): module file stem.
+        repo (Path): the trusted clone (RESEARCHTOOLS_ROOT). name (str): module file stem.
 
     Outputs:
-        module: loaded from repo/scripts/docs/<name>.py under a private name, so two repositories
+        module: loaded from repo/scripts/docs/<name>.py under a private name, so two clones
         in one process never share a module.
 
     Raises:
@@ -140,7 +191,7 @@ def is_ignored(repo, rel, timeout):
     return False if proc.returncode == 1 else None
 
 
-def refusal_message(rel, header):
+def refusal_message(rel, header, reason=""):
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -148,14 +199,17 @@ def refusal_message(rel, header):
 
     Inputs:
         rel (str): the file refused. header (str): the exact header to use.
+        reason (str): an extra sentence naming a misplaced header, empty otherwise.
 
     Outputs:
         str: three parts split by a line of dashes, the middle one being the header.
     --------------------------------------------------------------------------
     """
     head = (f"[LICENSE HEADER GUARD] Write refused: {rel} is a new file with no valid licence header (R40).\n"
-            "Start the content with exactly this header (after a shebang, an encoding line or a #Requires\n"
-            "line when the file starts with one), then write the file again:")
+            + (reason + "\n" if reason else "")
+            + "Put exactly this header at the top of the content, except after a shebang, an encoding line, a #Requires\n"
+            "line or a doctype when the file starts with one, and AFTER the closing --- of a YAML front matter\n"
+            "(a header before the front matter breaks it), then write the file again:")
     tail = ("The identifier comes from LICENSE, the author from the profile named in\n"
             ".claude/local-attestation.json. Check the whole tree with\n"
             "  python scripts/docs/license_header.py --check\n"
@@ -163,7 +217,30 @@ def refusal_message(rel, header):
     return f"{head}\n{FENCE}\n{header}\n{FENCE}\n{tail}\n"
 
 
-def decide(event, today, hook_dir=None):
+def header_before_front_matter(core, config, kind, content):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Whether a Markdown content carries its header ABOVE a YAML front matter, which breaks the
+        front matter of a skill, an agent or a command.
+
+    Inputs:
+        core (module): the tool core. config (Config). kind (str). content (str).
+
+    Outputs:
+        bool: True when the header starts the file and a `---` line follows it.
+    --------------------------------------------------------------------------
+    """
+    if kind != "html":
+        return False
+    text = content[1:] if content.startswith("\ufeff") else content
+    found = core.parse_header(text, kind, config)
+    if found is None or found.start != 0:
+        return False
+    return text[found.end:].lstrip().startswith("---")
+
+
+def decide(event, today, hook_dir=None, trusted_root=None):
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -172,7 +249,8 @@ def decide(event, today, hook_dir=None):
     Inputs:
         event (dict): the PreToolUse event (tool_name, tool_input.file_path, tool_input.content,
         cwd). today (str): YYYY-MM-DD, read by main (the only clock). hook_dir (str): folder of
-        the settings, the folder of this file when None.
+        the settings, the folder of this file when None. trusted_root (str | None): the clone the
+        tool is loaded from (RESEARCHTOOLS_ROOT), read from the environment by main.
 
     Outputs:
         tuple[int, str]: (0, "") to allow, (2, message) to refuse. Any failure allows.
@@ -194,26 +272,35 @@ def decide(event, today, hook_dir=None):
         path = Path(os.path.realpath(raw))
         if path.exists():
             return ALLOW
+        trusted = trusted_tool(trusted_root)
+        if trusted is None:
+            return ALLOW
         repo = find_repository(path)
         if repo is None:
             return ALLOW
         repo = Path(os.path.realpath(repo))
+        wanted = common_git_dir(trusted, settings["timeout"])
+        if wanted is None or common_git_dir(repo, settings["timeout"]) != wanted:
+            return ALLOW
         rel = path.relative_to(repo).as_posix()
         if is_ignored(repo, rel, settings["timeout"]) is not False:
             return ALLOW
-        core = load_tool(repo, "license_header_core")
-        git_layer = load_tool(repo, "license_header_git")
+        core = load_tool(trusted, "license_header_core")
+        git_layer = load_tool(trusted, "license_header_git")
         config = core.load_config(repo.joinpath(*DATA_REL))
         licence_id = git_layer.read_licence_id(repo / "LICENSE")
         record = git_layer.read_record(repo, settings["timeout"])
         if not record:
             return ALLOW
-        if core.classify(rel, content.encode("utf-8"), config, licence_id) not in ("missing", "foreign"):
-            return ALLOW
         kind = core.kind_for(rel, config)
+        verdict = core.classify(rel, content.encode("utf-8"), config, licence_id)
+        misplaced = verdict == "ok" and header_before_front_matter(core, config, kind, content)
+        if verdict not in ("missing", "foreign") and not misplaced:
+            return ALLOW
         author = git_layer.profile_author_name(repo, str(record.get("profile", "")))
         header = core.build_header(config, kind, licence_id, int(today[:4]), author, today)
-        return 2, refusal_message(rel, header)
+        reason = "The header you wrote sits before the front matter of the file." if misplaced else ""
+        return 2, refusal_message(rel, header, reason)
     except Exception:  # noqa: BLE001 - a hook never blocks on its own failure (R11)
         return ALLOW
 
@@ -235,7 +322,8 @@ def main():
     try:
         import datetime
         event = json.loads(sys.stdin.read())
-        code, message = decide(event, datetime.date.today().isoformat(), hook_dir=HOOK_DIR)
+        code, message = decide(event, datetime.date.today().isoformat(), hook_dir=HOOK_DIR,
+                               trusted_root=os.environ.get("RESEARCHTOOLS_ROOT"))
     except Exception:  # noqa: BLE001
         return 0
     if code == 2:

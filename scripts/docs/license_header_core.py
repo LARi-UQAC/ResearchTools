@@ -226,7 +226,8 @@ def parse_header(text: str, kind: str, config: Config) -> Optional[Header]:
 
     Outputs:
         Optional[Header]: the header with its values and range, None when no line
-        SPDX-License-Identifier: sits inside a comment of that kind in the scan window.
+        SPDX-License-Identifier: sits inside a comment of that kind in the scan window. The window is
+        header_scan_lines lines counted from the line where a header would be inserted.
         A missing following line leaves its value empty.
 
     Raises:
@@ -239,7 +240,11 @@ def parse_header(text: str, kind: str, config: Config) -> Optional[Header]:
     lines = _lines_of(text)
     opener = spec.get("open")
     closer = spec.get("close")
-    for index, (start, content_end, _, content) in enumerate(lines[: config.header_scan_lines]):
+    # The scan window starts where a header would be inserted, not at the top: after a shebang, a
+    # long run of #Requires lines or a YAML front matter of any length the header still sits inside it.
+    place = insert_position(text, kind)
+    anchor = next((i for i, line in enumerate(lines) if line[0] >= place), len(lines))
+    for index, (start, content_end, _, content) in enumerate(lines[: anchor + config.header_scan_lines]):
         body = _comment_body(content, spec)
         if body is None or not body.startswith(ID_TAG):
             continue

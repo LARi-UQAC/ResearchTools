@@ -93,6 +93,7 @@ graph TD
     s12["narrative-cv<br/>cv_inventory.py · cv_select.py · cv_build.py"]
     s13["professor-expertise-finder<br/>table.py · score.py · selections.py"]
     s14["wp-portfolio-sync<br/>cihr_cv.py · render.py · push_wp.py"]
+    s17["contributions-map<br/>merge_inputs.py · coverage.py · axes.py · render_map.py · rank_uncovered.py"]
   end
 
   subgraph EXT["External APIs / models"]
@@ -131,6 +132,9 @@ graph TD
   a4 --> s1 & s2 & s3 & s4
   a6 --> s1 & s2 & s4 & s5
   a11 --> s1 & s2 & s3 & s4 & s5 & s7
+  a11 --> s17
+  s17 -.->|"reads its outputs"| s7
+  s17 --> s6
   a7 --> s1 & s2 & s4 & s11
   a8 --> s1 & s3 & s11
   a5 --> s1

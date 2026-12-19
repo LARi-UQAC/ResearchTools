@@ -84,7 +84,10 @@ supplies it verbatim.
 Sweep `refs/` and tabulate what each paper claims to contribute, by kind. Feeds
 a related-work section, and feeds a novelty probe: a claim of the form "no
 published framework does X" is worth far more when it is set against what every
-paper in the corpus says it does.
+paper in the corpus says it does. The `contributions.json` of this mode is also the second input of
+the [contributions-map](../contributions-map/SKILL.md) skill, which sets each future work stated by
+[extract-futureworks](../extract-futureworks/SKILL.md) against the later contributions to find the
+future works that remain open.
 
 ## Usage
 

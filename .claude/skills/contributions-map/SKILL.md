@@ -1,6 +1,6 @@
 ---
 name: contributions-map
-description: "Map a review corpus into research axes from stated future works and contributions, validate date-aware coverage, visualise uncovered future works (interactive HTML + TikZ via drawio2tikz), and rank them Pareto 80/20 as a handoff to the hypothesis-design agent (ResearchTools issue #113). No hypothesis is formulated here. Runs at the end of extract-futureworks mode mine, on its corpus_futurework.json and .md plus the contributions.json of extract-contributions, and is hosted by scopus-researcher Step 9e (after the Pareto matrix 9d, before hypothesis generation 10)."
+description: "Map the future works of a review corpus that no later contribution covers, draw the interactive map, and rank the open ones. It validates date-aware coverage, visualises the uncovered future works (interactive HTML + TikZ via drawio2tikz), and ranks them Pareto 80/20 as a handoff to the hypothesis-design agent (ResearchTools issue #113). No hypothesis is formulated here. Runs at the end of extract-futureworks mode mine, on its corpus_futurework.json and .md plus the contributions.json of extract-contributions, and is hosted by scopus-researcher Step 9e (after the Pareto matrix 9d, before hypothesis generation 10)."
 ---
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

@@ -83,6 +83,14 @@ critiqued there. This keeps one panel per run.
 - **Output:** `<basename>_corpus_futurework.md` (human-readable ranked table + opportunity list) and
   `<basename>_corpus_futurework.json` (machine-readable, consumed by scopus-researcher). These route
   into scopus-researcher Step 9b (gap map), Step 9d (Pareto matrix), and Step 10 (hypotheses).
+- **Last step of mode mine: the map.** With those two files and the `contributions.json` of
+  [extract-contributions](../extract-contributions/SKILL.md) (mode mine, same corpus), run the
+  [contributions-map](../contributions-map/SKILL.md) skill. It finds the future works that no later
+  contribution has covered (a future work of year Y is covered only by a contribution of year greater
+  than Y), draws the interactive map, and ranks the open items. The agent then retrieves every open
+  statement in full and drafts the contribution text from them (Step 9f of scopus-researcher). The skill
+  reads the two existing outputs and re-extracts nothing. A missing input writes
+  `[MAP SKIPPED: <reason>]` and the pipeline continues.
 
 ## Prerequisites
 

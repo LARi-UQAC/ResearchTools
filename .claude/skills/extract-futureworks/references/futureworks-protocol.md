@@ -159,6 +159,19 @@ Route into scopus-researcher Step 9b (gap map), Step 9d (Pareto matrix), and Ste
 top-Pareto rows are the floor for the proposed contributions, and at least one hypothesis plus one
 research-project title must be derived from them before the review is complete.
 
+### Step 5 - Map the future works that remain open (contributions-map)
+
+Inputs, all produced upstream and never re-extracted: `<basename>_corpus_futurework.json` and `.md` (this
+mode), and `contributions.json` (`extract-contributions`, mode mine). Run the `contributions-map` skill on
+them. It proposes, per future work, a status from the dates: `covered` needs a contribution of a strictly
+later year, the same year is `partially-covered` at best, and a paper with no readable full text makes the
+item `unjudgeable`, never `covered`. The agent judges each candidate pair semantically and decides the
+final status. Outputs in `out/`: `<basename>_research_map.json`, `.html`, `.drawio`, `.tex` (label
+`fig:research-map`), and `<basename>_uncovered_futurework.json` and `.md`. Every open item (`uncovered` and
+`partially-covered`) is then retrieved in full, verbatim, and the contribution text is drafted from that
+complete set (scopus-researcher Step 9f). Absence from the corpus never proves worldwide novelty: Step 11
+validates novelty against Scopus.
+
 ## Flag catalogue
 
 | Flag | Meaning |

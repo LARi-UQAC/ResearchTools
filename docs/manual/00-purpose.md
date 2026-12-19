@@ -57,7 +57,7 @@ documented here lives under `.claude/` in **this** repo (academic research tooli
 LaTeX writing, Scopus reference validation, paper/thesis auditing, and grant-template
 conversion). For a map of how the pieces relate, see [Architecture.md](../../Architecture.md).
 
-The repo ships **31 skills**, **22 agents**, and **35 commands** (counted 2026-12-19 from
+The repo ships **32 skills**, **22 agents**, and **35 commands** (counted 2026-12-19 from
 `.claude/skills/`, `.claude/agents/` and `.claude/commands/`).
 
 This manual is split into chapters under `docs/manual/`, the same way

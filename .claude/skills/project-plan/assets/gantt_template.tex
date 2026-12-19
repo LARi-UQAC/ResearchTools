@@ -1,0 +1,42 @@
+% !TEX encoding = UTF-8
+% gantt_template.tex - Standalone weekly Gantt chart (project-plan skill).
+% Concept: sessions and months as titles, one group per lot, one bar per
+% task, one hatched buffer per lot (critical chain), a milestone row
+% at the bottom (no link crosses it), finish-to-start links between neighbouring rows.
+%
+% Generate the fragments then compile from this folder:
+%   python <skill>/scripts/project_plan.py render data/project.json --out generated
+%   pdflatex gantt_template.tex
+\documentclass[11pt]{article}
+\usepackage[a4paper, landscape, margin=1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+% babel: load this library so no active character (babel french makes '!'
+% active) can break the calc expressions of every \ganttlink.
+\usetikzlibrary{babel, positioning, patterns, shapes.geometric}
+\usepackage{pgfgantt}
+\usepackage{graphicx}
+
+\input{generated/colors.tex}
+\input{generated/macros.tex}
+
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Project Gantt chart}\\[2pt]
+{\small From \ppDebut{} to \ppFin{}, \ppSemaines{}~weeks, \ppNbTaches{}~tasks,
+\ppTotalApres{}~h after mitigation}
+\end{center}
+
+\begin{center}
+\resizebox{\linewidth}{!}{\input{generated/gantt.tex}}
+\par\smallskip
+\input{generated/gantt_legend.tex}
+\end{center}
+
+\end{document}

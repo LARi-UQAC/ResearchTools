@@ -1,0 +1,91 @@
+% !TEX encoding = UTF-8
+% risks_template.tex - Risk analysis and mitigation (project-plan skill).
+% Carries over the four-slide model: global synthesis, matrix before
+% mitigation, matrix after mitigation, summary of the proposed measures.
+% Fix over the original model: a cell's colour comes from the score
+% P x I, never from its position, so the grid can no longer be mirrored.
+%
+% Generate the fragments then compile from this folder:
+%   python <skill>/scripts/project_plan.py render data/project.json --out generated
+%   pdflatex risks_template.tex
+\documentclass[11pt]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage[table]{xcolor}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tikz}
+\usetikzlibrary{babel, positioning, matrix}
+
+\newcommand{\afaire}{$\square$}
+\newcommand{\fait}{$\boxtimes$}
+
+\input{generated/colors.tex}
+\input{generated/macros.tex}
+
+\begin{document}
+
+\section*{Risk analysis and mitigation}
+
+The score of a risk is defined by equation~\eqref{eq:score-risque}.
+\begin{equation}
+  S = P \times I \text{,}
+  \label{eq:score-risque}
+\end{equation}
+where $S$ is the score between 1 and 25, $P$ the probability and $I$ the impact, each graded from 1 to 5.
+
+The contingency of a task follows equation~\eqref{eq:contingence-tache}.
+\begin{equation}
+  c_t = p\!\left(\max_{r \in R_t} n_r\right) h_t \text{,}
+  \label{eq:contingence-tache}
+\end{equation}
+where $c_t$ is the contingency in hours and $h_t$ the base hours of task $t$.
+The symbol $R_t$ denotes its risks, $n_r$ the level of risk $r$ and $p$ the
+contingency share of the level.
+
+The table~\ref{tab:contingence-niveau} gives the contingency share of
+each level. The maximum avoids counting the same uncertainty twice.
+
+\begin{table}[ht]
+\centering\footnotesize
+\input{generated/contingency.tex}
+\caption{Contingency by risk level before and after mitigation.}
+\label{tab:contingence-niveau}
+\end{table}
+
+\input{generated/risks.tex}
+
+\begin{table}[ht]
+\centering\footnotesize
+\input{generated/summary.tex}
+\caption{Global risk synthesis before and after mitigation.}
+\label{tab:synthese-globale}
+\end{table}
+
+The synthesis of the table~\ref{tab:synthese-globale} moves from \ppPctAvant{} to
+\ppPctApres{}. The grade moves from \ppGradeAvant{} to \ppGradeApres{}.
+
+\begin{figure}[ht]
+\centering
+\input{generated/matrix_before.tex}
+\caption{Risk matrix before mitigation.}
+\label{fig:matrice-avant}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\input{generated/matrix_after.tex}
+\caption{Risk matrix after mitigation.}
+\label{fig:matrice-apres}
+\end{figure}
+
+The figures~\ref{fig:matrice-avant} and~\ref{fig:matrice-apres}
+place the risks before and after mitigation. Identifiers marked with a prime
+are the positions after mitigation.
+
+\input{generated/changes.tex}
+
+\end{document}

@@ -67,6 +67,7 @@ as one flat file — this keeps each topic at a readable size instead of one 130
 | Guess which local model fits your GPU | `opt-local-vram-llm` tunes the LLM's context window for the card, and `opt-local-stt-vram` scores speech-to-text models beside that LLM (word error, live-caption speed, VRAM) in one table |
 | Grade undergraduate lab reports without sending them to a cloud model | `/work-ugs-audit` grades a folder of PDF reports against your rubric with local models only (the `work-ugs-audit` skill, using `language-review` and `figure-review`), annotates each PDF and appends a correction annex, ending with three tables that validate every citation of references, figures and tables. The agent never reads a report, and `figure-review` also serves the four auditors for TikZ, draw.io, SVG, EPS, PDF and bitmap figures |
 | Cite a CSA, IEC, IEEE or ICES standard, an IP code or a Quebec law in an engineering contract from memory, with an edition that may be withdrawn and no reason why it applies | The `engineering-standards` skill searches the public CSA catalogue, the IEC webstore (IP codes through IEC 60529), IEEE SA, ISED's ICES list and LégisQuébec for the project, keeps each standard's Préface / Portée and each law's relevant articles (Loi 25 included) as evidence, justifies every reference as required or not required, cites laws in legal format, and checks the references a report already cites (existence, current edition, scope); ISO and EU to follow |
+| Receive a quote or a product brief and need a priced, risk-weighted submission, not a hopeful paragraph | `project-plan` turns the sources into a LaTeX soumission: task hours, contingency by risk level, matrices, weekly Gantt, quarter-hour billing, hour banks versus blended rate at measured minimum cost |
 | Catch a committed secret but not a committed real name (a student, a co-author, an account path) | A global git privacy guard (pre-commit/pre-push, every repository) scans the diff against both betterleaks' secret rules and a machine-local deny list of real names, extended for each new student and never leaving the machine |
 
 Not a replacement for judgment — a second pair of eyes that never gets tired of checking.
@@ -129,7 +130,7 @@ graph LR
 | 03 | [Token management](docs/manual/03-token-management.md) | Output modes, `/slim` `/concis` `/focus` `/ctx`, switching the session identity |
 | 04 | [Commands](docs/manual/04-commands.md) | All slash commands |
 | 05 | [Agents](docs/manual/05-agents.md) | All agents, local delegation, loop engineering |
-| 06 | [Skills](docs/manual/06-skills.md) | All 30 skills, the two memories |
+| 06 | [Skills](docs/manual/06-skills.md) | All 31 skills, the two memories |
 | 07 | [Hooks and guards](docs/manual/07-hooks.md) | Every hook the toolkit declares: guards before a tool call, scanners, session hooks, git hooks |
 | 08 | [Rules and conventions](docs/manual/08-rules.md) | The rules R0 to R38 and the five files that hold them |
 | 09 | [Harnesses and mirrors](docs/manual/09-harnesses.md) | Claude Code, Copilot, OpenCode, Continue, Aider and Codex: what each receives, `mirror-policy.json`, session adapters |

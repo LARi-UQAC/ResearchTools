@@ -1,0 +1,508 @@
+{
+  "meta": {
+    "title": "Sample machine-vision project",
+    "client": "Client Exemple inc.",
+    "provider": "Laboratoire Exemple",
+    "date": "2030-01-02",
+    "hours_provenance": "Fictitious values for the project-plan skill example",
+    "generation_rate_loc_per_hour": 8000
+  },
+  "calendar": {
+    "start_monday": "2030-01-07",
+    "weeks": 30,
+    "month_names": [
+      "janv.",
+      "Feb.",
+      "mars",
+      "avr.",
+      "mai",
+      "juin",
+      "juil.",
+      "Aug.",
+      "sept.",
+      "oct.",
+      "nov.",
+      "Dec."
+    ],
+    "month_full_names": [
+      "janvier",
+      "February",
+      "mars",
+      "avril",
+      "mai",
+      "juin",
+      "juillet",
+      "Aug.",
+      "septembre",
+      "octobre",
+      "novembre",
+      "December"
+    ],
+    "sessions": [
+      {
+        "name": "Winter 2030",
+        "start_week": 1,
+        "end_week": 17
+      },
+      {
+        "name": "Summer 2030",
+        "start_week": 18,
+        "end_week": 30
+      }
+    ]
+  },
+  "risk_model": {
+    "provenance": "Scales 1 to 5, thresholds 4, 9 and 16, contingency shares proposed by default by the skill",
+    "likelihood_labels": [
+      "Rare (1)",
+      "Peu probable (2)",
+      "Possible (3)",
+      "Probable (4)",
+      "Quasi certain (5)"
+    ],
+    "impact_labels": [
+      "Negligible (1)",
+      "Mineur (2)",
+      "Moderate (3)",
+      "Majeur (4)",
+      "Severe (5)"
+    ],
+    "levels": [
+      {
+        "key": "faible",
+        "label": "Faible",
+        "min": 1,
+        "max": 4,
+        "contingency": 0.05,
+        "rgb": [
+          144,
+          238,
+          144
+        ]
+      },
+      {
+        "key": "moyen",
+        "label": "Moyen",
+        "min": 5,
+        "max": 9,
+        "contingency": 0.1,
+        "rgb": [
+          255,
+          255,
+          150
+        ]
+      },
+      {
+        "key": "eleve",
+        "label": "High",
+        "min": 10,
+        "max": 16,
+        "contingency": 0.2,
+        "rgb": [
+          255,
+          200,
+          100
+        ]
+      },
+      {
+        "key": "critique",
+        "label": "Critique",
+        "min": 17,
+        "max": 25,
+        "contingency": 0.35,
+        "rgb": [
+          255,
+          120,
+          120
+        ]
+      }
+    ],
+    "grades": [
+      {
+        "label": "A",
+        "min_pct": 85
+      },
+      {
+        "label": "B+",
+        "min_pct": 75
+      },
+      {
+        "label": "B",
+        "min_pct": 65
+      },
+      {
+        "label": "C+",
+        "min_pct": 55
+      },
+      {
+        "label": "C",
+        "min_pct": 0
+      }
+    ]
+  },
+  "cost": {
+    "currency": "$",
+    "billing_increment_hours": 0.25,
+    "billing_increment_provenance": "Fictitious example value: quarter-hour billing",
+    "bank": {
+      "label": "Release bank",
+      "hours": 135,
+      "price": 15000,
+      "max_per_session": 2,
+      "provenance": "Fictitious example value"
+    },
+    "blended": {
+      "label": "Taux horaire mixte",
+      "rate": 160,
+      "people": 3,
+      "hours_per_week_each": 10,
+      "provenance": "Fictitious example value"
+    }
+  },
+  "assessment": {
+    "provenance": "Weights of the global synthesis model, fictitious grades",
+    "categories": [
+      {
+        "name": "A. Risque (inverse)",
+        "max": 2.5,
+        "from_risks": true
+      },
+      {
+        "name": "B. Technical feasibility",
+        "max": 2.25,
+        "before": 3,
+        "after": 4,
+        "why": "Exemple"
+      },
+      {
+        "name": "C. Schedule",
+        "max": 1.75,
+        "before": 3,
+        "after": 4,
+        "why": "Exemple"
+      },
+      {
+        "name": "D. Value for the client",
+        "max": 2,
+        "before": 4,
+        "after": 4,
+        "why": "Exemple"
+      },
+      {
+        "name": "E. Project management",
+        "max": 1.25,
+        "before": 3,
+        "after": 4,
+        "why": "Exemple"
+      }
+    ]
+  },
+  "lots": [
+    {
+      "id": "L0",
+      "name": "Scoping and management",
+      "rgb": [
+        41,
+        128,
+        185
+      ],
+      "buffer_after": "T02"
+    },
+    {
+      "id": "L1",
+      "name": "Hardware and vision",
+      "rgb": [
+        230,
+        126,
+        34
+      ],
+      "buffer_after": "T05"
+    },
+    {
+      "id": "L2",
+      "name": "Software and testing",
+      "rgb": [
+        192,
+        57,
+        43
+      ],
+      "buffer_after": "T08"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T01",
+      "lot": "L0",
+      "name": "Atelier d'exigences",
+      "hours": 12,
+      "start": 1,
+      "end": 2,
+      "deliverable": "Validated requirements",
+      "risks": [
+        "R04"
+      ]
+    },
+    {
+      "id": "T02",
+      "lot": "L0",
+      "name": "Specification and plans",
+      "hours": 20,
+      "start": 2,
+      "end": 5,
+      "deliverable": "spec.md and plans",
+      "risks": [
+        "R04"
+      ]
+    },
+    {
+      "id": "T03",
+      "lot": "L0",
+      "name": "Project management",
+      "hours": 16,
+      "start": 1,
+      "end": 30,
+      "deliverable": "Comptes rendus",
+      "risks": []
+    },
+    {
+      "id": "T04",
+      "lot": "L1",
+      "name": "Industrial hardware selection",
+      "hours": 30,
+      "start": 3,
+      "end": 8,
+      "deliverable": "Hardware list",
+      "risks": [
+        "R01"
+      ]
+    },
+    {
+      "id": "T05",
+      "lot": "L1",
+      "name": "Detection algorithm",
+      "hours": 40,
+      "start": 9,
+      "end": 16,
+      "deliverable": "Selected method",
+      "risks": [
+        "R02",
+        "R03"
+      ],
+      "local_code": true
+    },
+    {
+      "id": "T06",
+      "lot": "L2",
+      "name": "Application web",
+      "hours": 30,
+      "start": 10,
+      "end": 18,
+      "deliverable": "Application",
+      "risks": [
+        "R04"
+      ],
+      "local_code": true
+    },
+    {
+      "id": "T07",
+      "lot": "L2",
+      "name": "Essais en laboratoire",
+      "hours": 30,
+      "start": 19,
+      "end": 23,
+      "deliverable": "Rapport d'essai",
+      "risks": [
+        "R02"
+      ]
+    },
+    {
+      "id": "T08",
+      "lot": "L2",
+      "name": "On-site tests at the client",
+      "hours": 40,
+      "start": 24,
+      "end": 27,
+      "deliverable": "Validation report",
+      "risks": [
+        "R05"
+      ]
+    }
+  ],
+  "risks": [
+    {
+      "id": "R01",
+      "name": "Industrial hardware cost",
+      "cause": "Compliant components costlier than the target",
+      "before": {
+        "L": 4,
+        "I": 4
+      },
+      "after": {
+        "L": 3,
+        "I": 3
+      },
+      "host": "T04",
+      "mitigation_hours": 4,
+      "mitigation": "Shared calculator and cost grid"
+    },
+    {
+      "id": "R02",
+      "name": "Reliability not reached",
+      "cause": "Metric not defined",
+      "before": {
+        "L": 4,
+        "I": 5
+      },
+      "after": {
+        "L": 3,
+        "I": 4
+      },
+      "host": "T05",
+      "mitigation_hours": 6,
+      "mitigation": "Metrics per error type and temporal voting"
+    },
+    {
+      "id": "R03",
+      "name": "Images insuffisantes",
+      "cause": "Depends on the client",
+      "before": {
+        "L": 3,
+        "I": 4
+      },
+      "after": {
+        "L": 2,
+        "I": 3
+      },
+      "host": "T05",
+      "mitigation_hours": 3,
+      "mitigation": "Synthetic image composition"
+    },
+    {
+      "id": "R04",
+      "name": "Scope creep",
+      "cause": "Proposals not validated",
+      "before": {
+        "L": 4,
+        "I": 3
+      },
+      "after": {
+        "L": 2,
+        "I": 2
+      },
+      "host": "T01",
+      "mitigation_hours": 2,
+      "mitigation": "Signed included/excluded list"
+    },
+    {
+      "id": "R05",
+      "name": "Site d'essai indisponible",
+      "cause": "Outside the provider's control",
+      "before": {
+        "L": 3,
+        "I": 3
+      },
+      "after": {
+        "L": 2,
+        "I": 2
+      },
+      "host": "T08",
+      "mitigation_hours": 1,
+      "mitigation": "Date booked at kickoff"
+    }
+  ],
+  "milestones": [
+    {
+      "id": "J1",
+      "name": "Hardware selected",
+      "week": 9,
+      "row": "jalons"
+    },
+    {
+      "id": "J2",
+      "name": "Proof of concept",
+      "week": 24,
+      "row": "jalons"
+    },
+    {
+      "id": "J3",
+      "name": "Livraison finale",
+      "week": 30,
+      "row": "jalons"
+    }
+  ],
+  "links": [
+    [
+      "T07",
+      "T08"
+    ],
+    [
+      "T04",
+      "T05"
+    ]
+  ],
+  "buffers": {
+    "provenance": "Weekly capacity of the example",
+    "weekly_capacity_hours": 16
+  },
+  "scope": [
+    {
+      "domain": "Hardware",
+      "included": [
+        "Selection of compliant hardware"
+      ],
+      "excluded": [
+        "Hardware purchase"
+      ]
+    },
+    {
+      "domain": "Logiciel",
+      "included": [
+        "Application web"
+      ],
+      "excluded": [
+        "Application native"
+      ]
+    },
+    {
+      "domain": "Essais",
+      "included": [
+        "Laboratory and client"
+      ],
+      "excluded": [
+        "Certification"
+      ]
+    }
+  ],
+  "render": {
+    "provenance": "Display parameters defaulted by the skill",
+    "gantt_x_unit_cm": 0.45,
+    "gantt_y_unit_chart_cm": 0.45,
+    "gantt_y_unit_title_cm": 0.5,
+    "gantt_right_pad_weeks": 2,
+    "gantt_label_gap_weeks": 3,
+    "matrix_cell_width_cm": 2.3,
+    "matrix_cell_height_cm": 1
+  },
+  "client_tasks": [
+    {
+      "id": "C01",
+      "name": "Hardware purchase and certification",
+      "replaces": "T04",
+      "hours_removed": 12,
+      "note": "Per the provider's technical quote"
+    },
+    {
+      "id": "C02",
+      "name": "On-site installation at the client",
+      "replaces": "T08",
+      "hours_removed": 16,
+      "note": "Remote support by the provider"
+    }
+  ],
+  "improvements": [
+    {
+      "name": "Comparison of several vision methods",
+      "reason": "Postponed to continuous improvement; the baseline method suffices for the proof of concept."
+    }
+  ]
+}

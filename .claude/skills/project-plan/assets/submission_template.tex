@@ -1,0 +1,192 @@
+% !TEX encoding = UTF-8
+% submission_template.tex - Technical and financial submission (project-plan skill).
+% Skeleton owned by the skill, scientific sections adapted from a report and
+% removed. The \templatebox{} boxes say what to write; delete them afterwards.
+% Numbers in the prose are generated \pp... macros: never retype a total, a
+% cost or a date.
+%
+%   python <skill>/scripts/project_plan.py render data/project.json --out generated
+%   standards and laws: engineering-standards skill (normes.bib, generated/normes.tex)
+%   pdflatex -output-directory=out submission_template.tex
+%   bibtex out/submission_template      (BIBINPUTS on the folder holding normes.bib)
+%   pdflatex twice
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usetikzlibrary{babel, positioning, arrows.meta, patterns, matrix, shapes.geometric}
+\usepackage{pgfgantt}
+\usepackage{pdflscape}
+\usepackage{array}
+\usepackage{threeparttable}
+\usepackage{enumitem}
+\usepackage{longtable}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{img/}{./}}
+
+\newcommand{\afaire}{$\square$}
+\newcommand{\fait}{$\boxtimes$}
+\newcommand{\templatebox}[1]{%
+  \noindent\fcolorbox{blue!70!black}{blue!5}{%
+    \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+      \textbf{\textcolor{blue!70!black}{$\blacktriangleright$~TEMPLATE:}}~#1}}\medskip}
+
+\input{generated/colors.tex}
+\input{generated/macros.tex}
+
+\title{Technical and Financial Submission\\[4pt]\large [Product name]}
+\author{[Provider]\\[6pt]Client: [Client]}
+\date{[Date]}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\listoftables
+\listoffigures
+
+% -----------------------------------------------------------------------
+\clearpage
+\section*{Submission production tracking}
+\addcontentsline{toc}{section}{Submission production tracking}
+
+Every step is entered in the table~\ref{tab:suivi-production} before
+writing starts. A box is ticked (\fait) only once the step is validated,
+verified and complete.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{|l|p{10.5cm}|c|}
+\hline
+\rowcolor[gray]{0.9}
+\textbf{Step} & \textbf{Description} & \textbf{Status} \\ \hline
+\textbf{E01} & Read the source documents and extract the images & \afaire \\ \hline
+\textbf{E02} & Copy the template and remove the unused sections & \afaire \\ \hline
+\textbf{E03} & Critical analysis of the quote and divergence questions & \afaire \\ \hline
+\textbf{E04} & Rewrite of the requirements and the architecture & \afaire \\ \hline
+\textbf{E05} & Included and excluded table & \afaire \\ \hline
+\textbf{E06} & Task list and required hours & \afaire \\ \hline
+\textbf{E07} & Risks per task and contingency time by level & \afaire \\ \hline
+\textbf{E08} & Mitigation matrices and global synthesis & \afaire \\ \hline
+\textbf{E09} & Gantt chart & \afaire \\ \hline
+\textbf{E10} & Financial submission at minimum cost & \afaire \\ \hline
+\textbf{E11} & Error-free compilation and LaTeX hygiene & \afaire \\ \hline
+\textbf{E12} & Final proofread & \afaire \\ \hline
+\end{tabular}
+\caption{Submission production steps and validation status.}
+\label{tab:suivi-production}
+\end{table}
+
+% -----------------------------------------------------------------------
+\clearpage
+\section{Introduction}
+\label{sec:introduction}
+\templatebox{Client, product, source documents and the decisions requested from the
+client or the supervisor. End with the plan of the document using \textbackslash ref.}
+
+\section{Critical analysis of the quote}
+\label{sec:analyse-critique}
+\templatebox{Divergences between documents, technical problems, scope and compliance.
+Table of ID, finding, problem, correction. See references/devis\_checklist.md.}
+
+\section{Requirements and revised solution}
+\label{sec:exigences-revisees}
+\templatebox{Functional requirements, measurable performance, hardware and standards,
+architecture (TikZ figure), realization method.}
+
+\IfFileExists{generated/normes.tex}{%
+{\footnotesize\input{generated/normes.tex}}}{%
+\templatebox{Standards and laws: invoke the engineering-standards skill, which writes
+generated/normes.tex and normes.bib. Cite each standard with \texttt{\textbackslash cite}
+right after its designation.}}
+
+\section{Scope of the submission}
+\label{sec:perimetre}
+The table~\ref{tab:inclus-exclus-soumission} groups the included and excluded
+items by domain. The table~\ref{tab:taches-client} lists the
+\ppNbTachesClient{} tasks entrusted to the client, which remove
+\ppHeuresClient{}~h from the submission.
+\input{generated/included_excluded.tex}
+\begin{table}[ht]
+\centering\footnotesize
+\input{generated/client_responsibilities.tex}
+\caption{Tasks entrusted to the client and hours removed from the submission.}
+\label{tab:taches-client}
+\end{table}
+The table~\ref{tab:ameliorations} lists the \ppNbAmeliorations{}
+improvements postponed to continuous improvement.
+\begin{table}[ht]
+\centering\footnotesize
+\input{generated/improvements.tex}
+\caption{Improvements excluded from the submission and postponed.}
+\label{tab:ameliorations}
+\end{table}
+
+\section{Task list and required hours}
+\label{sec:taches}
+The table~\ref{tab:liste-taches-heures} gives the \ppNbTaches{}~tasks. The total
+reaches \ppTotalApres{}~h after mitigation, against \ppTotalAvant{}~h without mitigation.
+\input{generated/tasks.tex}
+
+\section{Risk analysis and mitigation}
+\label{sec:risques}
+\templatebox{Carry over the content of risks\_template.tex: equations, contingency,
+register, matrices before and after, global synthesis, summary of the measures.}
+\input{generated/risks.tex}
+
+\section{Schedule}
+\label{sec:echeancier}
+The project runs from \ppDebut{} to \ppFin{}, over \ppSemaines{}~weeks, as
+figure~\ref{fig:diagramme-gantt} shows. The undrawn dependencies
+are: \ppLiensNonTraces{}.
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\resizebox{\linewidth}{!}{\input{generated/gantt.tex}}
+\par\smallskip
+\input{generated/gantt_legend.tex}
+\caption{Weekly project Gantt chart with lot buffers.}
+\label{fig:diagramme-gantt}
+\end{figure}
+\end{landscape}
+
+\section{Financial submission}
+\label{sec:soumission-financiere}
+The table~\ref{tab:scenarios-cout} compares the two methods and the
+hybrid solution. The hybrid solution costs \ppCoutHybride{}, which is
+\ppEconomieDeux{} less than method~2.
+\begin{table}[ht]
+\centering\footnotesize
+\input{generated/costs.tex}
+\caption{Comparison of pricing scenarios for the same work.}
+\label{tab:scenarios-cout}
+\end{table}
+\begin{table}[ht]
+\centering\footnotesize
+\input{generated/sessions.tex}
+\caption{Hours and billing per session under the hybrid solution.}
+\label{tab:facturation-session}
+\end{table}
+The table~\ref{tab:facturation-session} gives each session's invoice.
+The peak reaches \ppPointeMax{}~h per week in session \ppSessionPointe{}.
+
+\section{Conclusion}
+\label{sec:conclusion}
+\templatebox{Synthesis of the problems, the minimum cost and the residual risks
+(\ppRisquesResiduels{}), then recommendations to the client.}
+
+% References (standards and laws) right after the conclusion, before the signatures.
+\IfFileExists{normes.bib}{%
+\phantomsection
+\addcontentsline{toc}{section}{References}
+\bibliographystyle{unsrturl}
+\bibliography{normes}}{}
+
+\end{document}

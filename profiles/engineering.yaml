@@ -16,6 +16,12 @@ author:
   email: Martin_Otis@uqac.ca
   institution: Universite du Quebec a Chicoutimi (UQAC)
   department: Departement des sciences appliquees
+  # ORCID iD, 16 characters with a check digit (0000-0000-0000-0000). At least one of
+  # orcid and researchgate is required: the installation stops without one.
+  orcid: ""
+  # ResearchGate profile, an https URL on researchgate.net under /profile/. At least one
+  # of orcid and researchgate is required: the installation stops without one.
+  researchgate: ""
 
   # --- Letter identity (wired consumer: recommendation-letter) --------------
   # Who signs a letter. This is true of exactly one person, so it is profile

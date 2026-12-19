@@ -1,3 +1,6 @@
+# If the status of your use changes, a notification is mandatory to comply with the licence.
+# (Contact: see the "License" section of README.md.)
+#
 # Domain profile - TEMPLATE. Copy to profiles/<your-domain>.yaml and fill in.
 # A profile centralizes everything domain-specific so the rest of the repo stays
 # shared across users. See profiles/README.md.
@@ -14,6 +17,13 @@ author:
   email: "<email>"
   institution: "<university / org>"
   department: "<department>"
+  # ORCID iD, 16 characters with a check digit (0000-0000-0000-0000). At least one of
+  # orcid and researchgate is required: the installation stops without one, so a copy
+  # of this template with both left empty is NOT a valid profile.
+  orcid: ""
+  # ResearchGate profile, an https URL on researchgate.net under /profile/. At least one
+  # of orcid and researchgate is required: the installation stops without one.
+  researchgate: ""
 
   # Who signs a letter (wired consumer: recommendation-letter). Every value is
   # written into the .tex AS IS, so escape &, %, _ and # yourself, and write a

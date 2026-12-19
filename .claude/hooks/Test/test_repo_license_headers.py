@@ -66,5 +66,31 @@ class TestTheCheckCanFail(unittest.TestCase):
         self.assertIn("missing\tnew.py", proc.stdout)
 
 
+def first_line_hides_the_description(text: str) -> bool:
+    """Purpose: a command with no front matter takes its first line as its description, so an HTML comment there hides it."""
+    return not text.startswith("---") and text.lstrip("\ufeff").startswith("<!--")
+
+
+class TestACommandKeepsItsDescription(unittest.TestCase):
+    """Claude Code reads the first line of a command with no front matter as its description (found after the sweep of
+    Issue 137: 26 commands showed `<!--` in the skill list). Such a file is covered by the glob table, never headed."""
+
+    def test_no_command_of_the_repository_starts_with_a_comment(self):
+        offenders = []
+        for path in sorted((REPO / ".claude" / "commands").glob("*.md")):
+            if first_line_hides_the_description(path.read_text(encoding="utf-8")):
+                offenders.append(path.name)
+        self.assertEqual(offenders, [], "commands whose description is an HTML comment: " + ", ".join(offenders))
+
+    def test_the_check_can_fail(self):
+        self.assertTrue(first_line_hides_the_description("<!--\nSPDX-License-Identifier: X\n-->\n# Title\n"))
+        self.assertFalse(first_line_hides_the_description("# Title\n\nBody\n"))
+        self.assertFalse(first_line_hides_the_description("---\ndescription: x\n---\n<!--\nheader\n-->\n"))
+
+    def test_the_data_file_covers_the_commands_folder(self):
+        config = json.loads(DATA.read_text(encoding="utf-8"))
+        self.assertIn(".claude/commands/*.md", config["glob_table"]["value"])
+
+
 if __name__ == "__main__":
     unittest.main()

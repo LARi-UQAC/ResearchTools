@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-11-14
--->
-
 # Grade undergraduate reports (work-ugs-audit)
 
 Grade a folder of undergraduate student reports (PDF) against a rubric with local models only, through the

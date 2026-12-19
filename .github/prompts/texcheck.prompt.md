@@ -2,14 +2,6 @@
 description: "LaTeX hygiene check"
 ---
 
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-08-27
--->
-
-
 Measure LaTeX manuscript hygiene mechanically, via the `latex-hygiene` skill: forbidden
 characters, AI-usage risk score, prose and track-changed word counts, abstract length, brace
 balance, `\par`-inside-`changes`-argument corruption, and citation-key coverage between a `.tex`

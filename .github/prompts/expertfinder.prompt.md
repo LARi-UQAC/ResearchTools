@@ -2,14 +2,6 @@
 description: "Professor Expertise Finder"
 ---
 
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-10-08
--->
-
-
 Find university professors closest to a set of expertise keywords, via the
 `professor-expertise-finder` agent and skill.
 

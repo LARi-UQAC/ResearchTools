@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Jean d'Amour Umuhoza
-Created: 2026-08-31
--->
-
 # Fetch an official PDF form
 
 Thin wrapper over the `form-service` skill. Read

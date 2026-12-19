@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-10-10
--->
-
 # Convert a PDF to UQAC-shaped markdown, maximum accuracy
 
 Thin wrapper over the `pdf2md` skill. Read `.claude/skills/pdf2md/SKILL.md`

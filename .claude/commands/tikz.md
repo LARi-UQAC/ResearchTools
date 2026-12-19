@@ -1,10 +1,3 @@
-<!--
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-06-11
--->
-
 # TikZ validation
 
 Validate the provided TikZ code or the .tikz/.tex file open in the IDE with the `figure-review` skill. The rules are

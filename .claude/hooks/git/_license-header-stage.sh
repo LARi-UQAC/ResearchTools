@@ -7,26 +7,41 @@
 # Licence header stage - installed by install-git-hooks.ps1 beside the privacy hook, which calls it
 # after its privacy refusal (Issue #137, R40, gate 2 of the guarantee for new files).
 #
-# Runs `scripts/docs/license_header.py --check --staged` from the top of the repository being
-# committed. A staged file with no valid header, a foreign licence, an unknown kind or bytes that
-# are not UTF-8 refuses the commit (exit 1), prints the offending paths and the command that adds
-# the missing headers. The interpreter is the one named by LICENSE_HEADER_PYTHON, else the
-# .venv-skills of the MAIN checkout (found through the common git folder, as rt-venv.ps1 does,
-# R37). A missing interpreter or tool exits 0 and prints nothing (R11); a tool that fails (a broken
-# data file, a git error) warns once and lets the commit through, the CI workflow is the backstop.
-# Emergency bypass: `git commit --no-verify`.
+# Runs `scripts/docs/license_header.py --check --staged` against the repository being committed.
+# TRUST (review finding, R35 round 1, 2026-12-19): this hook is global, so it runs in every
+# repository of the machine, third-party clones included, and it must never execute anything that
+# sits in the repository being committed. The checker and the interpreter therefore come ONLY from
+# the clone named by the user-scope variable RESEARCHTOOLS_ROOT, and only a repository that shares
+# its git common folder with that clone (the clone, or one of its worktrees) is judged. The
+# repository's own data (the data file, LICENSE, the record) is read by the checker as data.
+# A staged file with no valid header, a foreign licence, an unknown kind or bytes that are not
+# UTF-8 refuses the commit (exit 1), prints the offending paths and the command that adds the
+# missing headers. The interpreter is LICENSE_HEADER_PYTHON, else the .venv-skills of the MAIN
+# checkout of the trusted clone (R37). Variable unset, no tool, another repository or no interpreter:
+# exit 0 and print nothing (R11). A tool that fails (a broken data file, a git error) warns once and
+# lets the commit through, the CI workflow is the backstop. Emergency bypass: `git commit --no-verify`.
 # Exit codes (R12): 0 allowed, 1 refused.
 
-top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
-tool="$top/scripts/docs/license_header.py"
+trusted=$RESEARCHTOOLS_ROOT
+[ -n "$trusted" ] || exit 0
+tool="$trusted/scripts/docs/license_header.py"
 [ -f "$tool" ] || exit 0
 
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+# The installer also copies the privacy hook as pre-merge-commit. A merge brings in files the
+# committer did not write (those of a branch that predates the rule), and the only fix the stage
+# could print would rewrite a colleague's files inside the merge commit: leave merges to CI.
+# The privacy hook passes its own name as the first argument; a conflicted merge finished with
+# `git commit` has MERGE_HEAD, a clean merge runs as pre-merge-commit.
+gitdir=$(git rev-parse --git-dir 2>/dev/null) || exit 0
+[ "$1" = "pre-merge-commit" ] && exit 0
+[ -f "$gitdir/MERGE_HEAD" ] && exit 0
+mine=$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P) || exit 0
+theirs=$(cd "$trusted" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P) || exit 0
+[ "$mine" = "$theirs" ] || exit 0
+
 py=$LICENSE_HEADER_PYTHON
-if [ -z "$py" ]; then
-    common=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
-    main=$(cd "$common" 2>/dev/null && cd .. && pwd) || exit 0
-    py="$main/.venv-skills/Scripts/python.exe"
-fi
+[ -n "$py" ] || py="$theirs/../.venv-skills/Scripts/python.exe"
 [ -f "$py" ] || exit 0
 
 out=$("$py" "$tool" --check --staged --repo-root "$top" 2>&1)

@@ -102,7 +102,7 @@ fi
 # refusal is never hidden by it, and before the repository's own hook. Skipped when its file is
 # absent, and it exits 0 by itself when its interpreter or tool is absent (R11).
 if [ -f "$here/_license-header-stage.sh" ]; then
-    sh "$here/_license-header-stage.sh" || exit 1
+    sh "$here/_license-header-stage.sh" "$name" || exit 1
 fi
 
 repo_hooks="$(git rev-parse --git-common-dir 2>/dev/null)/hooks"

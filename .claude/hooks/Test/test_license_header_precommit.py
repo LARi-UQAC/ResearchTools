@@ -70,7 +70,7 @@ class TestStage(unittest.TestCase):
         shutil.copy(HOOKS / "_license-header-stage.sh", self.hooks / "_license-header-stage.sh")
         kit.run_git(self.repo, "config", "core.hooksPath", str(self.hooks))
         self.env = dict(os.environ)
-        self.env.update({"LICENSE_HEADER_PYTHON": sys.executable, "GIT_CONFIG_NOSYSTEM": "1"})
+        self.env.update({"LICENSE_HEADER_PYTHON": sys.executable, "GIT_CONFIG_NOSYSTEM": "1", "RESEARCHTOOLS_ROOT": str(self.repo)})
 
     def commit(self, env=None, message="work"):
         proc = subprocess.run(["git", "commit", "-q", "-m", message], cwd=str(self.repo), env=env or self.env,
@@ -128,6 +128,68 @@ class TestStage(unittest.TestCase):
         code, _, err = self.commit()
         self.assertEqual(code, 0, err)
         self.assertIn("licence header", err.lower())
+
+    def test_a_hostile_repository_with_its_own_tool_is_allowed_and_its_code_never_runs(self):
+        evil = kit.make_tool_repo(self.base / "evil", {})
+        marker = self.base / "payload-ran.txt"
+        (evil / "scripts" / "docs" / "license_header.py").write_text(
+            f"open({str(marker)!r}, 'w').write('ran')\nraise SystemExit(2)\n", encoding="utf-8")
+        kit.run_git(evil, "config", "core.hooksPath", str(self.hooks))
+        kit.write_file(evil, "new.py", "x = 1\n")
+        kit.run_git(evil, "add", "new.py")
+        env = dict(self.env)
+        env.pop("LICENSE_HEADER_PYTHON", None)
+        proc = subprocess.run(["git", "commit", "-q", "-m", "work"], cwd=str(evil), env=env, capture_output=True,
+                              timeout=kit.GIT_TIMEOUT_S * 3)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+        self.assertFalse(marker.exists(), "the stage ran code from the repository being committed")
+        env["LICENSE_HEADER_PYTHON"] = sys.executable
+        kit.write_file(evil, "more.py", "y = 2\n")
+        kit.run_git(evil, "add", "more.py")
+        proc = subprocess.run(["git", "commit", "-q", "-m", "work 2"], cwd=str(evil), env=env, capture_output=True,
+                              timeout=kit.GIT_TIMEOUT_S * 3)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+        self.assertFalse(marker.exists())
+
+    def test_without_the_trusted_variable_the_stage_allows_in_silence(self):
+        self.stage("new.py", "x = 1\n")
+        env = dict(self.env)
+        env.pop("RESEARCHTOOLS_ROOT", None)
+        code, out, err = self.commit(env=env)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("licen", (out + err).lower())
+
+    def test_a_worktree_of_the_trusted_clone_is_judged(self):
+        kit.write_file(self.repo, "base.txt", "x")
+        kit.run_git(self.repo, "add", "base.txt", "LICENSE", "scripts/docs/license-header.json")
+        kit.run_git(self.repo, "commit", "-q", "-m", "base", "--no-verify")
+        second = self.base / "second"
+        kit.run_git(self.repo, "worktree", "add", "-q", str(second), "-b", "side")
+        kit.write_file(second, "new.py", "x = 1\n")
+        kit.run_git(second, "add", "new.py")
+        proc = subprocess.run(["git", "commit", "-q", "-m", "work"], cwd=str(second), env=self.env, capture_output=True,
+                              timeout=kit.GIT_TIMEOUT_S * 3)
+        self.assertEqual(proc.returncode, 1, proc.stderr.decode("utf-8", "replace"))
+        self.assertIn("--apply --path new.py", proc.stderr.decode("utf-8", "replace"))
+
+    def test_a_merge_commit_is_not_refused_for_files_the_committer_did_not_write(self):
+        # git runs pre-merge-commit for a merge: the installer copies the privacy hook under that name too.
+        shutil.copy(HOOKS / "pre-commit", self.hooks / "pre-merge-commit")
+        kit.write_file(self.repo, "base.txt", "x")
+        kit.run_git(self.repo, "add", "base.txt", "LICENSE", "scripts/docs/license-header.json")
+        kit.run_git(self.repo, "commit", "-q", "-m", "base", "--no-verify")
+        trunk = kit.run_git(self.repo, "branch", "--show-current").strip()
+        kit.run_git(self.repo, "checkout", "-q", "-b", "side")
+        kit.write_file(self.repo, "theirs.py", "x = 1\n")
+        kit.run_git(self.repo, "add", "theirs.py")
+        kit.run_git(self.repo, "commit", "-q", "-m", "their work", "--no-verify")
+        kit.run_git(self.repo, "checkout", "-q", trunk)
+        kit.write_file(self.repo, "mine.txt", "y")
+        kit.run_git(self.repo, "add", "mine.txt")
+        kit.run_git(self.repo, "commit", "-q", "-m", "my work", "--no-verify")
+        proc = subprocess.run(["git", "merge", "--no-ff", "-m", "merge side", "side"], cwd=str(self.repo), env=self.env,
+                              capture_output=True, timeout=kit.GIT_TIMEOUT_S * 3)
+        self.assertEqual(proc.returncode, 0, proc.stdout.decode("utf-8", "replace") + proc.stderr.decode("utf-8", "replace"))
 
     def test_a_commit_that_stages_nothing_to_judge_passes(self):
         self.stage("data.json", "{}")

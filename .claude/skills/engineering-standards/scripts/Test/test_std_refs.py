@@ -134,6 +134,23 @@ class CheckTests(unittest.TestCase):
         out = std_refs.check(tex, records(), verdicts(), CFG)
         self.assertEqual(out["findings"], [])
 
+    def test_malformed_verdicts_are_reported_not_raised(self):
+        # Review round 2, finding 7: a verdict with no key, a list as key and a verdicts
+        # file that is a JSON list ended in a traceback instead of the documented exits.
+        bad = verdicts(standards=[{"verdict": "required", "justification": WHY},
+                                  {"key": ["csa2024z999"], "verdict": "required",
+                                   "justification": WHY}])
+        errors = " | ".join(std_refs.validate(records(), bad, CFG))
+        self.assertIn("verdicts[0]: key must be a string", errors)
+        self.assertIn("verdicts[1]: key must be a string", errors)
+        out = std_refs.check("La norme CSA Z999:F24 s'applique.", records(), bad, CFG)
+        self.assertEqual([f for f in out["findings"] if f["kind"] == "missing_citation"], [])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "normes.json"
+            path.write_text("[1, 2]", encoding="utf-8")
+            with self.assertRaises(std_refs.RefsError):
+                std_refs.load_verdicts(path)
+
     def test_current_edition_published_a_year_later_is_not_withdrawn(self):
         # Review round 1, finding 1: the catalogue publication year (2025) differs from
         # the edition year written in the designation (:F24). Citing the current

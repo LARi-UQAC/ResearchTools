@@ -175,13 +175,19 @@ def _article_number(section_id: str) -> str:
     return section_id.split(":", 1)[1].split("-", 1)[0].replace("_", ".")
 
 
+def _article_parts(number: str) -> tuple[int, ...]:
+    """'2.10' -> (2, 10). Raises ValueError for a part that is not a whole number."""
+    return tuple(int(p) for p in number.strip().split("."))
+
+
 def _in_ranges(number: str, wanted: list[str]) -> bool:
     """True when the article number is listed, or falls in a listed range such as 35-41."""
     for item in wanted:
         if "-" in item:
             lo, hi = item.split("-", 1)
+            # Part by part, as integers: a float would read article 2.10 as 2.1.
             try:
-                if float(lo) <= float(number) <= float(hi):
+                if _article_parts(lo) <= _article_parts(number) <= _article_parts(hi):
                     return True
             except ValueError:
                 continue

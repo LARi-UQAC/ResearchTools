@@ -85,6 +85,16 @@ class CommonTests(unittest.TestCase):
         root = std_common.parse_html("<ul><li>one<li>two</ul></span><p>after")
         self.assertEqual(root.find(tag="p").text(), "after")
 
+    def test_a_page_of_unclosed_tags_does_not_exhaust_the_stack(self):
+        # Review round 2, finding 2: each unclosed <p> nests inside the previous one, and
+        # the recursive walks raised RecursionError at about a thousand of them. The depth
+        # here is well past the interpreter's recursion limit, whatever it is set to.
+        depth = sys.getrecursionlimit() * 3
+        root = std_common.parse_html("<div>" + "<p>x" * depth + "</div><span id='end'>fin</span>")
+        self.assertEqual(root.find(id_="end").text(), "fin")
+        self.assertEqual(root.find(tag="div").text().count("x"), depth)
+        self.assertEqual(len(root.find_all(tag="p")), depth)
+
     def test_key_shape_is_enforced(self):
         self.assertEqual(std_common.check_key("csa2023z432"), "csa2023z432")
         for bad in ("CSA2023", "csa-2023", "../x", "c"):

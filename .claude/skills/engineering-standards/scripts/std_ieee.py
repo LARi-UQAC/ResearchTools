@@ -140,6 +140,12 @@ def mentions(text: str, pcfg: dict[str, Any]) -> list[dict[str, Any]]:
         number, year = m.group(1), m.group(2)
         if _YEAR_LIKE.match(number) and not year and "Std" not in m.group(0):
             continue
+        # Ordinary text that starts like a designation: '12th Conference' (an ordinal)
+        # and '14-bus', '123-node' (a hyphenated word where an edition year would be).
+        if re.fullmatch(r"\d+(?:st|nd|rd|th)", number):
+            continue
+        if not year and re.match(r"-[A-Za-z]", text[m.end():]):
+            continue
         entry = {"designation": clean(m.group(0)), "start": m.start(),
                  "base": "IEEE %s" % number.upper(), "edition": year,
                  "edition_year": int(year) if year else None, "french": False}

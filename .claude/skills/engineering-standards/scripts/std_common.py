@@ -198,10 +198,13 @@ class Node:
 
     def iter(self) -> Iterator["Node"]:
         """This element and every descendant element, in document order."""
-        yield self
-        for child in self.children:
-            if isinstance(child, Node):
-                yield from child.iter()
+        # An explicit stack, not recursion: a page of unclosed <p> or <option> tags
+        # nests one level per element and would exhaust the interpreter's stack.
+        stack: list[Node] = [self]
+        while stack:
+            node = stack.pop()
+            yield node
+            stack.extend(c for c in reversed(node.children) if isinstance(c, Node))
 
     def find_all(self, tag: str | None = None, cls: str | None = None,
                  id_: str | None = None, pred: Callable[["Node"], bool] | None = None
@@ -236,14 +239,18 @@ class Node:
         otherwise appear twice).
         """
         parts: list[str] = []
-        for child in self.children:
-            if isinstance(child, str):
-                parts.append(child)
-            elif child.tag not in _SKIP_TEXT and not (skip_classes and child.classes() & skip_classes):
-                parts.append(child.raw_text(skip_classes))
-                # A block element ends a word even when the HTML has no space.
-                if child.tag in ("br", "p", "li", "div", "h1", "h2", "h3", "h4"):
-                    parts.append(" ")
+        # An explicit stack (see iter): the text of a deeply nested page is read
+        # without recursion. A block element ends a word even when the HTML has no
+        # space, so its closing space is pushed first and is popped after its children.
+        stack: list[Node | str] = list(reversed(self.children))
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                parts.append(item)
+            elif item.tag not in _SKIP_TEXT and not (skip_classes and item.classes() & skip_classes):
+                if item.tag in ("br", "p", "li", "div", "h1", "h2", "h3", "h4"):
+                    stack.append(" ")
+                stack.extend(reversed(item.children))
         return "".join(parts)
 
     def text(self, skip_classes: set[str] | frozenset[str] = frozenset()) -> str:

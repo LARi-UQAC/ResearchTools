@@ -210,6 +210,16 @@ class CatalogLawTests(unittest.TestCase):
                                              False, downloader=lambda u, d: None,
                                              reader=lambda p, n: ANNUAL_TEXT)
 
+    def test_article_ranges_compare_numbers_part_by_part(self):
+        # Review round 2, finding 3: 2.10 was read as 2.1 (float), so it fell outside
+        # 2.2-2.20 and a range ending at 8.9 wrongly held 8.10's neighbour 8.1.
+        self.assertTrue(lq._in_ranges("2.10", ["2.2-2.20"]))
+        self.assertFalse(lq._in_ranges("8.10", ["8.2-8.9"]))
+        self.assertFalse(lq._in_ranges("2.1", ["2.2-2.20"]))
+        self.assertTrue(lq._in_ranges("40", ["35-41"]))
+        self.assertTrue(lq._in_ranges("3.3", ["3.3"]))
+        self.assertFalse(lq._in_ranges("12", ["2.2-abc"]))  # a malformed range matches nothing
+
     # Review round 1, finding 2: the pdf_hosts check ran on the first URL only, and the
     # default downloader never looked at the host of a redirect hop.
     def test_default_download_guards_every_redirect_hop(self):

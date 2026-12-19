@@ -226,6 +226,19 @@ class IeeeTests(unittest.TestCase):
         self.assertEqual([m["designation"] for m in found],
                          ["IEEE Std 2030", "IEEE 2030-2011", "IEEE 802.3"])
 
+    def test_ordinary_engineering_text_is_not_a_standard(self):
+        # Review round 2, finding 1: a word that starts with IEEE and a number is not a
+        # designation. These strings were read as IEEE 14, IEEE 12T and IEEE 14B.
+        for text in ("the IEEE 14-bus test system", "the IEEE 12th Conference",
+                     "the IEEE 123-node feeder", "the IEEE 14bus case"):
+            self.assertEqual(std_ieee.mentions(text, IEEE), [], text)
+
+    def test_a_two_letter_amendment_suffix_is_kept_whole(self):
+        # IEEE 802.3at and 802.11ac are amendments; the suffix was cut to one letter.
+        found = std_ieee.mentions("PoE as in IEEE 802.3at and IEEE 802.11ac.", IEEE)
+        self.assertEqual([m["base"] for m in found], ["IEEE 802.3AT", "IEEE 802.11AC"])
+        self.assertEqual(std_ieee.normalize("IEEE 802.3at", IEEE)["base"], "IEEE 802.3AT")
+
     def test_product_page(self):
         rec = std_ieee.parse_product(ieee_page(), "https://standards.ieee.org/ieee/9876/2222/", IEEE)
         self.assertEqual(rec["key"], "ieeestd20249876")

@@ -77,11 +77,14 @@ def load_verdicts(path: str | Path) -> dict[str, Any]:
     """Read the verdicts file; RefsError when missing or not JSON."""
     p = Path(path)
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(p.read_text(encoding="utf-8"))
     except OSError:
         raise RefsError("verdicts file %s cannot be read" % p) from None
     except ValueError:
         raise RefsError("verdicts file %s is not valid JSON" % p) from None
+    if not isinstance(data, dict):
+        raise RefsError("verdicts file %s must hold a JSON object, not a list or a value" % p)
+    return data
 
 
 def validate(records: dict[str, dict[str, Any]], verdicts: dict[str, Any] | None,
@@ -128,6 +131,10 @@ def validate(records: dict[str, dict[str, Any]], verdicts: dict[str, Any] | None
             errors.append("verdicts[%d]: not an object" % i)
             continue
         key = item.get("key")
+        if not isinstance(key, str):
+            # Also keeps an unhashable value out of the `seen` set below.
+            errors.append("verdicts[%d]: key must be a string" % i)
+            continue
         if key in seen:
             errors.append("verdicts[%d]: key %s given twice" % (i, key))
         seen.add(key)
@@ -466,6 +473,9 @@ def check(tex: str, records: dict[str, dict[str, Any]], verdicts: dict[str, Any]
     if verdicts:
         cited = {c["key"] for c in cites}
         for item in verdicts.get("standards", []):
+            # check does not validate: an entry without a usable key is `validate`'s to name.
+            if not isinstance(item, dict) or not isinstance(item.get("key"), str):
+                continue
             if item.get("verdict") == "required" and item["key"] not in cited:
                 findings.append({"kind": "missing_citation", "key": item["key"]})
             if item.get("verdict") == "not_required" and item["key"] in cited:

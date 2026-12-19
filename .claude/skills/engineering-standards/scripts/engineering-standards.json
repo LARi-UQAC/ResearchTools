@@ -136,7 +136,7 @@
         "http_first": true,
         "known_pages": {},
         "status_words": {"current": ["active"], "withdrawn": ["superseded", "inactive", "withdrawn"]},
-        "designation_pattern": "\\b(?:ISO/IEC/)?IEEE(?:/ISO(?:/IEC)?|/IEC)?\\s+(?:Std\\.?\\s+)?([A-Z]{0,2}\\d+(?:\\.\\d+)*[a-z]?)(?:-(\\d{4}))?",
+        "designation_pattern": "\\b(?:ISO/IEC/)?IEEE(?:/ISO(?:/IEC)?|/IEC)?\\s+(?:Std\\.?\\s+)?([A-Z]{0,2}\\d+(?:\\.\\d+)*[a-z]{0,2})(?![A-Za-z0-9])(?:-(\\d{4}))?",
         "store_link_id": "stnd-buy-url",
         "store_host": "store.accuristech.com"
       },

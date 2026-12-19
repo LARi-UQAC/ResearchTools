@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 # Aider nightly coding kit — the manual
 
 **Goal.** Take you from a machine with nothing installed to a project that codes

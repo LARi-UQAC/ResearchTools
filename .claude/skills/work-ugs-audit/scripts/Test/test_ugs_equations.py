@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Offline tests of ugs_equations.py (Issue #126, plan 44 Task 0b, owner 2026-12-09): the vision role transcribes the
 equations of a page, a LaTeX replaces the text-layer string only when it is sane, agrees with it and a second look agrees.

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-16
+
 """
 review_mirror - the key-less half of .github/workflows/review.yml (PR #67, Issue #65).
 

@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-26
+-->
+
 # Installation
 
 Chapter 01 of the <a href="https://lari-uqac.github.io/ResearchTools/">ResearchTools</a> manual. Back to [table of contents](../../README.md).
@@ -114,6 +121,43 @@ refused rather than stored. USER scope rather than the current shell is delibera
 Startup shortcut passes no argument, so a login-started daemon reads the user environment
 block and nothing a shell exported. An already-open terminal keeps its old block, and VS Code
 has to be restarted before a session sees the new one.
+
+## Declare noncommercial use
+
+ResearchTools is source-available under PolyForm Noncommercial 1.0.0 (see the
+[License section of the README](../../README.md#license)). `setup.ps1` and `install.ps1` therefore
+ask for an attestation before they change anything, and stay silent once a valid record exists:
+
+1. The licence name and URL, the definition of commercial use, and the contact.
+2. A declaration of noncommercial use, yes or no. No ends the run with exit code 2.
+3. The basis of use: personal, institution (educational or public research, government, charity) or
+   company. Company prints the limit of the licence and ends the run with exit code 2.
+4. Whether you submit improvements to GitHub through pull requests. It decides whether
+   improvements are made in a worktree or directly in the clone.
+5. Your profile. An existing profile shows its author and asks whether it is you. Otherwise a new
+   profile is created from the domain content of a profile you choose, and needs at least one of an
+   ORCID iD or a ResearchGate link, checked for format only. With neither, the installation stops.
+6. A reminder that a change in the status of your use must be notified.
+
+The answers are kept in `.claude/local-attestation.json` of the main clone, a gitignored file that
+is asked for again when the licence identifier changes. A scripted run never creates a profile and
+names every switch it is missing:
+
+```powershell
+.\setup.ps1 -NonInteractive -AcceptNoncommercialUse -Basis institution -SubmitsPullRequests no -Profile engineering
+.\install.ps1 -Language fr   # prompts in French instead of English
+```
+
+| Switch | Meaning |
+|---|---|
+| `-AcceptNoncommercialUse` | The declaration of step 2, given in advance |
+| `-Basis <name>` | The basis of use of step 3: `personal` or `institution` (`company` is refused) |
+| `-SubmitsPullRequests <answer>` | The answer of step 4: `yes` or `no` |
+| `-Profile <name>` | A complete existing profile, never a new one |
+| `-Language <code>` | Language of the prompts: `en` (default) or `fr` |
+
+Exit code 2 always means a refusal by design: the declaration was refused, the basis was company, or
+a required item is missing.
 
 `ollama ps` must then show `Forever` in the `UNTIL` column. Restart the daemon with
 `.claude\skills\opt-local-vram-llm\scripts\restart-ollama.ps1`, never by killing `ollama*` by
@@ -410,6 +454,19 @@ per-type checklist, and the `install.ps1` mirror regeneration. Shared project
 conventions and environment facts (English-only definition files, agent/skill
 layout, local-model routing, git/GitHub workflow) live in
 [docs/contributor-notes.md](../contributor-notes.md).
+
+**Two improvement modes, chosen at install.** The installer asks whether you submit your improvements to GitHub through
+pull requests, and records the answer in `.claude/local-attestation.json` (`submits_pull_requests`). If you do,
+improve ResearchTools in a worktree (`.worktrees\<name>`, a branch from `main`) and open the pull request from it, so
+the shared main checkout stays clean. If you do not, improve it in your own clone. In both modes every file you create
+needs the licence header: `python scripts/docs/license_header.py --apply --path <file>` writes it, and the pre-commit
+stage, the Claude Code `Write` guard, the offline suite and the `license-header` workflow refuse a file without it.
+
+In a fork, `origin` is your fork and `upstream` is this repository: no tool assumes the remote. The holder named in
+`scripts/docs/license-header.json` is the upstream maintainer, so a forker outside the maintainer's institution changes
+it for their own files, and the acceptance of such files is decided at pull request review. The notification duty (if
+the status of your use changes, a notification is mandatory) is the licensor's condition of use, stated in the README and
+by the installer. It is not a clause of the PolyForm text. The licence notice of R41 is only a reminder.
 
 ---
 [← 00 Purpose & overview](00-purpose.md) | [Table of contents](../../README.md) | [02 Profiles & environment →](02-profiles.md)

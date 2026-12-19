@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-29
+
 <#
 .SYNOPSIS
     Take a model you just downloaded from "it is on disk" to the adoption gate,

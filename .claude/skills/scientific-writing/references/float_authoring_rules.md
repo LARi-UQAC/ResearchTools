@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
+
 # Float authoring rules (equations, tables, figures)
 
 Canonical, project-wide rules for every figure, table, equation, and caption that the academic agents

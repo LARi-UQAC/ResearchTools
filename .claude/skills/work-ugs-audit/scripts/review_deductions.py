@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 review_deductions - the deduction rule of the technical review as a pure function (Issue #126, plan 44 Task 3, owner
 2026-12-07).

@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 # MEMORY - aider-setup, continuity notes for the next session
 
 Not the ResearchTools auto-memory system (that one is per-conversation-directory and

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-26
+
 """The benchmark CLI and its orchestration, offline: no model, no GPU, no Ollama, no child.
 
 Every external effect goes through an injected Deps, so the refusals (R12 exit 2), the

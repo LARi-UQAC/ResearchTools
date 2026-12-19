@@ -2,6 +2,12 @@
 name: engineering-standards
 description: Find, cite and justify the standards and laws (CSA, IEC, IP codes, IEEE, ICES, Loi 25) of an engineering contract or report. Use when a soumission, devis, offre de service or project plan needs its standards and laws section, when a report already cites standards or laws (normes CSA, norme Z432, IEC 60529, IP65, IEEE 1584, ICES-003, Loi 25, RLRQ c. P-39.1, Code civil du Québec, LégisQuébec) that must be checked for existence, current edition and scope, or when missing or unnecessary ones must be identified and justified. Writes one evidence JSON per standard or law (Préface / Portée, related products, the law articles that concern the project), the BibTeX in legal citation format for laws, the \cite{} calls and tables of required and not-required references; never downloads a standard's PDF. Not for scientific references, which belong to the scopus skill.
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-10
+-->
 
 # engineering-standards
 

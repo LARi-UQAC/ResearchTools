@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 std_ieee - IEEE adapter of the engineering-standards skill: reads the official IEEE SA page
 of a standard (standards.ieee.org/ieee/<number>/<id>/) into the provider-neutral record, and

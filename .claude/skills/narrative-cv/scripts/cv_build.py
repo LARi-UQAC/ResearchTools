@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 cv_build.py - render ONE cv_model.json into LaTeX and/or plain text, build the
 mandatory filename, and check the compiled page count against the FRQ cap.

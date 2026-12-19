@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-19
+-->
+
 # project-plan data file (JSON)
 
 One UTF-8 JSON file per project. Every number the scripts use comes from it, and a

@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-06-11
+
 """
 test_manuscript_bib.py — Deterministic tests for the word2latex manuscript
 bibliography module. No .docx, no network, no model load — a synthetic

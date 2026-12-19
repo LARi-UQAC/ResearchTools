@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-02
+
 """
 test_verify_titles.py - offline tests for verify_titles.py, the
 anti-fabrication gate (incident 2026-09-30).

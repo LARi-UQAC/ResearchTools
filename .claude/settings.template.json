@@ -111,6 +111,17 @@
             "statusMessage": "Checking the local-coder plan contract..."
           }
         ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"{{USERPROFILE}}\\.claude\\hooks\\license_header_guard.py\"",
+            "timeout": 30,
+            "statusMessage": "Checking the licence header of a new file (R40)..."
+          }
+        ]
       }
     ],
     "SessionStart": [

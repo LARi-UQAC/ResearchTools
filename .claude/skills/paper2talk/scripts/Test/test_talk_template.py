@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-14
+
 """
 Offline tests for talk_template.py: the two conversions the generator depends on
 (EMU to inches, srcRect to a keep-fraction) and the object extraction, against a

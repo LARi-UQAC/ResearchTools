@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-14
+
 """
 Offline unit tests for bib_audit.py (no network, no API key): the scopus_api.py
 driver is never invoked because every Scopus answer is pre-loaded in the cache

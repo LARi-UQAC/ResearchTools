@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Jean d'Amour Umuhoza
+# Created: 2026-08-31
+
 """
 pdf_ingest.py - the validated PDF-ingest contract for the form-service skill.
 

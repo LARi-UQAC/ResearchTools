@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 test_stream_and_mupdf.py - offline tests for the two output defects measured on
 2026-09-13, both of which corrupted the JSON report rather than the parsing.

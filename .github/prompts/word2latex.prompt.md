@@ -2,6 +2,14 @@
 description: "Word → LaTeX template conversion"
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
+
+
 Convert a Word `.docx` gabarit into a LaTeX source that renders identically: Arial font, full-grid tables, centered sections, landscape pages on Legal paper when needed, first-page banner, header/footer.
 
 Procedure:

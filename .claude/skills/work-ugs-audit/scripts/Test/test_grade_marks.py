@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-17
+
 """
 Offline tests of the grade mark of ugs_run.py and of the validation fields kept out of the audit prompt
 (plan 12, Task 2, R12). Fictitious data only (R34). No model, no network, no PDF.

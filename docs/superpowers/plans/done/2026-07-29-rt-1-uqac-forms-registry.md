@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-29
+-->
+
 # RT-1: UQAC Form Registry and Drift Detection Implementation Plan
 
 **Executed. Merged to `main` 2026-08-31.** Archived here from `docs/superpowers/plans/` once RT-7 (the last RT unit) merged and the ResearchTools side of the 20-unit programme closed out. See `done/PROGRESS_RT.md` for the full registry.

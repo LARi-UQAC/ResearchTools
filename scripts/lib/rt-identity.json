@@ -1,0 +1,18 @@
+{
+  "git_timeout_s": {
+    "value": 30,
+    "provenance": "initial guess, 2026-12-19, adjust after use (a local git rev-parse answers in milliseconds)"
+  },
+  "slug_min_length": {
+    "value": 2,
+    "provenance": "initial guess, 2026-12-19, adjust after use (shortest plausible firstname-lastname)"
+  },
+  "slug_max_length": {
+    "value": 40,
+    "provenance": "initial guess, 2026-12-19, adjust after use (longest plausible firstname-lastname with hyphens)"
+  },
+  "record_schema": {
+    "value": 1,
+    "provenance": "specified: spec.md of Issue 137, record schema number 1"
+  }
+}

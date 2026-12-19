@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-08
+
 # Operational helper of the work-ugs-audit effort (Issue #104). It carries out the mechanical steps of the
 # local-coder procedure for ONE plan, so each step is the same command every time:
 #   run-plan.sh mount   <id>   mount a kit project for plan <id> (spec, plan as plan1, ledger, inputs, venv)

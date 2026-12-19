@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-08
+
 """Selection registry — the no-reuse rule (professor-expertise-finder).
 
 In batch/allocation mode, a professor who is in the FINAL selection for

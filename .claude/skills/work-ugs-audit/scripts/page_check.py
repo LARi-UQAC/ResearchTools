@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 page_check - compare, page by page, the characters of the PDF with the characters of its converted Markdown
 (2026-12-06, owner request, after a table of 3417 PDF characters became a page of 178541).

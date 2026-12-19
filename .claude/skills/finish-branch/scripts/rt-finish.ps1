@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-18
+
 # rt-finish.ps1 - the decisions of finish-branch.ps1 (beside it, in the finish-branch skill),
 # with no side effect.
 #

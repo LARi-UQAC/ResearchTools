@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-17
+
 """
 figure_check - the vision model validates, page by page, the pictures the script found (Issue #126, plan 45, owner 2026-12-17).
 

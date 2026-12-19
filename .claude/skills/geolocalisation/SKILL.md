@@ -4,6 +4,12 @@ description: "Map, geolocate, or produce a study-location map for a literature-r
 allowed-tools: [Read, Write, Edit, Bash]
 permissions: [read]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-14
+-->
 
 # Geolocalisation — map a review corpus in space
 

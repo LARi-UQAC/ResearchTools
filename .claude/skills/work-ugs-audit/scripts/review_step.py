@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-12
+
 """
 review_step - the review of one whole report: the technical review of each item, of each figure, table and equation, the
 auditor's confirmation of the problems, the points they cost and the general text (Issue #126, plan 44 Tasks 5 and 7).

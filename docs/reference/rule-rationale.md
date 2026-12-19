@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-09
+-->
+
 # Rule rationale and full texts
 
 This page is NOT loaded into sessions. It holds the evidence, the measurements and the long forms that the
@@ -887,3 +894,21 @@ Use the correct virtual environment for the layer you are working in, and run th
 tests manually before pushing (see `testing.md`). CI is `privacy-scan.yml` (free, static) plus
 `review.yml` (billed, Claude-driven multi-dimension review on every same-repo PR, needs the API secret) - see `testing.md`'s
 own `## CI` section for both.
+
+## Evidence for R40 and R41 (Issue #137, 2026-12-19)
+
+**R40, the licence header.** Measured 2026-12-17 with `git ls-files` and `git grep` on 1109 tracked files: 6 of the 464 `.py` and
+`.md` files that mention a licence did so, and no `.ps1`, `.json`, `.yaml`, `.yml` or `.sh` file did. The licence of the repository is
+PolyForm Noncommercial 1.0.0 (registered SPDX identifier, spdx.org, checked 2026-12-17), so a file copied alone showed no licence, holder or
+author. The tool also keeps being improved by sessions that write into the clone with no git, by authoring that creates skills, commands and
+agents, and by lab work that reaches GitHub through branches, forks and pull requests, so new files keep arriving. Four gates apply one tool:
+the offline suite (a headerless file prevents `.rt-green.json`), the git pre-commit stage, the Claude Code `Write` guard and the
+`license-header` workflow, which judges a pull request with the checker, data and `LICENSE` of the BASE branch. The tag
+`SPDX-FileContributor` is defined by SPDX 2.2.2 (field FileContributor) and named by REUSE 3.3 as the tag to credit contributors (checked
+2026-12-19). The holder is the maintainer personally, by the maintainer's statement of 2026-12-17 that professors own their teaching material
+and articles; the university's policy was not checked. A header does not transfer a contributor's rights.
+
+**R41, the licence notice.** A reminder, not a legal finding: the notification duty of the installer ("if the status of your use changes, a
+notification is mandatory") is the licensor's condition of use, stated in the README and the installer, not a clause of the PolyForm text.
+The notice stays in the chat because a deliverable, a transmitted message or an inference from a name would carry it where nobody agreed to it.
+

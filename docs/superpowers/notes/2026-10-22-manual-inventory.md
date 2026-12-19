@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-10-22
+-->
+
 # Inventaire ResearchTools et couverture du manuel (docs/manual/)
 
 Date: 2026-10-22. Branche: `docs/manual-sync-inventory`. Base: `main` au commit ab86944.

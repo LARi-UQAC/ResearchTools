@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# License header check - the authoritative gate behind the local pre-commit stage and the
+# Claude Code write guard (Issue #137, R40). Every file of the pull request must carry the
+# licence header written by scripts/docs/license_header.py, or be covered by its glob table.
+#
+# The checker, its data file and LICENSE come from the BASE branch (a second checkout in
+# .license-guard), never from the pull request: a change that weakens the check would
+# otherwise be judged by the weakened check. Standard library only, no pip. The files that
+# decide the verdict are listed in .github/CODEOWNERS.
+name: license-header
+
+on:
+  pull_request:
+    # edited: a retarget to another base changes what the PR would merge.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: license-header
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch the trusted checker and its data from the base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          path: .license-guard
+          fetch-depth: 0
+          sparse-checkout: |
+            scripts/docs/license_header.py
+            scripts/docs/license_header_core.py
+            scripts/docs/license_header_git.py
+            scripts/docs/license_header_manifest.py
+            scripts/docs/license-header.json
+            LICENSE
+          sparse-checkout-cone-mode: false
+
+      - name: Check that every file carries the licence header
+        run: |
+          # The checker runs from the base branch copy, never from the checkout under review.
+          if [ ! -f .license-guard/scripts/docs/license_header.py ]; then
+            # Bootstrap only: the base branch has NEVER had the checker (the pull request that
+            # introduces it). Once it has existed, a missing file fails closed, so a later move
+            # or deletion cannot hand every pull request an unchecked pass.
+            if [ -z "$(git -C .license-guard log --oneline -1 -- scripts/docs/license_header.py)" ]; then
+              echo "::warning::no licence header checker on the base branch yet (bootstrap); nothing to run"
+              exit 0
+            fi
+            echo "::error::the licence header checker is missing from the base branch; refusing to pass without it"
+            exit 1
+          fi
+          # The base-branch copy sits untracked inside this checkout: keep it out of the files judged.
+          echo ".license-guard/" >> .git/info/exclude
+          python3 .license-guard/scripts/docs/license_header.py --check --repo-root . --config .license-guard/scripts/docs/license-header.json --licence-file .license-guard/LICENSE

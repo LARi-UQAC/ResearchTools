@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-14
+
 """
 Offline tests for to_a4.py: the scale and centring maths on A4 and Letter in both
 orientations, the A4 landscape mediabox, aspect preservation, the margin guard, and

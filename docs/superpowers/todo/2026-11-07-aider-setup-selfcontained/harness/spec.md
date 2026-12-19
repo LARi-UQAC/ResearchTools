@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-07
+-->
+
 # Spec - live test runner for the aider kit
 
 **Goal.** Two standard-library Python modules that replay the kit's live tests on demand: one plan, then two

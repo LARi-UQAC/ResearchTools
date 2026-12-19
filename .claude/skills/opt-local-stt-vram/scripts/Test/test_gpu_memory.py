@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-26
+
 """Per-process GPU memory reads, with every process call replaced by a fake.
 
 The Windows path reads the GPU Process Memory performance counters because nvidia-smi

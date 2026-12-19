@@ -3,6 +3,13 @@ name: narrative-cv-writer
 description: "Use to draft, refresh, or tailor the narrative 'CV descriptif' (FRQ CV-FRQ, or the structurally identical tri-agency CIHR/NSERC/SSHRC CV commun des trois organismes) to a specific grant competition, maintaining a durable master contributions inventory across grant cycles rather than re-deriving it each time. Trigger on: draft my CV-FRQ, update my narrative CV, tailor my CV to this grant, CV trois organismes, /cv."
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 ## Pipeline integrity - NON-NEGOTIABLE
 
 The pipeline below (Step 1 to Step 9) is CONTRACTUAL (see "Agent pipeline integrity" in

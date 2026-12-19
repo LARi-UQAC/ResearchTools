@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 aider-gpu-probe - measure which (Ollama model x context window) combinations
 actually put transformer layers on the GPU, and rank what it finds.

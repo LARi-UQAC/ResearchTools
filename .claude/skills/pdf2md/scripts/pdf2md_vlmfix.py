@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """
 pdf2md_vlmfix - Stage 7e of the pdf2md pipeline: let the local vision model
 CORRECT what it finds, inside a loop that is bounded and that stops when the

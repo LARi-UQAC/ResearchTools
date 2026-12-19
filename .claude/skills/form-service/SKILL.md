@@ -12,6 +12,12 @@ description: >
   fill an institutional form, sign an institutional form.
 allowed-tools: [Read, Write, Edit, Bash, AskUserQuestion, Glob]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Jean d'Amour Umuhoza
+Created: 2026-08-31
+-->
 
 # form-service - stateless PDF form mechanics
 

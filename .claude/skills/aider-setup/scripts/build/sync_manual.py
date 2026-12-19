@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-07
+
 """Bring the manual into agreement with the files the kit actually ships.
 
 SUPERSEDED 2026-09-05, and kept only as the record of what it patched.

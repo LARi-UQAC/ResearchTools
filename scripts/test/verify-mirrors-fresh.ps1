@@ -1,4 +1,9 @@
 #Requires -Version 5.1
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-04
+
 <#
 .SYNOPSIS
     Fails when the generated mirrors are stale: a canonical agent, skill, command or rule changed
@@ -103,6 +108,19 @@ try {
     try { $res = Test-RtMirrorsFresh -Root $locked -ProfileName "fixture" } finally { $handle.Dispose() }
     $ErrorActionPreference = "Stop"
     Check "(review round 2) an uncopyable file gives Ok=false with an error, never a partial pass" ((-not $res.Ok) -and $res.Error -match "copy")
+
+    # f. the install attestation (Issue #137): a repository that carries the attestation library
+    # gets the real record's path and -NonInteractive, because the copy has no git folder.
+    $att = Join-Path $Tmp "attest"
+    New-FakeRepo $att "param([string]`$Profile, [switch]`$NonInteractive, [string]`$AttestationRecord)`r`nif (-not `$NonInteractive -or -not `$AttestationRecord) { exit 4 }`r`nexit 0`r`n"
+    New-Item -ItemType Directory -Path (Join-Path $att "scripts\lib") -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $att "scripts\lib\rt-attestation.ps1"), "# marker`n", (New-Object System.Text.UTF8Encoding($false)))
+    $ErrorActionPreference = "Continue"
+    & git -C $att add -A 2>&1 | Out-Null
+    $ErrorActionPreference = "Stop"
+    $res = Test-RtMirrorsFresh -Root $att -ProfileName "fixture"
+    Check "(attestation) a repository with the attestation library gets -NonInteractive and the record path" ($res.Ok)
+    Check "(attestation) a repository without it gets the plain call, as before" ((Test-RtMirrorsFresh -Root $fake -ProfileName "fixture").Error -eq "")
 }
 finally {
     Remove-Item -LiteralPath $Tmp -Recurse -Force -ErrorAction SilentlyContinue

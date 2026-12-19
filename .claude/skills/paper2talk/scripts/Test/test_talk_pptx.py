@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-14
+
 """
 Offline tests for talk_pptx.py, the renderer that builds on the lab gabarit rather
 than re-creating it: layout selection by tier and by name, the template's own sample

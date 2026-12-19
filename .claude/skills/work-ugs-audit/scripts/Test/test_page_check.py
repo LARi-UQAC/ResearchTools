@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 Offline tests of page_check.py (2026-12-06, owner request): during the PDF to Markdown conversion, the characters of
 each converted page are compared with the characters of the PDF page, and a page far outside the usual ratio is

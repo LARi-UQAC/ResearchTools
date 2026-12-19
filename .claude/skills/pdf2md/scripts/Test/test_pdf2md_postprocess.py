@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """Offline tests for pdf2md_postprocess, pinned to the two real splice-defect
 shapes measured on a 162-page UQAC thesis conversion, 2026-10-10: a sentence
 split by a repeated running header, and a repeated header sitting right

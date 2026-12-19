@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 test_manual_local_coding - chapter 12 of the manual ("Local coding and the cloud") and its
 flowchart source (local coding contract, plan 9, R13, R14, R15, R20, R31, R33).
@@ -86,7 +91,8 @@ class TestChapter(unittest.TestCase):
         self.assertIn("manual/11-local-coding.md", MKDOCS.read_text(encoding="utf-8"))
         self.assertIn("docs/manual/11-local-coding.md", README.read_text(encoding="utf-8"))
         self.assertIn("manual/11-local-coding.md", INDEX.read_text(encoding="utf-8"))
-        self.assertTrue(self.text.startswith("# Local coding and the cloud"))
+        # The chapter carries the licence header as a leading HTML comment (R40): the H1 follows it.
+        self.assertTrue(re.sub(r"\A<!--.*?-->\s*", "", self.text, count=1, flags=re.DOTALL).startswith("# Local coding and the cloud"))
 
     def test_the_inline_flowchart_is_byte_identical_to_the_mmd_source(self):
         source = DIAGRAM.read_text(encoding="utf-8").rstrip("\n")

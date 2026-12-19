@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-07
+
 """Replace the kit's setup.ps1 with a testable one that also checks PATH.
 
 The previous version read $HOME directly, which made it impossible to verify

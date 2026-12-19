@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 Offline tests of the IEC, IEEE and ISED adapters of engineering-standards, of the plain
 HTTP attempt in std_catalog, and of the std_refs parts they touch (IP codes, ICES issues,

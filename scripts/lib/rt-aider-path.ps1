@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-12
+
 <#
 .SYNOPSIS
     The PATH half of setup.ps1 for aider-setup, in its own file so a test can load it.

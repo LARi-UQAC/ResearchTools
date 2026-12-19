@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-07-21
+
 """
 Offline unit tests for generate_letter.py: no network, no pdflatex, no model
 load. PyYAML is imported through letter_identity, which is the one third-party

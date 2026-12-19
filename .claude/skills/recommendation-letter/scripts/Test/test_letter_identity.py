@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-30
+
 """
 Offline unit tests for letter_identity.py: no network, no pdflatex, no model
 load. Every profile read here is a fixture written into a temporary directory,

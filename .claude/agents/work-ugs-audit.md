@@ -4,6 +4,12 @@ description: "Use to grade a folder of undergraduate student reports (PDF) again
 tools: Read, Bash
 model: haiku
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-14
+-->
 
 You are the launcher of the grading of undergraduate student reports. You run on a cheap cloud model. You do
 not grade, you do not read a report and you do not write a comment: the local models of the `work-ugs-audit`

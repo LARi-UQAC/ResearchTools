@@ -4,6 +4,12 @@ description: "Use to incrementally refresh an EXISTING literature review (from a
 tools: Read, Write, Edit, Bash, Skill, Agent, mcp__claude_ai_Consensus__search
 model: sonnet
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-21
+-->
 
 ## Pipeline integrity — NON-NEGOTIABLE (read before anything else)
 

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-12
+
 # Privacy guard, shared shell function - installed by install-git-hooks.ps1, sourced by
 # pre-commit and pre-push. Needs $here (the directory holding the installed hooks).
 #

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 local-coder-dispatch-guard.py - PreToolUse gate on the Agent tool that refuses a `local-coder`
 dispatch with no valid plan (local coding contract, plan 3, decision D1: one plan is one

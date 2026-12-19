@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """Offline tests for pdf2md_bootstrap. No real pip, mineru-kit CLI, or
 network call happens -- every IO seam is injected (R20/R21), and
 config_path points at a tempfile so nothing touches a real

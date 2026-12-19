@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-15
+
 """
 pdf2md_settings - the stage 1 to 6 settings (port, timeouts, pinned packages)
 read from pdf2md-pipeline.json, never written as literals in the stage modules

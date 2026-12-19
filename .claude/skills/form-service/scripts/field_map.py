@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Jean d'Amour Umuhoza
+# Created: 2026-08-31
+
 """
 field_map.py - read the widgets out of a UQAC AcroForm PDF, and diff two reads.
 

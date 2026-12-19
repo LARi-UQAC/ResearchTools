@@ -1,3 +1,8 @@
+REM SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+REM SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+REM SPDX-FileContributor: Martin J.-D. Otis
+REM Created: 2026-11-28
+
 @echo off
 rem report-ugs-correction - grade a folder of student reports with one command (owner, 2026-11-28).
 rem Help: report-ugs-correction ?   (also /?, -h, --help)

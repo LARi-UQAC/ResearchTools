@@ -4,6 +4,12 @@ description: "Run, set up and maintain the aider local-coding kit: two local Oll
 allowed-tools: [Read, Write, Edit, Bash, PowerShell]
 permissions: [read, write]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
 
 # aider-setup - the aider local-coding kit
 
@@ -162,6 +168,7 @@ python build_kit.py       $out aider.conf.yml.saved
 python finish_kit.py      $out
 python newproject_ps1.py  $out
 python patch_setup.py     $out
+python kit_provenance.py   $out        # last: provenance.json must list the files the steps above declared (add --verify to check)
 .\verify-kit-install.ps1  -Kit $out
 ```
 

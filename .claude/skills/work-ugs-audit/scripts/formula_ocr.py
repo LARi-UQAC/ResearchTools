@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-12
+
 """
 formula_ocr - an independent, specialised read of every equation of a report (Issue #126, plan 44, owner 2026-12-12).
 

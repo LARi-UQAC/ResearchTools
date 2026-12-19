@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 ugs_preflight - check, before any model call, that every page of every report fits the context window (2026-12-06,
 owner request after a page of 92218 tokens, the badly converted copy of a table, stopped a run at its fourth item).

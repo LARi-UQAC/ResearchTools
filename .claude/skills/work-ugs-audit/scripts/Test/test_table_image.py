@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-25
+
 """
 Purpose: Offline tests of table_image.py (plan 8 task 1, spec E3): word boxes of a table drawn as an image become
     Markdown rows. Words are plain tuples built in the test (R34), no OCR and no PDF is needed.

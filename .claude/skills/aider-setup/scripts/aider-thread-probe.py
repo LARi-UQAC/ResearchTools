@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 aider-thread-probe.py - how many CPU threads are worth giving a local model
 that does not fit on the card, and what the real limit is.

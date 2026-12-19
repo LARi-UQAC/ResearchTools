@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 ugs_retry - `run --retry-blocked` of the work-ugs-audit driver (2026-12-06, owner decision after the R01 acceptance).
 

@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
+
 # Manuscript bibliography & citations (optional, `--bibliography`)
 
 Companion to `preamble_patches.md`. The patch reference covers *form/template*

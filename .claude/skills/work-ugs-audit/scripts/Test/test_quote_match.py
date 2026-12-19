@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-26
+
 """
 Tests of quote_match.py (review round 2, item 1): the three tiers of quote verification, each failing case the
 reviewer listed, and the negative control. Every text is synthetic (R34); no model runs (R21).

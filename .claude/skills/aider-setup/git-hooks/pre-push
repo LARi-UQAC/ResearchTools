@@ -1,4 +1,9 @@
 #!/bin/sh
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 # Refuse a direct push to a protected branch.
 # stdin: <local ref> <local sha> <remote ref> <remote sha>, one line per ref.
 

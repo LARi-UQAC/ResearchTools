@@ -1,3 +1,8 @@
+REM SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+REM SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+REM SPDX-FileContributor: Martin J.-D. Otis
+REM Created: 2026-08-29
+
 @echo off
 REM ---------------------------------------------------------------------------
 REM vault-daemon-autostart.bat - what Windows runs at login.

@@ -1,4 +1,9 @@
 #!/bin/sh
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-01
+
 # Privacy guard - global git pre-commit hook, installed by install-git-hooks.ps1,
 # also installed as pre-merge-commit so a merge commit is checked too.
 #
@@ -91,6 +96,13 @@ fi
 if [ $status -ne 0 ]; then
     echo "privacy guard: commit refused. Remove the value, or add 'betterleaks:allow' on a deliberate line." >&2
     exit 1
+fi
+
+# The licence header stage (Issue #137, R40): after the privacy refusal above, so a privacy
+# refusal is never hidden by it, and before the repository's own hook. Skipped when its file is
+# absent, and it exits 0 by itself when its interpreter or tool is absent (R11).
+if [ -f "$here/_license-header-stage.sh" ]; then
+    sh "$here/_license-header-stage.sh" "$name" || exit 1
 fi
 
 repo_hooks="$(git rev-parse --git-common-dir 2>/dev/null)/hooks"

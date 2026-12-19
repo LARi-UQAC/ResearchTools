@@ -2,6 +2,14 @@
 description: "Run project tests"
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
+
+
 Run the tests for the active project following the procedure in `.claude/rules/testing.md`.
 
 Steps:

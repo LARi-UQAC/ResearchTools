@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+// SPDX-FileContributor: Martin J.-D. Otis
+// Created: 2026-08-14
+
 /**
  * deck_skeleton.js - the PowerPoint renderer of a talk_model.json.
  *

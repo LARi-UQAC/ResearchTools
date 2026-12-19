@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 review_checks - which checks of the technical review apply to a part of a report, their instructions, and the cut of a
 section into chunks (Issue #126, plan 44 Task 1, owner 2026-12-07).

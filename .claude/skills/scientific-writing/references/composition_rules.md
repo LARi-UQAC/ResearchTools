@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-08-14
+-->
+
 # Manuscript composition rules
 
 Canonical, project-wide rules for how sentences, lists, sections, and abstracts are COMPOSED. The

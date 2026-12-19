@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-07
+
 """
 page_cut - a sentence cut by a page break, completed at the bottom of its page and ignored at the top of the next
 (Issue #126, plan 42, owner 2026-12-07).

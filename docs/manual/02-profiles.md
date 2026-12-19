@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-26
+-->
+
 # Profiles & Environment
 
 Chapter 02 of the <a href="https://lari-uqac.github.io/ResearchTools/">ResearchTools</a> manual. Back to [table of contents](../../README.md).
@@ -22,6 +29,13 @@ the interactive prompt) or edit that line directly. Currently wired consumer:
 remaining fields (`author`, `stats_profile`, `course_context`, `language`) are schema-ready
 and will be wired incrementally. Field-by-field spec, fallback rules, and the add-a-profile
 procedure: [profiles/README.md](../../profiles/README.md).
+
+Every profile carries two identity fields under `author`: `orcid` and `researchgate`. At least one
+must be filled, because the install attestation stops without one (see
+[Declare noncommercial use](01-installation.md#declare-noncommercial-use)). Their format is checked
+offline, never against the live site. A user's own profile is created during that attestation, from
+the domain content of a profile they choose, so nobody has to copy `_template.yaml` by hand to get
+started.
 
 ## Environment variables / API keys
 

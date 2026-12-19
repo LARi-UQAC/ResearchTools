@@ -1,4 +1,9 @@
 ﻿#Requires -Version 5.1
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-06-11
+
 <#
 .SYNOPSIS
     ResearchTools setup — detects this machine's paths and fills the gaps in the
@@ -65,6 +70,13 @@
                               -RunSuite answers the suite question. Use -Preview first:
                               links and sync run as WhatIf, install.ps1 and the suite
                               are skipped, nothing is written.
+        -AcceptNoncommercialUse, -Basis <personal|institution>, -SubmitsPullRequests <yes|no>, -Language <en|fr>
+                           -> the declaration of noncommercial use that every run makes first
+                              (scripts\lib\rt-attestation.ps1). Silent when a valid record exists
+                              in the main clone (.claude\local-attestation.json, gitignored).
+                              A non-interactive run needs the first three switches and a complete
+                              -Profile (an author with an ORCID or ResearchGate link), else it
+                              exits 2 naming the missing item. -Basis company exits 2.
         -All               -> config generation + junctions + tools, plus the daemon
                               WHEN a vault is configured; with no vault it is skipped
                               with a stated reason, since a login daemon with no vault
@@ -108,7 +120,13 @@ param(
     [switch]$All,
     [switch]$Personal,
     [switch]$Preview,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    # Declaration of noncommercial use (scripts\lib\rt-attestation.ps1). A non-interactive run
+    # needs the three answers as switches and a complete -Profile, else it exits 2 naming the missing item.
+    [switch]$AcceptNoncommercialUse,
+    [string]$Basis = "",
+    [string]$SubmitsPullRequests = "",
+    [string]$Language = "en"
 )
 
 Set-StrictMode -Version Latest
@@ -149,6 +167,11 @@ if (-not $WorkspaceRoot) {
 . (Join-Path $WorkspaceRoot "scripts\lib\rt-venv.ps1")
 . (Join-Path $WorkspaceRoot "scripts\lib\rt-python-env.ps1")
 
+# The install attestation (declaration of noncommercial use, basis, author profile) and the
+# identity primitives it composes, separate for the same reason: a verifier loads them alone.
+. (Join-Path $WorkspaceRoot "scripts\lib\rt-identity.ps1")
+. (Join-Path $WorkspaceRoot "scripts\lib\rt-attestation.ps1")
+
 # The aider-setup PATH step, separate for the same reason: it puts this clone's scripts folder on the user Path.
 . (Join-Path $WorkspaceRoot "scripts\lib\rt-aider-path.ps1")
 
@@ -162,6 +185,20 @@ if (-not $WorkspaceRoot) {
 Write-Header "ResearchTools — Setup"
 Write-Host "  Workspace : $WorkspaceRoot"
 Write-Host "  User      : $env:USERNAME"
+
+# ─── Declare noncommercial use ────────────────────────────────────────────────
+
+# First step, before any junction, configuration or daemon change: nothing is installed
+# without the declaration. Silent when a valid record already exists (same licence, complete
+# profile). The time is read here and passed in, the helper reads no clock (R19).
+$attestNow = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+$attestInteractive = (-not $NonInteractive) -and (-not [Console]::IsInputRedirected)
+$attestation = Invoke-RtAttestation -RepoRoot $WorkspaceRoot -Interactive $attestInteractive `
+    -AcceptNoncommercialUse:$AcceptNoncommercialUse -Basis $Basis -SubmitsPullRequests $SubmitsPullRequests `
+    -Profile $DomainProfile -Language $Language -Preview:$Preview -Now $attestNow
+if ($attestation.ExitCode -eq 1) { Write-Err $attestation.Reason }
+if ($attestation.ExitCode -ne 0) { exit $attestation.ExitCode }
+if (-not $DomainProfile -and $attestation.ProfileName) { $DomainProfile = $attestation.ProfileName }
 
 # ─── InstallJunctions mode ────────────────────────────────────────────────────
 

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-18
+
 """
 Purpose: Revise the grade of the previous loop instead of grading every item again (Issue #126, plans 47 and 48, owner
     2026-12-18). Loop 1 of a real batch graded too severely: the grader was shown only the pages of the section map, judged a

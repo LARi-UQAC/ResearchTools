@@ -3,6 +3,12 @@ name: figure-review
 description: "Review the figures of a report, paper or thesis (figure review, graphiques, axes, unités, légende, résolution, TikZ, draw.io, SVG, bitmap, PDF and LaTeX): measure what a script can measure, then give a model the figure to judge. Three entry points: the figures of a compiled PDF, the figures of a LaTeX source (vector and bitmap), and a single image. A vector figure a model cannot see (TikZ, draw.io, SVG, EPS, PDF) is rendered to PNG only when the caller asks with --render. Trigger on: figure review, review the figures, check the figures, revue des figures, axes and units, caption, resolution, TikZ validation."
 allowed-tools: [Read, Bash]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-14
+-->
 
 # Figure review
 

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """Offline tests for the local Ollama reviewer leg of the deliberation panel.
 
 No daemon, no model, no network: the bridge is replaced by a fake that records every call, so a

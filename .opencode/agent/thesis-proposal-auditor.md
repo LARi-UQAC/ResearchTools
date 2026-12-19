@@ -2,6 +2,13 @@
 description: "Use when the user provides a UQAC Master's or PhD **thesis proposal** (LaTeX, `uqac.cls`) and wants a full institutional and academic audit of the proposal (not the final thesis): short Introduction (≈3 pages), short Literature Review (5–15 pages) with comparison table and ≥3 testable hypotheses, suggested Methodology (5–15 pages), no Results (or only initial feasibility results), a ≈1-page Conclusion, and a hard upper bound of 35 pages of body text (excluding references, front matter, lists). Produces an executable improvement plan."
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
+
 ## Pipeline integrity — NON-NEGOTIABLE
 
 The pipeline below is contractual (see "Agent pipeline integrity" in .claude/CLAUDE.md).

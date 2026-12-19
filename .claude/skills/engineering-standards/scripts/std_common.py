@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 std_common - shared pieces of the engineering-standards skill: the configuration reader,
 a small HTML tree built on the standard library, and the confined writers.

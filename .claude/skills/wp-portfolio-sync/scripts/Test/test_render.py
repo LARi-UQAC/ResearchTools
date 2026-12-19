@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-02
+
 """
 test_render.py - offline tests for render.py.
 
@@ -411,6 +416,8 @@ class TestPhq(unittest.TestCase):
         recent, _, _ = render.render_phq(students, _settings(), "Professeure Exemple")
         self.assertIn("Professeure Exemple", recent)
         source = Path(render.__file__).read_text(encoding="utf-8")
+        # The holder and the author of a file are named by its licence header (R40), not by its code.
+        source = "\n".join(line for line in source.splitlines() if "SPDX-File" not in line)
         self.assertNotIn("Otis", source)
 
     def test_phq_titre_professionnel_only_without_degree_title(self):

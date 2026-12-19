@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-07
+
 """finish_kit.py - generalise the remaining repo references and add the parts
 the kit needs to be usable on a machine that is not the one it was built on."""
 

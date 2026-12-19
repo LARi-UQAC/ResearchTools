@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 extract_paper_idea - mechanical merge only: pulls a paper's own content into one
 JSON artifact by reusing three sibling scripts (paper_extract, extract_text,

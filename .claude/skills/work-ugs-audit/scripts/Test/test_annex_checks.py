@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-17
+
 """
 test_annex_checks - the cross-reference checks in the annex and in the assemble step (Issue 122, plan 8 task 2, R9).
 

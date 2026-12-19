@@ -4,6 +4,12 @@ description: "Statistical analysis skill for papers and theses, with two modes: 
 allowed-tools: [Read, Write, Edit, Bash]
 permissions: [read]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-17
+-->
 
 # Statistical analysis (audit + corpus mining)
 

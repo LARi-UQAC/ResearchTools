@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """
 pdf2md_refs - Stage 6 of the pdf2md pipeline: restructure mineru's flat
 numbered bibliography into a BibTeX-like ref.md.

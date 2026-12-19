@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-15
+-->
+
 # Review rounds of Issue #104 (R35)
 
 Bounds: 3 rounds, 1500000 tokens, plateau 2 (owner, 2026-11-05). Round 1 ran on 2026-11-15 against main: `code-review` at high effort (10 findings) and `security-review` (1 finding).

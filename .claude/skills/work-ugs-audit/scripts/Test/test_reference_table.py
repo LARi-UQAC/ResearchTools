@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Tests of reference_table (2026-12-08, owner order after R01 item I11): the reference list is found even when its
 heading carries markdown bold, every listed reference is checked against the numbers cited in the text, and the two

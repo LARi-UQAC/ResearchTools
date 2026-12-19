@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-05
+-->
+
 # Batch report - loop $loop ($assessment_type)
 
 Numbers only: computed by batch_stats.py from the totals of each report. No comment text, no

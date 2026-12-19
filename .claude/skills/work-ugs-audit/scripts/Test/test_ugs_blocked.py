@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 Offline tests of ugs_blocked.py (2026-12-06, owner request): a report that ends failed or with blocked steps names,
 for each blocked ledger line, why and which file holds the result. Fictitious data only (R34), and no test line may

@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-07
+-->
+
 # Plan 2 - trapezoid speed
 
 **Goal.** `scripts/trapezoid.py` gives the phase durations and the speed along one straight segment with a trapezoid

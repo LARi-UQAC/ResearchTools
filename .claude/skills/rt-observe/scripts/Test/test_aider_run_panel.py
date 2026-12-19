@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-09
+
 """
 The aider run block of the Plan panel and the live-context ring note, checked
 against the real page (2026-11-09, R15, R20). Two cannot-disagree checks and one

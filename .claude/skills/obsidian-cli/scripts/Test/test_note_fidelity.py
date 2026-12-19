@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-26
+
 """The fidelity check a drafted vault note must pass before it is staged.
 
 Measured 2026-09-26: local-writer's local model turned a precise brief into five notes that

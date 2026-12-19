@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-29
+
 <#
 .SYNOPSIS
     Run the vault event daemon's end-to-end drill: phases 0 to 6, two windows,

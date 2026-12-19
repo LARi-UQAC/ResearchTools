@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Offline tests of review_checks.py (Issue #126, plan 44 Task 1): which checks of the technical review apply to a chunk,
 their instructions in the owner's order and both languages, and the cut of a section at its sub-headings. No model.

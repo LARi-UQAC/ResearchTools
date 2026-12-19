@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Offline tests of language_count.py (Issue #126, plan 42 part C, owner 2026-12-07): the reproducible count of the language
 errors by class O, G, V, S, P, C, the average per page, the penalty band and the penalty points. No model, no network.

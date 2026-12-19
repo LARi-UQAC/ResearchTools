@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """
 pdf2md_vlmcheck - Stage 7c of the pdf2md pipeline: a vision model reads a
 rendered PDF page and checks that the formulas of the page are present, and

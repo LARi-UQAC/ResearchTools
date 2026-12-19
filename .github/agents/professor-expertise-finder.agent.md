@@ -3,6 +3,13 @@ name: professor-expertise-finder
 description: "Find university professors closest to expertise keywords in a user-supplied location (country, province/state, region, or worldwide). Reuses or builds a verified university/department/faculty-list table for that location, then asks for keywords, ranks professors by expertise, and attaches at least two verified articles per professor."
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-10-08
+-->
+
 # Professor Expertise Finder — Agent
 
 You execute the `professor-expertise-finder` skill. Follow its SKILL.md

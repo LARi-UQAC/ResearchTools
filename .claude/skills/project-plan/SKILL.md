@@ -2,6 +2,12 @@
 name: project-plan
 description: Use when a quote, product brief or Word requirement documents must become a priced technical submission in LaTeX: task hours, scope in and out, per-task risks with contingency by level, risk matrices, a weekly Gantt, quarter-hour billing, hour banks versus a blended rate at minimum cost. Also use to regenerate a Gantt or cost comparison after a change of hours, dates or rates. Not for a development plan or spec: those go to the planning workflow.
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-19
+-->
 
 # project-plan
 

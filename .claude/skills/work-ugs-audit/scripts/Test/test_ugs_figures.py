@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-14
+
 """
 Offline tests of ugs_figures.py (Issue #104): a fixture PDF built with PyMuPDF, the shipped figure criteria
 and the real figure prompt, a fake model call that answers from the criteria ids found in the prompt. Fictitious

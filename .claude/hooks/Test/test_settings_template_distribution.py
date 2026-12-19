@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-08-30
+
 """
 test_settings_template_distribution - what a SECOND machine actually receives.
 
@@ -227,6 +232,43 @@ class TestTheInstructionBudgetHookIsDeclared(unittest.TestCase):
         self.assertTrue(hook.get("statusMessage"))
         self.assertIn("{{USERPROFILE}}", hook["command"])
         self.assertNotIn(os.environ.get("USERNAME", "no-such-user"), hook["command"])
+
+    def test_the_finder_can_fail(self):
+        self.assertEqual([], [d for d in self.declarations() if "no-such-hook" in d[2]["command"]])
+
+
+class TestTheLicenceHeaderGuardIsDeclared(unittest.TestCase):
+    """Issue #137: the PreToolUse gate on Write that refuses a new file without the licence header ships once."""
+
+    def declarations(self):
+        found = []
+        for event, entries in template()["hooks"].items():
+            for group in entries:
+                for hook in group["hooks"]:
+                    if "license_header_guard.py" in hook["command"]:
+                        found.append((event, group["matcher"], hook))
+        return found
+
+    def test_it_is_declared_exactly_once_on_pre_tool_use_for_write_only(self):
+        found = self.declarations()
+        self.assertEqual(1, len(found), "the guard must be declared once, not zero and not twice")
+        event, matcher, _ = found[0]
+        self.assertEqual("PreToolUse", event)
+        self.assertEqual(["Write"], matcher.split("|"), "the guard judges the creation of a file, which only Write does")
+
+    def test_its_declared_timeout_exceeds_the_subprocess_timeout_in_its_settings(self):
+        settings = json.loads((REPO / ".claude" / "hooks" / "license_header_guard.json").read_text(encoding="utf-8"))
+        self.assertGreater(self.declarations()[0][2]["timeout"], settings["subprocess_timeout_s"]["value"])
+
+    def test_it_carries_a_status_message_and_names_no_machine_path(self):
+        hook = self.declarations()[0][2]
+        self.assertTrue(hook.get("statusMessage"))
+        self.assertIn("{{USERPROFILE}}", hook["command"])
+        self.assertNotIn(os.environ.get("USERNAME", "no-such-user"), hook["command"])
+
+    def test_the_hook_file_and_its_settings_ship_in_the_repository(self):
+        self.assertTrue((REPO / ".claude" / "hooks" / "license_header_guard.py").is_file())
+        self.assertTrue((REPO / ".claude" / "hooks" / "license_header_guard.json").is_file())
 
     def test_the_finder_can_fail(self):
         self.assertEqual([], [d for d in self.declarations() if "no-such-hook" in d[2]["command"]])

@@ -2,6 +2,13 @@
 description: "Use for autonomous literature reviews: finding, validating, and summarizing academic papers from Scopus on a given topic. Domain scope set by the active profile in profiles/<name>.yaml (engineering default), with cross-disciplinary inclusion. LaTeX output."
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
+
 ## Pipeline integrity — NON-NEGOTIABLE (read before anything else)
 
 The pipeline below (Step 0 to Step 17) is CONTRACTUAL. The invoking prompt defines only

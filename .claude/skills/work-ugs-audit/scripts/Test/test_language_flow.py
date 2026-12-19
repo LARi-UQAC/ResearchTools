@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-17
+
 """
 Offline tests of the report language (plan 6, Task 1, R6): the language comes from report_meta.json when it is
 present and valid, falls back to the existing detector when it is absent, and reaches the audit prompt, which

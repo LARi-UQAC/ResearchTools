@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """Offline tests for pdf2md_config: diagnose/apply_fixes against the exact
 config.yaml shape measured this session (a top-level vlm: key that pydantic
 silently ignores, and llm_aided.max_concurrency defaulting to 16)."""

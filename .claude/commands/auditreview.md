@@ -2,6 +2,12 @@
 name: auditreview
 description: "Audit an existing review text: validate all references against Scopus, flag errors, analyze coverage gaps, and produce an executable improvement plan file. Trigger on: /auditreview, requests to validate or improve an existing review, reference checking requests."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
 
 Launch the `scopus-auditor` agent to audit the following review:
 

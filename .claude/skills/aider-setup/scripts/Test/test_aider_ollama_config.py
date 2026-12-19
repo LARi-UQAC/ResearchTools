@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 Offline tests for aider-ollama-config.py. No Ollama, no model, no network: the
 subprocess runner and the PATH lookup are injected, so this suite runs on a

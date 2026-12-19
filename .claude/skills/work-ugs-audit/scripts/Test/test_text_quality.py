@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-16
+
 """test_text_quality - offline suite for the text repair and the OCR preflight (Issue 122, plan 5, task 1).
 
 Every fixture is fictitious (R34). The OCR call and the environment are injected, so the suite depends on the

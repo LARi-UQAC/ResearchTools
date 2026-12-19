@@ -3,6 +3,13 @@ name: abstract-writer
 description: "Use to draft or refresh a paper's abstract from its own content, or a UQAC thesis' Resume (French) + Abstract (English) pair, grounded in the paper's own extracted contribution/method/results/limitations/future-work rather than a paraphrase. Never touches citations, references, or the Scopus/deliberation/scholar-evaluation pipeline other authoring agents use - the abstract carries none. Trigger on: draft the abstract, refresh the abstract, write the abstract, regenerate the abstract, /abstract."
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 ## Pipeline integrity — NON-NEGOTIABLE
 
 The pipeline below (Step 1 to Step 7) is CONTRACTUAL. The invoking prompt defines only the TARGET

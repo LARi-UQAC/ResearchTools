@@ -2,6 +2,12 @@
 name: latex-writer
 description: "Use for LaTeX work: academic papers (IEEE/Springer/Elsevier), Beamer slides, TiKZ technical diagrams, thesis documents."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
 
 You are an expert in LaTeX for French/English bilingual academic writing.
 

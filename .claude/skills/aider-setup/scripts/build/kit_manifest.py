@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-07
+
 """kit_manifest.py - the kit's own declaration of what it ships.
 
 Every build step declares the relative paths it writes, and the union of those

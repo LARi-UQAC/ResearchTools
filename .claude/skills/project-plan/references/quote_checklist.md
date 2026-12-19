@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-19
+-->
+
 # Critical reading of a product quote (camera + small computer + app)
 
 Read every source document before pricing anything. A quote written by a client, or

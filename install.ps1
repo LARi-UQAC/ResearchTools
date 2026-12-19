@@ -1,4 +1,9 @@
 #Requires -Version 5.1
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-07-10
+
 <#
 .SYNOPSIS
     Generates per-tool agent mirrors from the canonical .claude/agents/*.md files
@@ -61,6 +66,10 @@
     .\install.ps1 -Personal   # also copy Copilot agents to ~/.copilot/agents
                                      # (available in every project via Copilot CLI)
     .\install.ps1 -Profile cosmetic   # select the active domain profile
+    .\install.ps1 -Profile jane-wick -AcceptNoncommercialUse -Basis institution -SubmitsPullRequests no -NonInteractive
+                                     # the install attestation (scripts\lib\rt-attestation.ps1) runs first and
+                                     # is silent when .claude\local-attestation.json of the main clone is valid;
+                                     # a non-interactive run needs these answers and a complete profile, else exit 2
     .\install.ps1 -Manifest           # also write .rt-mirrors.json (verdicts + policy hash)
 #>
 param(
@@ -86,7 +95,17 @@ param(
     # cannot report drift SINCE an install nobody ran.
     [switch]$Manifest,
     # -Profile also works ($PROFILE is a PowerShell automatic variable, hence the alias)
-    [Alias('Profile')][string]$DomainProfile
+    [Alias('Profile')][string]$DomainProfile,
+    # Declaration of noncommercial use (scripts\lib\rt-attestation.ps1). A non-interactive run
+    # (-NonInteractive, or standard input redirected) needs the three answers as switches and a
+    # complete -Profile, else it exits 2 naming the missing item. -AttestationRecord names the
+    # record file when this script runs in a copy that has no git folder.
+    [switch]$NonInteractive,
+    [switch]$AcceptNoncommercialUse,
+    [string]$Basis = "",
+    [string]$SubmitsPullRequests = "",
+    [string]$Language = "en",
+    [string]$AttestationRecord = ""
 )
 
 Set-StrictMode -Version Latest
@@ -95,6 +114,19 @@ $ErrorActionPreference = "Stop"
 $utf8NoBom  = New-Object System.Text.UTF8Encoding($false)
 $repoRoot   = $PSScriptRoot
 $agentsDir  = Join-Path $repoRoot ".claude\agents"
+
+# The install attestation and the identity primitives it composes: first step, before the
+# policy is read and before any file is generated. Silent when a valid record exists.
+. (Join-Path $repoRoot "scripts\lib\rt-identity.ps1")
+. (Join-Path $repoRoot "scripts\lib\rt-attestation.ps1")
+$attestNow = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+$attestInteractive = (-not $NonInteractive) -and (-not [Console]::IsInputRedirected)
+$attestation = Invoke-RtAttestation -RepoRoot $repoRoot -Interactive $attestInteractive `
+    -AcceptNoncommercialUse:$AcceptNoncommercialUse -Basis $Basis -SubmitsPullRequests $SubmitsPullRequests `
+    -Profile $DomainProfile -Language $Language -RecordPath $AttestationRecord -Now $attestNow
+if ($attestation.ExitCode -eq 1) { Write-Host "  [ERR] $($attestation.Reason)" -ForegroundColor Red }
+if ($attestation.ExitCode -ne 0) { exit $attestation.ExitCode }
+if (-not $DomainProfile -and $attestation.ProfileName) { $DomainProfile = $attestation.ProfileName }
 
 # --- Generator intent, read from data rather than declared here -------------
 # A missing or unparsable policy is an explicit stop naming the file (R3). It is
@@ -180,10 +212,9 @@ if ($profileNames.Count -eq 0) { throw "No profiles found under profiles/ (expec
 
 $activeProfile = $DomainProfile
 if (-not $activeProfile) {
-    # Read-Host throws under -NonInteractive; fall back to the default silently.
-    $answer = $null
-    try { $answer = Read-Host "Active domain profile [engineering] (available: $($profileNames -join ', '))" } catch { $answer = $null }
-    if ($answer) { $activeProfile = $answer.Trim() } else { $activeProfile = "engineering" }
+    # The attestation above names the profile of the person installing. With none there is no
+    # identity to record, and a silent default would hand the install to someone else's profile (R8).
+    throw "No domain profile chosen: pass -Profile <name> (available: $($profileNames -join ', '))"
 }
 if ($profileNames -notcontains $activeProfile) {
     throw "Unknown profile '$activeProfile'. Valid profiles: $($profileNames -join ', ')"

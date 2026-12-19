@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-12
+
 """
 Offline tests of page_scope.py (Issue #126, plan 43, owner 2026-12-12): the pages the owner says hold no content to evaluate
 become excluded pages, and what the loop folders kept for them is removed. Fictitious folders only (R34).

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """
 pdf2md_convert - Stage 4 of the pdf2md pipeline: run `mineru-kit parse`
 detached (it can run for hours on a long thesis at --tier advanced) and

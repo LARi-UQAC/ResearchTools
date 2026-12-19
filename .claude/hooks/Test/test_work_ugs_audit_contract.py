@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-14
+
 """
 Documentation contract of plan 11 (Issue #104): the work-ugs-audit agent, its command and its skill definition
 exist, the agent stays blind to the reports, both pause points are written, and every inventory names the three

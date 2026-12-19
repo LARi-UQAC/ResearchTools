@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 # rt-observe — harness-neutral toolkit state and mirror matrix
 
 Full reference for the `rt-observe` skill: the mirror matrix, the loopback dashboard, and

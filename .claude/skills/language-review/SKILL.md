@@ -2,6 +2,12 @@
 name: language-review
 description: "Language correction codes (orthographe, grammaire, accord, ponctuation, style, register, terminology, typography) and the composition flags R1.x and R2.x, kept in one table that both research auditors (LaTeX track changes) and undergraduate report grading (PDF annotations) cite, with a ready-to-fill correction table. Use when a language correction, a style or register flag, a correction table, or an R1.x rule must be named, coded or written down, in French or in English. Trigger on: language-review, language correction, orthographe, grammaire, style, correction table, R1.x, SEMICOLON IN PROSE, SENTENCE TOO LONG."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-05
+-->
 
 # language-review
 

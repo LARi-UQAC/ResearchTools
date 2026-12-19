@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Offline tests of figure_context.py (Issue #126, plan 44 Tasks 2b to 2d): every passage that cites a figure, a table or an
 equation, in document order, with its lead-in; the caption and the list never returned; "below" resolved to the n-th

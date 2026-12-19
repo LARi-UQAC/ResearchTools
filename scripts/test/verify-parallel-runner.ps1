@@ -1,4 +1,9 @@
 #Requires -Version 5.1
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-15
+
 <#
 .SYNOPSIS
     Offline check of the parallel test runners: scripts\lib\rt-parallel.ps1, scripts\lib\rt-runner.json,

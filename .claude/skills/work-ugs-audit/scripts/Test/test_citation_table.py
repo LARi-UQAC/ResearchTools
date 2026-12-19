@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Tests of sentence_split and citation_table (2026-12-08, owner order after R01 item I11): every reference, figure and
 table of a report must be cited in the text, and at least one of its citations must stand in a sentence. One

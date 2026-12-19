@@ -2,6 +2,12 @@
 name: replyreviewer
 description: "Generate point-by-point LaTeX reviewer response letters and apply track-change markup directly in the paper using the changes package (\\added, \\deleted, \\replaced). The reviewer ID in the markup is the direct link between paper modifications and the response letter. One response .tex file per reviewer comment file. Trigger on: /replyreviewer, requests to respond to peer review comments, requests to create author response letters."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
 
 Launch the `reviewer-response` agent with the following arguments:
 

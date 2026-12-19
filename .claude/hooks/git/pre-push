@@ -1,4 +1,9 @@
 #!/bin/sh
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-02
+
 # Privacy guard - global git pre-push hook, installed by install-git-hooks.ps1.
 #
 # The last local chokepoint before a branch becomes public: scans every commit the

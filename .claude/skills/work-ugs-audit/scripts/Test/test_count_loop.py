@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-25
+
 """
 Purpose: Offline tests of the count loop (plan 12 Task 2, spec E6). Extraction is a stub: no PDF, no OCR (R21).
 Pipeline stage: work-ugs-audit, figure preparation (issue 126).

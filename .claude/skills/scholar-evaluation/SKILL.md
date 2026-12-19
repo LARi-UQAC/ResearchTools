@@ -4,6 +4,12 @@ description: ScholarEval - systematic scoring of research papers, literature rev
 allowed-tools: [Read, Write, Edit, Bash]
 permissions: [read, write]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
 
 # Scholar Evaluation
 

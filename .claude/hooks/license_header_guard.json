@@ -1,0 +1,18 @@
+{
+  "_comment": [
+    "Settings for license_header_guard.py, the PreToolUse gate on Write that refuses a new file",
+    "without the licence header (Issue 137, R40). R0: the numbers live here. R4: each value carries",
+    "its provenance. Deleting or breaking this file disables the gate in silence (R11), it never",
+    "blocks a tool."
+  ],
+
+  "enabled": {
+    "value": true,
+    "provenance": "specified: spec.md of Issue 137, gate 3 of the guarantee for new files, 2026-12-17"
+  },
+
+  "subprocess_timeout_s": {
+    "value": 10,
+    "provenance": "initial guess, 2026-12-19, adjust after use (one git check-ignore and one git rev-parse per write)"
+  }
+}

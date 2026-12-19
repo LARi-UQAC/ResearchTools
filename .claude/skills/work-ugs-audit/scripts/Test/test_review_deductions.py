@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-11
+
 """
 Offline tests of review_deductions.py (Issue #126, plan 44 Task 3, owner 2026-12-07): each problem takes 20 percent of the
 value of the element it is charged to, and an element never goes below 0. The owner's example is the reference. Decimal

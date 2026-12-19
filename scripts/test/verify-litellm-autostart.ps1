@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-27
+
 <#
 .SYNOPSIS
     Verifies scripts\local\augure\litellm-autostart.ps1 without starting anything (Issue #112, plan 3).

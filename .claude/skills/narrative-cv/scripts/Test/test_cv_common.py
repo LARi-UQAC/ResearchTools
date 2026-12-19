@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-09-25
+
 """
 Offline tests for cv_common.py: filename compliance (normes_presentation.pdf),
 contribution-types loading, and author-identity resolution. No network, no

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Jean d'Amour Umuhoza
+# Created: 2026-08-31
+
 """
 fill_form.py - write values into a UQAC AcroForm PDF and hand back the bytes.
 

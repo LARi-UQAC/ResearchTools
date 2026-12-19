@@ -4,6 +4,12 @@ description: "Turn an accepted paper into a conference talk: slides on the lab g
 allowed-tools: [Read, Write, Edit, Bash, Skill, AskUserQuestion]
 permissions: [read, write]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-08-14
+-->
 
 # paper2talk - accepted paper to conference talk
 

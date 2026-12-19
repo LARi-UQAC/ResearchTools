@@ -2,6 +2,12 @@
 name: litreview
 description: "Launch the scopus-researcher agent for a full autonomous literature review on a given topic. The agent searches Scopus, validates all references, extracts abstracts, and produces a structured review with BibTeX."
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
 
 Launch the scopus-researcher agent on the following topic: $ARGUMENTS
 

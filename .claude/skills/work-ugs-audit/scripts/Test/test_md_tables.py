@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-06
+
 """
 Offline tests of md_tables.py (2026-12-06, owner request): pymupdf4llm copies the text of a merged header cell into
 every column the cell spans, so the table of contents of a page appeared four times in four columns. The converter

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-01
+
 <#
 .SYNOPSIS
     Install the global privacy-guard git hooks (core.hooksPath) for every repository on this machine.
@@ -64,7 +69,7 @@ if (-not [System.IO.Path]::IsPathRooted($Target)) { $Target = Join-Path $PWD.Pro
 
 # Files that make up the extra scan, copied beside the hooks. privacy-guard.conf owns the
 # shortest deny-list term (one owner for the installer and the hook, R0).
-$ExtraFiles = @("privacy-lib.sh", "privacy-extra.awk", "fixture-path-allow.txt", "privacy-guard.conf")
+$ExtraFiles = @("privacy-lib.sh", "privacy-extra.awk", "fixture-path-allow.txt", "privacy-guard.conf", "_license-header-stage.sh")
 # Installer-only data, read from the source folder and not copied: ordinary words that are
 # never written into a generated deny list.
 $StopwordsFile = "deny-term-stopwords.txt"

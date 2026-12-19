@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-27
+
 <#
 .SYNOPSIS
     Start the local LiteLLM proxy for the AugureAI route, and manage its logon start (Issue #112, plan 3).

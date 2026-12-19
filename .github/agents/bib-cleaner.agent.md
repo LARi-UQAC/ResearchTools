@@ -3,6 +3,13 @@ name: bib-cleaner
 description: "Use when the user provides a `.bib` file and wants it validated, deduplicated, normalized, and enriched with missing DOIs. Produces a cleaned `.bib` file and a report."
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-07-10
+-->
+
 ## Pipeline integrity — NON-NEGOTIABLE
 
 The pipeline below is contractual (see "Agent pipeline integrity" in .claude/CLAUDE.md).

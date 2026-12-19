@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 std_iec - IEC (CEI in French) adapter of the engineering-standards skill: reads a public
 product page of the IEC webstore (webstore.iec.ch) into the provider-neutral record, reads

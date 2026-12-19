@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-10
+
 """
 Offline tests of std_catalog: the attempt escalation, the human window, the host check, the
 choice of a search card, fetch, related, save and the ingest fallback. The browser is a fake

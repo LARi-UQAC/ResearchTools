@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-06-11
 
 # Environment & secrets
 .env
@@ -86,6 +90,10 @@ loop-bridge-log.jsonl
 # this operator's own account directory, and committing their absolute paths would leak
 # the account path (R34/verify-no-personal-data). Absent file means nothing is allowed.
 .claude/local-ask-graph-roots.json
+
+# The install attestation of ONE machine (noncommercial-use declaration, basis of use, chosen
+# profile), written into the main clone by the attestation helper. Machine-local, never committed.
+.claude/local-attestation.json
 
 
 # Machine-local configuration generated from a versioned template. A file a script generates

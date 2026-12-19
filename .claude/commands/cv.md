@@ -1,3 +1,10 @@
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-09-25
+-->
+
 # Narrative CV (CV-FRQ / CV des trois organismes)
 
 Draft, refresh, or tailor the narrative "CV descriptif" to a grant competition, via the

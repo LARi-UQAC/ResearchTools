@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-16
+
 """text_quality - page text repair by OCR, and the OCR preflight (Issue 122, plan 5, task 1).
 
 Purpose: Prove that Tesseract OCR works for each language before any page is repaired, count the Unicode

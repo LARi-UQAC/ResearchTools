@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-10
+
 """Offline tests for pdf2md_convert. Log fixtures are verbatim snippets
 from the real `mineru-kit parse --tier advanced` run this session (one
 routing correctly via http-client, one that fell back to the in-process

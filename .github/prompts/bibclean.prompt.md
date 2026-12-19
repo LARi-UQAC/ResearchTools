@@ -2,6 +2,13 @@
 description: "Clean and validate a BibTeX file: check required fields, normalize author names, detect duplicates, enrich missing DOIs via Scopus, annotate journal quality (SJR quartile), flag non-approved publishers. Produces a cleaned .bib file and a report. Trigger on: /bibclean, requests to clean or validate a .bib file."
 ---
 
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-06-11
+-->
+
 Launch the `bib-cleaner` agent to clean and validate the following BibTeX file:
 
 the file(s) or topic given after the command in the chat message (if none was given, use the file currently open in the editor)

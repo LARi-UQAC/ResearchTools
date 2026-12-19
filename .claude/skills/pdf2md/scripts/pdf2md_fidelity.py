@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-11
+
 """
 pdf2md_fidelity - Stage 7b of the pdf2md pipeline: a CONTENT fidelity check
 between the PDF and pdf2md's output, chapter by chapter, that finds real

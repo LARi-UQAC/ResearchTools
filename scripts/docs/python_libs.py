@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-23
+
 """
 python_libs - regenerate the Python library tables of manual chapter 02 (one per environment of
 the data file) and report every omission between the code, the requirements files and the data

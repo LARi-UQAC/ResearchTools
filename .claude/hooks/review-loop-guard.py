@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-10-17
+
 """
 review-loop-guard.py - PreToolUse gate on the Skill tool that stops a review loop at the bounds
 the owner declared (R35 as amended by the local coding contract, plan 2).

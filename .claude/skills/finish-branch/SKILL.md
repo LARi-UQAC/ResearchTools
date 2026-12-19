@@ -4,6 +4,12 @@ description: "Finish a ResearchTools branch end to end: before the pull request 
 allowed-tools: [Read, Bash, PowerShell]
 permissions: [read, write]
 ---
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-11-04
+-->
 
 # finish-branch
 
@@ -29,7 +35,9 @@ Do these after the last code change and before R35's review loop is called safe:
 2. **Run every check once, after the last commit:** `.\scripts\test\run-all-checks.ps1`. It runs
    the Python suite and every `verify-*.ps1`, including `verify-mirrors-fresh.ps1`, which fails
    when step 1 was skipped. Report the suite and the verifiers separately. "Green" means this
-   script exited 0. Otherwise, name the check that failed.
+   script exited 0. Otherwise, name the check that failed. The Python suite includes the licence header
+   check of the live tree (`test_repo_license_headers.py`, R40): a file with no header, created by hand or
+   by a session, makes it fail and prints `python scripts/docs/license_header.py --apply --path <file>`.
 3. **If an agent, a command or a rule changed,** also tell the owner that `.\install.ps1 -Personal` must
    run on their machine. The ordinary run never reaches `~/.copilot/agents` or the VS Code user
    profile.

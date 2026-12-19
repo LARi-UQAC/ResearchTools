@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-11-08
+
 """
 Report preparation - gives every PDF report of a folder a stable pseudonymous id, and writes its pages, its
 metadata and its elements into the work folder.

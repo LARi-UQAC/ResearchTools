@@ -250,6 +250,19 @@ class TestLicenceAndProfile(unittest.TestCase):
         with self.assertRaises(ValueError):
             lhg.profile_author_name(self.root, "ghost")
 
+    def test_profile_reader_decodes_what_the_powershell_writer_escapes(self):
+        # ConvertTo-RtYamlQuoted writes a backslash and a double quote escaped; a single-quoted value doubles its quote.
+        (self.root / "profiles").mkdir()
+        lines = ["name: esc", "author:",
+                 r'  name: "Marie \"Mimi\" O' + "'" + 'Neil"',
+                 "  email: 'a''b@example.org'",
+                 r'  institution: "C:\\labs"']
+        (self.root / "profiles" / "esc.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        fields = lhg.profile_author_fields(self.root / "profiles" / "esc.yaml")
+        self.assertEqual(fields["name"], 'Marie "Mimi" O' + "'" + 'Neil')
+        self.assertEqual(fields["email"], "a'b@example.org")
+        self.assertEqual(fields["institution"], "C:" + chr(92) + "labs")
+
     def test_profile_author_fields_reads_the_block_as_a_mapping(self):
         (self.root / "profiles").mkdir()
         (self.root / "profiles" / "wick.yaml").write_text(

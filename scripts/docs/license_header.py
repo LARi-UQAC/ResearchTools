@@ -60,7 +60,8 @@ def _read(repo_root: Path, rel: str) -> Optional[bytes]:
     return path.read_bytes()
 
 
-def run_check(repo_root: Path, config: core.Config, licence_id: str, rels: list, timeout_s: int) -> dict:
+def run_check(repo_root: Path, config: core.Config, licence_id: str, rels: list, timeout_s: int,
+              staged: bool = False) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -68,7 +69,8 @@ def run_check(repo_root: Path, config: core.Config, licence_id: str, rels: list,
 
     Inputs:
         repo_root (Path), config (Config), licence_id (str), rels (list[str]): relative paths,
-        timeout_s (int): unused here, kept so every mode has the same signature.
+        timeout_s (int): git timeout, used only to read a staged blob. staged (bool): judge the
+        bytes of the index (what the commit records) instead of the working tree.
 
     Outputs:
         dict: mode, counts (verdict to number), files (sorted by path, each {path, verdict}) and
@@ -78,7 +80,8 @@ def run_check(repo_root: Path, config: core.Config, licence_id: str, rels: list,
     files = []
     counts: dict = {}
     for rel in sorted(set(rels)):
-        verdict = core.classify(rel, _read(repo_root, rel), config, licence_id)
+        data = git_layer.read_staged(repo_root, rel, timeout_s) if staged else _read(repo_root, rel)
+        verdict = core.classify(rel, data, config, licence_id)
         files.append({"path": rel, "verdict": verdict})
         counts[verdict] = counts.get(verdict, 0) + 1
     exit_code = 2 if any(f["verdict"] in VIOLATIONS for f in files) else 0
@@ -347,7 +350,7 @@ def main(argv: Optional[list] = None) -> int:
             print(f"license_header: --{mode} over the whole universe needs --yes (or --dry-run first)", file=sys.stderr)
             return 2
         if mode == "check":
-            report = run_check(repo_root, config, licence_id, rels, timeout_s)
+            report = run_check(repo_root, config, licence_id, rels, timeout_s, staged=args.staged)
             for entry in report["files"]:
                 if entry["verdict"] in VIOLATIONS:
                     print(f"{entry['verdict']}\t{entry['path']}")

@@ -67,6 +67,29 @@ def _git(repo_root: Path, args: list, timeout_s: int) -> str:
     return proc.stdout.decode("utf-8", "replace")
 
 
+def read_staged(repo_root: Path, rel: str, timeout_s: int) -> Optional[bytes]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The bytes of a file as they sit in the index, which is what a commit records.
+
+    Inputs:
+        repo_root (Path), rel (str): repository-relative path, timeout_s (int).
+
+    Outputs:
+        Optional[bytes]: the staged blob, None when the path has no entry in the index.
+    --------------------------------------------------------------------------
+    """
+    try:
+        proc = subprocess.run(["git", "--literal-pathspecs", "show", f":{rel}"], cwd=str(repo_root),
+                              capture_output=True, timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"'git show :{rel}' exceeded {timeout_s} s in {repo_root}") from exc
+    except OSError as exc:
+        raise GitError(f"cannot run 'git show :{rel}' in {repo_root}: {exc}") from exc
+    return proc.stdout if proc.returncode == 0 else None
+
+
 def list_universe(repo_root: Path, timeout_s: int, staged_only: bool = False) -> list:
     """
     --------------------------------------------------------------------------
@@ -363,14 +386,37 @@ def _scalar(text: str) -> str:
         text (str): the text after the colon.
 
     Outputs:
-        str: quotes removed, the trailing comment of an unquoted value dropped.
+        str: quotes removed and their escapes decoded (backslash escapes in a double-quoted value,
+        a doubled quote in a single-quoted one), the trailing comment of an unquoted value dropped.
     --------------------------------------------------------------------------
     """
     value = text.strip()
-    if value[:1] in ("'", '"'):
-        quote = value[0]
-        end = value.find(quote, 1)
-        return value[1:end] if end > 0 else value[1:]
+    if value[:1] == '"':
+        # The PowerShell writer escapes a backslash and a double quote with a backslash.
+        out, i = [], 1
+        while i < len(value):
+            char = value[i]
+            if char == "\\" and i + 1 < len(value):
+                out.append(value[i + 1])
+                i += 2
+                continue
+            if char == '"':
+                break
+            out.append(char)
+            i += 1
+        return "".join(out)
+    if value[:1] == "'":
+        out, i = [], 1
+        while i < len(value):
+            if value[i] == "'":
+                if value[i + 1:i + 2] == "'":
+                    out.append("'")
+                    i += 2
+                    continue
+                break
+            out.append(value[i])
+            i += 1
+        return "".join(out)
     return re.sub(r"\s+#.*$", "", value).strip()
 
 

@@ -148,6 +148,20 @@ class TestCheck(ToolFixture):
         self.assertIn("staged.py", out)
         self.assertNotIn("unstaged.py", out)
 
+    def test_check_staged_judges_the_staged_blob_not_the_working_tree(self):
+        self.prepare_clean()
+        kit.write_file(self.repo, "new.py", "x = 1\n")
+        kit.run_git(self.repo, "add", "new.py")
+        kit.write_file(self.repo, "new.py", OUR_HEADER + "\nx = 1\n")          # header added, not staged
+        code, out, _ = run_main(self.args("--check", "--staged"))
+        self.assertEqual(code, 2, "the headerless staged blob was judged by its working copy")
+        self.assertIn("missing\tnew.py", out)
+        kit.run_git(self.repo, "add", "new.py")
+        self.assertEqual(run_main(self.args("--check", "--staged"))[0], 0)
+        kit.write_file(self.repo, "new.py", "x = 1\n")                          # header removed after staging
+        self.assertEqual(run_main(self.args("--check", "--staged"))[0], 0,
+                         "the staged blob has a header, the working copy must not decide")
+
     def test_a_path_that_leaves_the_repository_is_refused(self):
         outside = self.base / "outside.py"
         outside.write_text("print(1)\n", encoding="utf-8")

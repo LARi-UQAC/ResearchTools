@@ -1684,6 +1684,20 @@ or PDF) and the assessment type. The agent prepares the folder, takes your rubri
 presents the batch verdict from numbers only and, if the totals fall out of band, offers a calibrated second loop; a
 third loop needs your explicit answer. The annotated PDFs and the correction annex are written inside the work folder
 <code>_correction/</code>. See the <a href="../06-skills/"><code>work-ugs-audit</code></a> skill for the driver and the three model roles.</p>
+<p>From a terminal, without the agent, <code>report-ugs-correction.bat "&lt;reports folder&gt;" --work "&lt;reports folder&gt;\_correction"</code> prepares
+when needed, grades every report with one progress line per step and per item, calibrates the batch and prints a summary; the same
+line run again resumes after a stop. To run again the reports that ended blocked, and see each item as it is judged:</p>
+<div class="highlight"><pre><span></span><code><span class="nv">$py</span> <span class="p">=</span> <span class="s2">"&lt;clone&gt;\.venv-skills\Scripts\python.exe"</span>
+<span class="p">&amp;</span> <span class="nv">$py</span> <span class="s2">"&lt;clone&gt;\.claude\skills\work-ugs-audit\scripts\ugs_driver.py"</span> <span class="n">run</span> <span class="p">-</span><span class="n">-work</span> <span class="nv">$work</span> <span class="p">-</span><span class="n">-reports</span> <span class="nv">$reports</span> <span class="p">-</span><span class="n">-loop</span> <span class="n">1</span> <span class="p">-</span><span class="n">-retry-blocked</span> <span class="p">-</span><span class="n">-plain</span>
+</code></pre></div>
+<p>Add <code>--only R03</code> for a single report and <code>--dry-run</code> to see what would be reopened without writing anything.
+<code>ugs_driver.py preflight --work $work --reports $reports</code> checks in seconds that every page fits the context window. The
+<code>.bat</code> cannot lift a block: it resumes, and a resume reuses the blocked records.</p>
+<p>To correct the annex of a report by hand, edit <code>&lt;work folder&gt;\loop-1\R01\annex.html</code> in a text editor, close the annotated PDF,
+then put your annex in place of the automatic one (no model call, and the report keeps its automatic annex if anything fails):</p>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">report-ugs-correction</span><span class="p">.</span><span class="n">bat</span> <span class="n">annex</span> <span class="p">-</span><span class="n">-work</span> <span class="s2">"&lt;reports folder&gt;\_correction"</span> <span class="p">-</span><span class="n">-report</span> <span class="n">R01</span>
+</code></pre></div>
+<p>Options and the rule to edit after the last <code>assemble</code> are in the <a href="../06-skills/"><code>work-ugs-audit</code></a> skill.</p>
 <p><strong>File:</strong> <code>.claude/commands/work-ugs-audit.md</code></p>
 <h2 id="test-module--run-project-tests"><code>/test [module]</code> — Run project tests<a class="headerlink" href="#test-module--run-project-tests" title="Permanent link">&para;</a></h2>
 <p>Reads <code>.claude/rules/testing.md</code>, selects the correct venv, runs the tests, and reports

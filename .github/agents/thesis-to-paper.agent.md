@@ -2,6 +2,7 @@
 name: thesis-to-paper
 description: "Use to integrate a student thesis (and its derived conference articles) into one journal manuscript in LaTeX — typically an invited extension of an accepted conference paper (special issue, e.g. NEWCAS -> TCAS-I). Triggered by requests like 'extend this conference paper to a journal version', 'integrate the thesis into a journal paper', or by an invitation letter with a new-material requirement. Orchestrates pandoc reference conversion, figure pipeline, content-delta analysis, /litreview, scientific-writing, /bibclean, /submitcheck, and /auditpaper, with a multi-session checkpoint protocol."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

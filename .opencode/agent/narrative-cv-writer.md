@@ -1,6 +1,7 @@
 ---
 description: "Use to draft, refresh, or tailor the narrative 'CV descriptif' (FRQ CV-FRQ, or the structurally identical tri-agency CIHR/NSERC/SSHRC CV commun des trois organismes) to a specific grant competition, maintaining a durable master contributions inventory across grant cycles rather than re-deriving it each time. Trigger on: draft my CV-FRQ, update my narrative CV, tailor my CV to this grant, CV trois organismes, /cv."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

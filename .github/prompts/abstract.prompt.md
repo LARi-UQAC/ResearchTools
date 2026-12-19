@@ -1,6 +1,7 @@
 ---
 description: "Extract a paper's own content and draft (or refresh) its abstract, following composition_rules.md; for a UQAC thesis, drafts the Resume (French) + Abstract (English) pair from the same extraction. Trigger on: /abstract, write the abstract, draft the abstract, refresh the abstract."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

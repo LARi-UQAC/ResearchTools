@@ -2,6 +2,7 @@
 name: latex-writer
 description: "Use for LaTeX work: academic papers (IEEE/Springer/Elsevier), Beamer slides, TiKZ technical diagrams, thesis documents."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

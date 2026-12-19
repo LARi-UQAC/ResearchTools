@@ -221,14 +221,18 @@ the paper, thesis or grant folder being worked on, whatever the language and how
 is the clone written `...\ResearchTools\` below: every repository path in these rules, in an agent or in
 a skill is relative to that root, also when the session works in another folder.
 
+0. **Read `...\ResearchTools\.claude\local-attestation.json`.** When `submits_pull_requests` is true, create a worktree
+   `...\ResearchTools\.worktrees\<name>` from main and run steps 3 to 6 there; the fix is active only after the merge, so
+   step 7 then runs from the main clone. Otherwise work in the clone as written below.
 1. **Find the owner** in the routing table below and the script inventory
    `...\ResearchTools\docs\reference\script-inventory.md`, then **extend the existing code** with a flag or a subcommand.
    Ask the user first if the owner is uncertain or the fix needs an entirely new script or skill. If the
    question cannot be asked, log `OWNER UNKNOWN` in `IMPROVEMENTS.md`, do the minimum to unblock, say so.
 2. **Read `...\ResearchTools\.rt-green.json`.** If absent, the repository was not in a proven state: report it and stop.
 3. **Before modifying a file**, copy it to `...\ResearchTools\.rt-undo\<YYYY-MM-DD-hhmm>-<name>` and note every file created.
+   Give each created file its header: `python ...\ResearchTools\scripts\docs\license_header.py --apply --path <files>` (R40).
 4. **Prove the fix before announcing it.** New or modified code arrives with a test, then
-   `...\ResearchTools\scripts\test\run-offline-tests.ps1` must pass in full. For an agent or prose, also replay the faulty
+   `...\ResearchTools\scripts\test\run-offline-tests.ps1` must pass in full, header check included. For an agent or prose, also replay the faulty
    operation on the same input; a well-formed file is not proof.
 5. **On failure, loop: three attempts, no more.** Read the failure, fix, re-run, count.
 6. **After the third failed attempt, stop and roll back.** Restore every modified file from `.rt-undo\`,
@@ -239,7 +243,7 @@ a skill is relative to that root, also when the session works in another folder.
    it is saved (whole-directory junctions), so be careful there.
 8. **Log** one line in `IMPROVEMENTS.md` and end the response with one or two lines saying what changed.
 
-**No git command.** Files are written; nothing is committed, branched or pushed. A weakness that cannot be
+**No git command** (the worktree of step 0 apart). Files are written; nothing is committed, branched or pushed. A weakness that cannot be
 fixed there and then is recorded as a known limitation in the owning `SKILL.md` and logged the same way.
 
 ## Skill-first rule (R36)

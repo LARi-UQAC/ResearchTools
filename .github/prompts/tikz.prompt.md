@@ -1,12 +1,14 @@
 ---
 description: "TikZ validation"
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-07-10
+Created: 2026-06-11
 -->
+
 
 Validate the provided TikZ code or the .tikz/.tex file open in the IDE with the `figure-review` skill. The rules are
 not kept here: read `.claude/skills/figure-review/assets/figure_criteria.json` and judge every criterion whose

@@ -1,6 +1,7 @@
 ---
 description: "ScholarEval-gated authoring improvement loop. Define a subject, author with the matching authoring agent (scopus-researcher / latex-writer / reviewer-response, etc.) on the best cloud model, audit the draft with the scholar-evaluation skill on a cheap model to get a score, and loop the authoring until the ScholarEval score reaches min_score or the budget is exhausted, then record what was learned to the project memory via local-writer. Use by name or when asked to iteratively improve a manuscript, review, or reviewer response to a target ScholarEval score under a cost budget. This is the authoring counterpart of the code-quality loop in the loop-engineer skill."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

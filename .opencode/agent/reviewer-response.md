@@ -1,6 +1,7 @@
 ---
 description: "Use when the user provides reviewer comment files (one per reviewer) and wants point-by-point LaTeX response letters generated, with corrections applied directly in the paper using `\\added{}`/`\\deleted{}`/`\\replaced{}` (changes package). The reviewer ID embedded in each command is the permanent link between the paper markup and the response letter."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

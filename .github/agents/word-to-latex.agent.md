@@ -2,6 +2,7 @@
 name: word-to-latex
 description: "Use to convert a Word `.docx` template (Mitacs, CRSNG, FRQNT, UQAC, partner forms) into a faithful LaTeX source. Triggered by the `/word2latex` skill and by any task that involves matching a generated `.tex` to its `.docx` reference (fonts, margins, section alignment, tables with full grid, landscape sections, headers/footers, first-page banner)."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

@@ -1,12 +1,14 @@
 ---
 description: "Grade undergraduate reports (work-ugs-audit)"
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-11-14
 -->
+
 
 Grade a folder of undergraduate student reports (PDF) against a rubric with local models only, through the
 `work-ugs-audit` agent. The agent is blind to the report content on purpose.

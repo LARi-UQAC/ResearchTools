@@ -30,7 +30,7 @@ commits` line the git-sync rule prints; a definition file mixing the two makes a
 - Start sessions lean: `/slim` for quick tasks, `/concis` for exploratory work. Scope long sessions with `/focus <topic>`, check
   pressure with `/ctx` before `/compact`. Prefix shell commands with `rtk`; caveman style is expected in chat.
 - The loaded instruction files are budgeted: `python scripts/docs/instruction_budget.py --check` (total at most 150k chars, a ceiling
-  per file, no repeated paragraph, each of R0 to R39 defined once). The hook `instruction-budget-guard.py` runs it after an edit.
+  per file, no repeated paragraph, each of R0 to R41 defined once). The hook `instruction-budget-guard.py` runs it after an edit.
 
 ## Working norm (academic)
 
@@ -72,6 +72,12 @@ governs a question the session puts to the user; this is the other direction, a 
    review, not a tangent onto an adjacent design question the user did not ask that turn.
 3. **Answer, then wait, then act**: a question blocks new edits or commands until it is answered AND the user has confirmed the answer
    is clear. Continuing to modify code while an explanation is still being worked out reads as acting on an unconfirmed assumption.
+
+**R41 - a detected commercial context gets a licence notice, once per session, in the chat only.** When the user's statements, profile or
+files show work done for or inside a for-profit company (an employer, a paying client, a company email or institution), say once that
+ResearchTools is licensed PolyForm Noncommercial 1.0.0, that commercial use needs a written agreement with the licensor (contact in the
+README), and that this is a reminder, not a legal finding. Never write the notice into a deliverable, never infer it from a name, an accent
+or a language, never transmit it, and drop it once the user states the use is noncommercial.
 
 ## Reuse over reinvention
 

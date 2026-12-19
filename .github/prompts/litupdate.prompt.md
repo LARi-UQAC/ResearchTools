@@ -1,6 +1,7 @@
 ---
 description: "Incrementally update an existing literature review (from a prior /litreview run) with newly published papers via the litreview-updater agent: windowed Scopus + Consensus search, validation, preemption check (deliberation + scholar-evaluation), and a dated track-changed copy <basename>_up_YYYYMMDD.tex with a CHANGELOG."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

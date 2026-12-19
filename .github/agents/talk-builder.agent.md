@@ -2,6 +2,7 @@
 name: talk-builder
 description: "Use to turn an accepted paper into a conference talk: a deck on the lab gabarit with timed speaker notes, in PowerPoint, LaTeX Beamer, or a self-contained web page. Triggered by the `paper2talk` skill, by `/talk`, and by any request to build slides, a deck, or a presentation from a paper ('my paper was accepted, prepare the presentation for IEEE CASE', 'speaker notes for the talk'). Asks the six opening questions BEFORE reading the paper, echoes a build contract, then runs the build-render-inspect-fix loop until every page is clean. Not for posters, and not for the submission package (that is `cover-paper`)."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

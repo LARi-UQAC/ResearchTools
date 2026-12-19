@@ -1,12 +1,14 @@
 ---
 description: "Priced technical submission (project-plan)"
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-12-19
 -->
+
 
 Turn a quote, product brief or set of Word requirement documents into a priced, risk-weighted
 technical submission in LaTeX: tasks with hours, scope in/out, per-task risks with contingency,

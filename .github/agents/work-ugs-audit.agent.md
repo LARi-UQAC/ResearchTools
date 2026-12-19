@@ -2,6 +2,7 @@
 name: work-ugs-audit
 description: "Use to grade a folder of undergraduate student reports (PDF) against the professor's rubric with local models only, then annotate each PDF and write a correction annex. Drives the work-ugs-audit driver through its steps (prepare, run, batch) and stays blind to every report: it reads the ledger and the driver's JSON lines, never a report, a grade, an annotation or a page. Trigger on: grade the reports, correct the student reports, grille de correction, corriger les rapports, premier cycle, rapports de laboratoire, /work-ugs-audit."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

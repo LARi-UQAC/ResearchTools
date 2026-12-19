@@ -1,11 +1,12 @@
 ---
 description: "Audit a complete scientific paper: references, methodology, results, discussion, future works. Validates all citations against Scopus, flags content issues, runs cross-review via Gemini + GitHub Copilot, and produces an executable improvement plan file. Trigger on: /auditpaper, requests to audit or improve a full paper (not just the literature review)."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-07-10
+Created: 2026-06-11
 -->
 
 Launch the `paper-auditor` agent to audit the following paper:

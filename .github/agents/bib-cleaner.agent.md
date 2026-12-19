@@ -2,6 +2,7 @@
 name: bib-cleaner
 description: "Use when the user provides a `.bib` file and wants it validated, deduplicated, normalized, and enriched with missing DOIs. Produces a cleaned `.bib` file and a report."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

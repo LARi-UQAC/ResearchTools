@@ -2,6 +2,7 @@
 name: litreview-updater
 description: "Use to incrementally refresh an EXISTING literature review (from a prior /litreview run) with newly published papers, instead of re-running the full review. Searches Scopus + Consensus for papers since the last run, validates them, judges whether they preempt the review's own gaps or hypotheses (deliberation + scholar-evaluation), and merges the result into a dated, track-changed copy (<basename>_up_YYYYMMDD.tex) with a CHANGELOG. Schedulable weekly/monthly (draft + REVIEW REQUIRED when unattended)."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

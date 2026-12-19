@@ -1,11 +1,12 @@
 ---
 description: "Check whether a LaTeX paper meets the submission requirements of a target journal. Verifies page count, required sections, reference style, abstract length, keywords, figure count, and anonymization. Produces an executable submission checklist. Trigger on: /submitcheck, requests to check paper readiness for submission to a specific journal."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
 SPDX-FileContributor: Martin J.-D. Otis
-Created: 2026-07-10
+Created: 2026-06-11
 -->
 
 Launch the `submit-checker` agent to check submission readiness:

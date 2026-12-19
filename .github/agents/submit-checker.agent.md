@@ -2,6 +2,7 @@
 name: submit-checker
 description: "Use when the user wants to check whether a paper is ready for submission to a specific journal. Produces a submission checklist with pass/fail status for all requirements."
 ---
+
 <!--
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 SPDX-FileCopyrightText: 2026 Martin J.-D. Otis

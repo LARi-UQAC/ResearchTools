@@ -49,8 +49,13 @@ script pointed at the vault is refused like an `obsidian read`. It also refuses 
 path, the `graphify` command at command position, and the two graph audit scripts by name. See
 [chapter 06](06-skills.md#the-two-memories---the-vault-and-the-code-graph).
 
-`license_header_guard.py` judges only a new file: the path is resolved first, a path git ignores, a missing
-attestation record, a missing tool or any failure allows in silence (exit 0). It calls the same `classify()` as the
+`license_header_guard.py` judges only a new file in a repository of YOUR ResearchTools clone: it is a user-level hook, so it
+never executes code that sits in the repository it judges (a third-party clone could ship the same file names). The tool is
+loaded only from the clone named by the user-scope variable `RESEARCHTOOLS_ROOT`, and only a repository that shares its git
+common folder with that clone (the clone, or one of its worktrees) is judged. With the variable unset the hook allows in
+silence, so set it once: `[Environment]::SetEnvironmentVariable('RESEARCHTOOLS_ROOT', '<path of your clone>', 'User')`, then
+restart your editor. The path is resolved first, a path git ignores, a missing attestation record, a missing tool or any
+failure allows in silence (exit 0). A header written before a YAML front matter is refused, because it breaks the front matter. It calls the same `classify()` as the
 command line `scripts/docs/license_header.py`, so the header it prints always passes `--check`. Its settings are
 `license_header_guard.json` beside it. The entry is in `settings.template.json`; on a machine already installed it
 becomes active in `~/.claude/settings.json` after `install-junctions.ps1 -Sync` and a hand edit of that file.
@@ -112,9 +117,11 @@ and `git push` of every repository on the machine, not inside a Claude session. 
 once with `.claude/hooks/git/install-git-hooks.ps1`, see [chapter 15](15-security-audit.md).
 
 The `pre-commit` hook also calls `_license-header-stage.sh`, after its privacy refusal and before the repository's own
-hook. The stage runs `scripts/docs/license_header.py --check --staged` and refuses the commit (exit 1) when a staged
+hook. The stage runs `scripts/docs/license_header.py --check --staged` on the staged blobs and refuses the commit (exit 1) when a staged
 file has no valid licence header, listing the paths and printing `python scripts/docs/license_header.py --apply --path <file>`.
-It uses the interpreter named by `LICENSE_HEADER_PYTHON`, else the `.venv-skills` of the main checkout. With no
+Like the guard it runs only the tool and the interpreter of the clone named by `RESEARCHTOOLS_ROOT` (the interpreter is
+`LICENSE_HEADER_PYTHON`, else the `.venv-skills` of that clone's main checkout) and only in repositories of that clone, since
+the global hook runs in every repository of the machine. It skips merge commits. With the variable unset, no
 interpreter or no tool it exits 0 and prints nothing, and with a tool that fails it warns once and allows: the
 `license-header` workflow of GitHub is the backstop. Run `install-git-hooks.ps1` again on each machine to install the stage.
 

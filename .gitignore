@@ -87,6 +87,10 @@ loop-bridge-log.jsonl
 # the account path (R34/verify-no-personal-data). Absent file means nothing is allowed.
 .claude/local-ask-graph-roots.json
 
+# The install attestation of ONE machine (noncommercial-use declaration, basis of use, chosen
+# profile), written into the main clone by the attestation helper. Machine-local, never committed.
+.claude/local-attestation.json
+
 
 # Machine-local configuration generated from a versioned template. A file a script generates
 # is never a tracked file: this one carries THIS machine's vault path and Obsidian executable,

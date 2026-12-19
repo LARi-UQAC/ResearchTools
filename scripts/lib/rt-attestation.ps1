@@ -105,10 +105,11 @@ function Test-RtAnswerYes {
     .PARAMETER Answer
         Text typed by the person.
     .OUTPUTS
-        bool. True for an answer that starts with y or o (yes, oui).
+        bool. True for a whole answer y, yes, o or oui (any letter case, a trailing dot or bang),
+        never for a sentence that merely starts with one of them.
     #>
     param([string]$Answer)
-    return ($Answer -match '^\s*[yYoO]')
+    return ($Answer -match '^\s*(y|yes|o|oui)\s*[.!]?\s*$')
 }
 
 function Test-RtAnswerNo {
@@ -118,10 +119,10 @@ function Test-RtAnswerNo {
     .PARAMETER Answer
         Text typed by the person.
     .OUTPUTS
-        bool. True for an answer that starts with n.
+        bool. True for a whole answer n, no or non, with the same tolerance as Test-RtAnswerYes.
     #>
     param([string]$Answer)
-    return ($Answer -match '^\s*[nN]')
+    return ($Answer -match '^\s*(n|no|non)\s*[.!]?\s*$')
 }
 
 function New-RtAttestationResult {

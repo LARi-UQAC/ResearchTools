@@ -214,6 +214,27 @@ try {
         Assert-True (($lines -join "`n") -like "*student@example.org*") "contact not printed"
     }
 
+    Invoke-Case "only a whole yes is a yes: a sentence that starts with o or y is a refusal" {
+        $root = New-Fixture "decl-sentence"
+        foreach ($answer in @("only for my company", "yesterday maybe", "ok", "o'clock")) {
+            $prompts = New-Object System.Collections.ArrayList; $lines = New-Object System.Collections.ArrayList
+            $r = Invoke-RtAttestation -RepoRoot $root -Interactive $true -Ask (New-Answerer @($answer) $prompts) -Out (New-Collector $lines) -Now "2026-01-01T00:00:00Z"
+            Assert-True ($r.ExitCode -eq 2 -and -not $r.Accepted) "'$answer' was taken as a yes (exit $($r.ExitCode))"
+        }
+        foreach ($answer in @("y", "Yes", " YES ", "oui", "O", "yes.")) {
+            $prompts = New-Object System.Collections.ArrayList; $lines = New-Object System.Collections.ArrayList
+            $r = Invoke-RtAttestation -RepoRoot $root -Interactive $true -Ask (New-Answerer @($answer, "company") $prompts) -Out (New-Collector $lines) -Now "2026-01-01T00:00:00Z"
+            Assert-True ($prompts.Count -ge 2) "'$answer' was not taken as a yes"
+        }
+    }
+
+    Invoke-Case "a pull-request switch that is not a whole yes or no is refused naming the switch" {
+        $root = New-Fixture "pr-sentence"
+        $ask = { param($p) throw "must not ask" }
+        $r = Invoke-RtAttestation -RepoRoot $root -Interactive $false -AcceptNoncommercialUse -Basis personal -SubmitsPullRequests "only on Mondays" -Profile wick -Ask $ask -Out { param($l) } -Now "2026-01-01T00:00:00Z"
+        Assert-True ($r.ExitCode -eq 2 -and $r.Reason -like "*-SubmitsPullRequests*") "got $($r.ExitCode) '$($r.Reason)'"
+    }
+
     Invoke-Case "basis company gives 2 and prints the company stop text" {
         $root = New-Fixture "basis-company"
         $en = Get-RtAttestationText -RepoRoot $root -Language "en"

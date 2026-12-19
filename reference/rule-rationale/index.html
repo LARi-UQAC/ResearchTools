@@ -1711,7 +1711,7 @@ vault AND the single caller allowed to consult or refresh the graphify graph, bo
 <code>vault-access-guard.py</code> at the tool boundary. For the vault specifically, <code>local-writer</code> and
 <code>local-coder</code> reads only (task start, checkpoints, error recovery); plan-time reads are baked in
 by <code>brainstorming</code> / <code>writing-plans</code>. Requires Obsidian open with the CLI on; deferred writes
-flush via the outbox hook. Full design in <a href="../../docs/contributor-notes.md">../../docs/contributor-notes.md</a>
+flush via the outbox hook. Full design in <a href="../../contributor-notes/">docs/contributor-notes.md</a>
 section 5 for the vault and section 6 for the code graph, which is governed identically and by the
 same guard.</p>
 <p>Loop-engineering stop gate (default, composite): tests green AND no CRITICAL/HIGH review

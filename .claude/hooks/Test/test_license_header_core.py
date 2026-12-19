@@ -49,6 +49,7 @@ def fixture_config() -> core.Config:
         third_party=[{"glob": "vendor/**", "identifier": "MIT", "reason": "vendored"}],
         authors={},
         git_timeout_s=30,
+        history_timeout_s=120,
         test_timeout_s=300,
         header_scan_lines=20,
     )
@@ -74,6 +75,7 @@ class TestLoadConfig(unittest.TestCase):
         self.assertEqual(config.third_party, raw["third_party"]["value"])
         self.assertEqual(config.authors, raw["authors"]["value"])
         self.assertEqual(config.git_timeout_s, raw["git_timeout_s"]["value"])
+        self.assertEqual(config.history_timeout_s, raw["history_timeout_s"]["value"])
         self.assertEqual(config.test_timeout_s, raw["test_timeout_s"]["value"])
         self.assertEqual(config.header_scan_lines, raw["header_scan_lines"]["value"])
         for kind in ("hash", "html", "slash", "block", "dashdash", "jinja", "percent", "rem"):

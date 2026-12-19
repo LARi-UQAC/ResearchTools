@@ -1,7 +1,7 @@
 {
   "holder": {
-    "value": "Example Holder",
-    "provenance": "placeholder, 2026-12-19: plan 7 task 3 of Issue 137 replaces it with the holder chosen by the owner on 2026-12-17"
+    "value": "Martin J.-D. Otis",
+    "provenance": "chosen by the owner 2026-12-19 (Issue 137): the maintainer personally, by the statement of 2026-12-17 that professors own their teaching material and articles; the university policy was not checked"
   },
   "kinds": {
     "value": {
@@ -25,20 +25,24 @@
       ".sql": "dashdash",
       ".j2": "jinja",
       ".mmd": "percent",
-      ".bat": "rem"
+      ".bat": "rem",
+      ".awk": "hash", ".conf": "hash", ".example": "hash", ".modelfile": "hash",
+      ".tex": "percent"
     },
-    "provenance": "specified: spec.md of Issue 137, 2026-12-17; plan 7 task 3 adds the extensions the sweep dry run reports"
+    "provenance": "specified: spec.md of Issue 137, 2026-12-17; the four hash extensions after .bat and .tex were added 2026-12-19 from the sweep dry run (12 unsupported files, owner agreed the same day), .tex for the project-plan templates that arrived with PR 141"
   },
   "by_name": {
     "value": {
       "Dockerfile": "hash", "Caddyfile": "hash", "CODEOWNERS": "hash",
-      "pre-commit": "hash", "pre-push": "hash", "_chain": "hash"
+      "pre-commit": "hash", "pre-push": "hash", "_chain": "hash",
+      ".gitignore": "hash", ".gitattributes": "hash", ".editorconfig": "hash", ".dockerignore": "hash",
+      "go.mod": "slash"
     },
-    "provenance": "specified: spec.md of Issue 137, 2026-12-17"
+    "provenance": "specified: spec.md of Issue 137, 2026-12-17; the dot files and go.mod added 2026-12-19 from the sweep dry run, owner agreed the same day (go.mod takes // comments)"
   },
   "glob_table": {
-    "value": ["**/*.json", "**/*.geojson", "**/*.csv", "**/*.png", "**/*.txt"],
-    "provenance": "specified: spec.md of Issue 137 (files that cannot carry a comment, or that code reads as data), 2026-12-17"
+    "value": ["**/*.json", "**/*.geojson", "**/*.csv", "**/*.png", "**/*.txt", "**/*.jpg", "**/*.gif", "**/*.json.example"],
+    "provenance": "specified: spec.md of Issue 137 (files that cannot carry a comment, or that code reads as data), 2026-12-17; jpg, gif and json.example added 2026-12-19 from the sweep dry run, owner agreed for the images, json.example because a JSON template cannot hold a comment"
   },
   "excluded": {
     "value": ["LICENSE"],
@@ -49,12 +53,20 @@
     "provenance": "specified: spec.md of Issue 137, empty until the sweep dry run lists a vendored file, 2026-12-17"
   },
   "authors": {
-    "value": {},
-    "provenance": "specified: spec.md of Issue 137, git e-mail to display name, filled by the owner at plan 7 task 3, 2026-12-17"
+    "value": {
+      "martin_otis@uqac.ca": "Martin J.-D. Otis",
+      "jdumuhoza@users.noreply.github.com": "Jean d'Amour Umuhoza",
+      "lionel.ripoll.1@ulaval.ca": "Lionel Ripoll"
+    },
+    "provenance": "chosen by the owner 2026-12-19 (Issue 137): the three non-bot authors of git shortlog on 2026-12-19, the owner under the display name Martin J.-D. Otis, the others as git shows them; compared in lower case"
   },
   "git_timeout_s": {
     "value": 30,
     "provenance": "initial guess, 2026-12-19, adjust after use"
+  },
+  "history_timeout_s": {
+    "value": 120,
+    "provenance": "measured 2026-12-19: one git log --name-status -M pass over 1068 commits took 9.7 s on this machine, so 120 s leaves room for a loaded machine and a longer history"
   },
   "test_timeout_s": {
     "value": 300,

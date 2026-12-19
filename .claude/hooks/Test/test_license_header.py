@@ -18,6 +18,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -176,6 +177,18 @@ class TestApply(ToolFixture):
         text = (self.repo / "a.py").read_text(encoding="utf-8")
         self.assertTrue(text.startswith(OUR_HEADER), text)
         self.assertTrue(text.endswith("\nx = 1\n"))
+
+    def test_apply_over_tracked_files_asks_git_once_not_once_per_file(self):
+        for name in ("a.py", "b.py", "c.py"):
+            kit.write_file(self.repo, name, "x = 1\n")
+        self.commit(date=kit.FIRST_DATE)
+        with mock.patch.object(lh.git_layer, "creation_date", side_effect=AssertionError("per-file creation_date")), \
+                mock.patch.object(lh.git_layer, "first_author", side_effect=AssertionError("per-file first_author")):
+            code, out, err = run_main(self.args("--apply", "--yes"))
+        self.assertEqual(code, 0, out + err)
+        for name in ("a.py", "b.py", "c.py"):
+            text = (self.repo / name).read_text(encoding="utf-8")
+            self.assertTrue(text.startswith(OUR_HEADER), name)
 
     def test_apply_untracked_uses_record_profile_and_today(self):
         kit.write_file(self.repo, "a.py", "x = 1\n")

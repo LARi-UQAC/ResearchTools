@@ -129,6 +129,55 @@ class TestHistory(GitFixture):
         self.assertEqual(lhg.creation_date(self.repo, "a[1].py", T), "1999-01-15")
 
 
+class TestHistoryIndex(GitFixture):
+    """One pass over the history answers what the per-file calls answer, for every file at once."""
+
+    def build_history(self):
+        body = "".join(f"line {i}\n" for i in range(12))
+        kit.write_file(self.repo, "a.py", body)
+        kit.write_file(self.repo, "keep.py", "keep = 1\n")
+        kit.commit_all(self.repo, "add", author=kit.AUTHOR, date=kit.FIRST_DATE)
+        kit.write_file(self.repo, "a.py", body + "more\n")
+        kit.commit_all(self.repo, "edit", author=kit.SECOND_AUTHOR, date=kit.SECOND_DATE)
+        kit.run_git(self.repo, "mv", "a.py", "b.py")
+        kit.commit_all(self.repo, "rename", author=kit.AUTHOR, date="1999-07-01T12:00:00+0000")
+        kit.run_git(self.repo, "rm", "-q", "keep.py")
+        kit.write_file(self.repo, "c.py", "c = 1\n")
+        kit.commit_all(self.repo, "delete and add", author=kit.SECOND_AUTHOR, date="1999-08-01T12:00:00+0000")
+
+    def test_index_lists_the_files_that_exist_and_drops_the_deleted_and_renamed_names(self):
+        self.build_history()
+        index = lhg.history_index(self.repo, T)
+        self.assertEqual(sorted(index), ["b.py", "c.py"])
+
+    def test_index_follows_a_rename_for_creation_authors_and_contributors(self):
+        self.build_history()
+        entry = lhg.history_index(self.repo, T)["b.py"]
+        self.assertEqual(entry.created, "1999-01-15")
+        self.assertEqual(entry.first_author, kit.AUTHOR)
+        self.assertEqual(entry.last_revised, "1999-07-01")
+        self.assertEqual(entry.contributors, [kit.AUTHOR, kit.SECOND_AUTHOR])
+
+    def test_index_agrees_with_the_per_file_functions(self):
+        self.build_history()
+        index = lhg.history_index(self.repo, T)
+        for rel in ("b.py", "c.py"):
+            with self.subTest(rel=rel):
+                self.assertEqual(index[rel].created, lhg.creation_date(self.repo, rel, T))
+                self.assertEqual(index[rel].first_author, lhg.first_author(self.repo, rel, T))
+                self.assertEqual(index[rel].last_revised, lhg.last_revision_date(self.repo, rel, T))
+                self.assertEqual(index[rel].contributors, lhg.contributors(self.repo, rel, T))
+
+    def test_index_of_a_repository_without_a_commit_is_empty(self):
+        kit.write_file(self.repo, "a.py", "x = 1\n")
+        self.assertEqual(lhg.history_index(self.repo, T), {})
+
+    def test_index_of_a_folder_that_is_not_a_repository_raises_naming_the_command(self):
+        with self.assertRaises(lhg.GitError) as ctx:
+            lhg.history_index(self.base, T)
+        self.assertIn("log", str(ctx.exception))
+
+
 class TestRecord(GitFixture):
     """The attestation record lives in the main checkout and is read from any checkout."""
 

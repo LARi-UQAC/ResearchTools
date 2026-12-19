@@ -101,7 +101,7 @@ def _mapped_author(config: core.Config, email: str) -> Optional[str]:
 
 
 def _author_and_date(repo_root: Path, rel: str, config: core.Config, today: str, record: Optional[dict],
-                     timeout_s: int) -> tuple:
+                     timeout_s: int, index: Optional[dict] = None) -> tuple:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -114,12 +114,17 @@ def _author_and_date(repo_root: Path, rel: str, config: core.Config, today: str,
     Outputs:
         tuple[str, str, str]: (action, author, created). The action is empty when the author is
         known, `unmapped_author` for a tracked file whose first author has no entry, `refused`
-        for an untracked file with no record or no usable profile.
+        for an untracked file with no record or no usable profile. The history comes from `index`
+        (git_layer.history_index) when it holds the path, else from one git call per question.
     --------------------------------------------------------------------------
     """
-    created = git_layer.creation_date(repo_root, rel, timeout_s)
+    known = (index or {}).get(rel)
+    if known is not None:
+        created, first = known.created, known.first_author
+    else:
+        created = git_layer.creation_date(repo_root, rel, timeout_s)
+        first = git_layer.first_author(repo_root, rel, timeout_s) if created else None
     if created:
-        first = git_layer.first_author(repo_root, rel, timeout_s)
         name = _mapped_author(config, first[1]) if first else None
         if not name:
             return ("unmapped_author", "", created)
@@ -155,6 +160,7 @@ def run_apply(repo_root: Path, config: core.Config, licence_id: str, rels: list,
     """
     files = []
     counts: dict = {}
+    index = git_layer.history_index(repo_root, config.history_timeout_s)
     for rel in sorted(set(rels)):
         data = _read(repo_root, rel)
         verdict = core.classify(rel, data, config, licence_id)
@@ -163,7 +169,7 @@ def run_apply(repo_root: Path, config: core.Config, licence_id: str, rels: list,
         elif verdict != "missing":
             action = "skipped"
         else:
-            action, author, created = _author_and_date(repo_root, rel, config, today, record, timeout_s)
+            action, author, created = _author_and_date(repo_root, rel, config, today, record, timeout_s, index)
             if not action:
                 kind = core.kind_for(rel, config)
                 header = core.build_header(config, kind, licence_id, int(created[:4]), author, created)

@@ -25,7 +25,7 @@ from typing import Optional
 VERDICTS = ("ok", "missing", "table", "excluded", "third_party", "foreign", "unsupported", "not_utf8")
 REQUIRED_KEYS = (
     "holder", "kinds", "by_extension", "by_name", "glob_table", "excluded", "third_party",
-    "authors", "git_timeout_s", "test_timeout_s", "header_scan_lines",
+    "authors", "git_timeout_s", "history_timeout_s", "test_timeout_s", "header_scan_lines",
 )
 ID_TAG = "SPDX-License-Identifier:"
 COPYRIGHT_TAG = "SPDX-FileCopyrightText:"
@@ -58,6 +58,7 @@ class Config:
     third_party: list
     authors: dict
     git_timeout_s: int
+    history_timeout_s: int
     test_timeout_s: int
     header_scan_lines: int
 
@@ -115,6 +116,7 @@ def load_config(path: Path) -> Config:
         third_party=list(values["third_party"]),
         authors=dict(values["authors"]),
         git_timeout_s=int(values["git_timeout_s"]),
+        history_timeout_s=int(values["history_timeout_s"]),
         test_timeout_s=int(values["test_timeout_s"]),
         header_scan_lines=int(values["header_scan_lines"]),
     )

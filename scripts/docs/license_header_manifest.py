@@ -58,7 +58,7 @@ def build_manifest(repo_root: Path, rels: list, config: Config, licence_id: str,
     Inputs:
         repo_root (Path): repository folder. rels (list[str]): repository-relative paths.
         config (Config): settings (holder). licence_id (str): identifier read from LICENSE.
-        timeout_s (int): git timeout.
+        timeout_s (int): git timeout for the per-file fallback (the history pass uses history_timeout_s).
 
     Outputs:
         dict: schema, licence_id, holder, files (sorted by path, each with path, licence, holder,
@@ -71,17 +71,20 @@ def build_manifest(repo_root: Path, rels: list, config: Config, licence_id: str,
     --------------------------------------------------------------------------
     """
     profiles = _profile_index(repo_root)
+    index = git_layer.history_index(repo_root, config.history_timeout_s)
     files = []
     untracked = []
     for rel in sorted(set(rels)):
-        created = git_layer.creation_date(repo_root, rel, timeout_s)
+        known = index.get(rel)
+        created = known.created if known else git_layer.creation_date(repo_root, rel, timeout_s)
         if created is None:
             untracked.append(rel)
             files.append({"path": rel, "licence": licence_id, "holder": config.holder,
                           "created": "", "last_revised": "", "contributors": []})
             continue
         people = []
-        for name, email in git_layer.contributors(repo_root, rel, timeout_s):
+        people_of_file = known.contributors if known else git_layer.contributors(repo_root, rel, timeout_s)
+        for name, email in people_of_file:
             person = {"name": name}
             match = profiles.get(email.strip().lower())
             if match:
@@ -91,7 +94,7 @@ def build_manifest(repo_root: Path, rels: list, config: Config, licence_id: str,
             people.append(person)
         people.sort(key=lambda p: p["name"])
         files.append({"path": rel, "licence": licence_id, "holder": config.holder, "created": created,
-                      "last_revised": git_layer.last_revision_date(repo_root, rel, timeout_s) or "",
+                      "last_revised": (known.last_revised if known else git_layer.last_revision_date(repo_root, rel, timeout_s)) or "",
                       "contributors": people})
     return {"schema": SCHEMA, "licence_id": licence_id, "holder": config.holder,
             "files": files, "untracked": untracked}

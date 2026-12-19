@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -54,6 +55,14 @@ class TestManifest(ManifestFixture):
         first = json.dumps(self.build(["a.py", "profiles/wick.yaml"]), sort_keys=True, indent=2)
         second = json.dumps(self.build(["profiles/wick.yaml", "a.py"]), sort_keys=True, indent=2)
         self.assertEqual(first, second)
+
+    def test_manifest_asks_git_once_not_once_per_file(self):
+        with mock.patch.object(lhm.git_layer, "creation_date", side_effect=AssertionError("per-file creation_date")), \
+                mock.patch.object(lhm.git_layer, "contributors", side_effect=AssertionError("per-file contributors")), \
+                mock.patch.object(lhm.git_layer, "last_revision_date", side_effect=AssertionError("per-file last_revision_date")):
+            manifest = self.build(["a.py", "profiles/wick.yaml"])
+        self.assertEqual({f["path"] for f in manifest["files"]}, {"a.py", "profiles/wick.yaml"})
+        self.assertEqual(manifest["untracked"], [])
 
     def test_manifest_has_no_at_sign(self):
         self.assertNotIn("@", json.dumps(self.build(["a.py", "profiles/wick.yaml"])))

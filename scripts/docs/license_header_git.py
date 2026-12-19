@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -197,6 +198,75 @@ def contributors(repo_root: Path, rel: str, timeout_s: int) -> list:
         name, _, email = line.partition("\x1f")
         pairs.add((name.strip(), email.strip()))
     return sorted(pairs)
+
+
+@dataclass(frozen=True)
+class FileHistory:
+    """What the history says about one file that exists: dates, first author and contributors."""
+
+    created: str
+    first_author: tuple
+    last_revised: str
+    contributors: list
+
+
+def history_index(repo_root: Path, timeout_s: int) -> dict:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Answer creation date, first author, last revision and contributors for EVERY file in one
+        pass over the history, instead of three git calls per file (a `git log --follow` takes
+        about 1.7 s per file on this repository, so a sweep over 1100 files would take an hour).
+
+    Inputs:
+        repo_root (Path): repository folder. timeout_s (int): longest wait for the single pass.
+
+    Outputs:
+        dict[str, FileHistory]: path to its history, for the files that exist in the last commit.
+        Commits are read oldest first (`--topo-order --reverse`, renames detected with -M): an
+        added file starts an entry, a rename moves the entry to the new name (so creation and
+        contributors follow the file), a deletion drops it. A path git quotes (a tab, a newline
+        or a quote in its name) is left out: ask the per-file functions for it. Empty for a
+        repository with no commit.
+
+    Raises:
+        GitError: git failed or ran past the timeout.
+    --------------------------------------------------------------------------
+    """
+    try:
+        out = _git(repo_root, ["log", "--topo-order", "--reverse", "--name-status", "-M",
+                               "--format=%x1e%as%x1f%an%x1f%ae"], timeout_s)
+    except GitError as exc:
+        if "does not have any commits yet" in str(exc):
+            return {}
+        raise
+    entries: dict = {}
+    date = name = email = ""
+    for line in out.split("\n"):
+        if line.startswith("\x1e"):
+            date, _, rest = line[1:].partition("\x1f")
+            name, _, email = rest.partition("\x1f")
+            continue
+        if not line.strip():
+            continue
+        parts = line.rstrip("\r").split("\t")
+        status = parts[0][:1]
+        if any(p.startswith('"') for p in parts[1:]):
+            continue
+        author = (name.strip(), email.strip())
+        if status == "A" and len(parts) >= 2:
+            entries[parts[1]] = {"created": date, "first": author, "last": date, "people": {author}}
+        elif status in ("M", "T") and len(parts) >= 2 and parts[1] in entries:
+            entries[parts[1]]["last"] = date
+            entries[parts[1]]["people"].add(author)
+        elif status == "D" and len(parts) >= 2:
+            entries.pop(parts[1], None)
+        elif status == "R" and len(parts) >= 3:
+            entry = entries.pop(parts[1], None) or {"created": date, "first": author, "last": date, "people": set()}
+            entry["last"] = date
+            entry["people"].add(author)
+            entries[parts[2]] = entry
+    return {path: FileHistory(e["created"], e["first"], e["last"], sorted(e["people"])) for path, e in entries.items()}
 
 
 def main_clone_root(repo_root: Path, timeout_s: int) -> Path:

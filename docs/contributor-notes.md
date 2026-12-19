@@ -413,7 +413,7 @@ Claude Code loads `CLAUDE.md` files and the unscoped `.claude/rules/*.md` of the
 above it at each session start, against a combined limit of 150k characters (message of the CLI, 2026-12-07,
 which reported 724.9k). Since Issue #129 each topic has ONE owner and `python scripts/docs/instruction_budget.py
 --check` fails on a total or file over its ceiling (`scripts/docs/instruction-budget.json`, each value with
-its provenance), on a paragraph repeated in two loaded files, and on a rule R0 to R39 defined zero or two
+its provenance), on a paragraph repeated in two loaded files, and on a rule R0 to R41 defined zero or two
 times (a definition is a line that starts with the bold id and a hyphen). The PostToolUse hook
 `instruction-budget-guard.py` runs it after an edit and only runs the script of the trusted clone.
 

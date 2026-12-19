@@ -6,9 +6,9 @@ and its evidence is summarised in `docs/reference/rule-rationale.md`.
 
 ## Rule identifiers
 
-The numbered rules `R0` to `R39` are workspace-wide and stable; cite them by number in a review, a commit message or an audit plan.
+The numbered rules `R0` to `R41` are workspace-wide and stable; cite them by number in a review, a commit message or an audit plan.
 Each is defined ONCE, in the file that enforces it (`scripts/docs/instruction_budget.py --check` fails on a rule defined twice or
-nowhere): `R0` to `R13`, `R16`, `R17`, `R19` and `R27` in this file; `R14`, `R15`, `R22`, `R25` and `R28` in `preferences.md`;
+nowhere): `R0` to `R13`, `R16`, `R17`, `R19`, `R27` and `R40` in this file; `R14`, `R15`, `R22`, `R25`, `R28` and `R41` in `preferences.md`;
 `R18`, `R26`, `R29`, `R30`, `R31`, `R32`, `R33`, `R35`, `R36`, `R37`, `R38` and `R39` in `workflows.md`; `R20`, `R21`, `R23` and `R34` in `testing.md`; `R24` in `security.md`.
 They are unrelated to the `R1.x` sentence rules of the `scientific-writing` skill. When adding a rule, update this line in the same edit.
 
@@ -119,6 +119,15 @@ so a caller reads a field instead of matching prose and two runs can be diffed.
 
 **R19 - no wall clock and no unseeded randomness in logic that must be reproducible.** A timestamp and a seed are injected by the caller
 (`ollama_bridge.py` passes a seed); stamp the result after the work rather than inside it, so the same input gives the same output.
+
+## Licence header
+
+**R40 - every file of this repository carries the licence header, or is covered by the glob table.** Tracked files and files not yet
+committed (`git ls-files --cached --others --exclude-standard`) start with the header written by `scripts/docs/license_header.py`: the
+identifier read from `LICENSE`, the holder, the author and the creation date. A new file takes the author of the profile named in
+`.claude/local-attestation.json` and never another licence. A file that cannot carry a comment is matched by the table of
+`scripts/docs/license-header.json`, and a third-party file is listed there with its own licence. `license_header.py --check` is enforced by
+the offline suite, the pre-commit stage, the Claude Code guard and CI. Evidence: `docs/reference/rule-rationale.md`.
 
 ## Logging
 

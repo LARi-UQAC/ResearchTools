@@ -129,7 +129,8 @@ class TestRuleIsWritten(unittest.TestCase):
 
     def test_the_code_style_index_lists_r39_and_the_new_range(self):
         index = flat(CODE_STYLE.read_text(encoding="utf-8"))
-        self.assertIn("`R0` to `R39`", index)
+        # The range moved from R39 to R41 on 2026-12-19 (R40 licence header, R41 licence notice, Issue 137).
+        self.assertIn("`R0` to `R41`", index)
         self.assertRegex(index, r"R38` and `R39` in `workflows.md`|R38 and R39 in `workflows.md`")
 
     def test_no_model_tag_appears_in_the_rule_or_the_agent(self):

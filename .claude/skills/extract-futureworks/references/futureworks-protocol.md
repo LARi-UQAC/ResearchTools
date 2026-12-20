@@ -77,6 +77,12 @@ The host plan is not final until this validation and at least one corpus-derived
 are written into its hypothesis section (paper-auditor Section E, scopus-auditor Section F1,
 thesis / thesis-proposal Section B).
 
+When the `design-hypothesis` skill is available, the host may hand the typed reconciliation of the
+work's hypotheses to its mode `audit` (kinds, tolerances, statistical test, the conclusion contract).
+It owns the classification and the `[DH ...]` flags. This skill keeps the future-work findings:
+presence, testability, link to a limitation and `[FW HYPOTHESIS ALREADY CLOSED]`. On an overlap the
+`[DH ...]` flag wins, so one hypothesis is never reported twice under two flag families.
+
 ### Output (mode audit)
 
 Save `<basename>_futurework_report.md` next to the manuscript (or `futurework_report_<YYYY-MM-DD>.md`

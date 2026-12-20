@@ -16,8 +16,9 @@ window, output target, language). Do NOT restate, summarize, or reduce the agent
 the agent executes its full contractual pipeline (Steps 0-10) as defined in
 .claude/agents/litreview-updater.md, including the mandatory skills extract-futureworks,
 extract-statistic, deliberation, and scholar-evaluation, the delta dedup, the publisher/grade
-gate, the dated `\added{}` track-changed merge, and the CHANGELOG, ending with the Step 10
-checklist.
+gate, the re-map of the merged corpus (contributions-map, Step 5c) and the preemption check
+of the hypothesis register, the dated `\added{}` track-changed merge, and the CHANGELOG, ending
+with the Step 10 checklist.
 
 The agent WILL pause at Step 1a (Scopus.AI manual checkpoint) with status
 "PIPELINE-PAUSED @ Step 1a" when run interactively. When it does: relay its prompt menu to the

@@ -92,6 +92,10 @@ critiqued there. This keeps one panel per run.
   statement in full and drafts the contribution text from them (Step 9f of scopus-researcher). The skill
   reads the two existing outputs and re-extracts nothing. A missing input writes
   `[MAP SKIPPED: <reason>]` and the pipeline continues.
+- **After the map: the hypotheses.** The hand-off file of the map
+  (`<basename>_uncovered_futurework.json`) is read by the
+  [design-hypothesis](../design-hypothesis/SKILL.md) skill (mode classify, called at Step 10 of
+  scopus-researcher), which turns the open future works into typed hypotheses bound to their `fw_id`.
 
 ## Prerequisites
 

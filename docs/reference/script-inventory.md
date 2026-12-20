@@ -121,6 +121,22 @@ exercise them, set the required environment variables, then dry-run the entry po
   low confidence of unchecked and frontier items, the versioned hand-off counts, the `rank` command and its
   refusals, `test_render_map.py` proves the uncovered marking, the source link and the TikZ conversion.
   Unverified (R15): the viewer in a browser. The pipeline was run once on the owner's real corpus (11 future works, 2026-12-19, by hand, not a test).
+- `design-hypothesis` skill (added 2026-12-19, Issue 113, R39 derogation by the owner for this skill):
+  `validate_register.py` (stdlib, offline) with two commands. `check <register.json>` verifies a hypothesis
+  register against the mechanical rules of `references/hypothesis-protocol.md` (kind, lifecycle and evidence
+  enums, provenance, prediction objects, statistical child, tolerance, working owner, infirmation gating).
+  `check-handoff <register.json> <uncovered_futurework.json> [--contributions <contributions.json>]` verifies
+  the binding to the `contributions-map` hand-off (unknown schema and unreconciled counts refused, fw_id
+  exists, unrated and unjudgeable rows support nothing, status, front layer and confidence copied unchanged,
+  residual and verbatim covering quote for a partially covered row, one scientific record per row). Exit 0
+  clean, 2 violations as JSON on stdout, 1 unreadable or unsafe input (URL, a file that is itself a link, oversize,
+  duplicate key, NaN, deeply nested JSON); `--report <path>` writes the JSON atomically, `--force` replaces, `--dry-run` writes
+  nothing. Its decision values are `register_config.json`. `.claude/skills/design-hypothesis/scripts/Test/test_validate_register.py`
+  proves each rule has a failing fixture, the input refusals (the linked-ancestor case runs on Windows only, the
+  symlink case skips without the privilege), a robustness test that replaces every field of a valid register,
+  hand-off and contributions file with fifteen wrong values and requires that nothing raises,, and the exit codes. The command line was run once, by hand,
+  against a hand-off produced by `contributions-map` on its own fixtures (exit 0). Unverified (R15): the
+  Step 10 and Step 5c wording followed by a real agent run.
 - `extract-contributions` skill: `extract_contributions.py` (the stated contribution of a
   paper, so a citation can be checked against what the article claims rather than against its
   abstract; `--json`, `--only <citekey>` repeatable, `--strict` exits 1 when a paper is silent)

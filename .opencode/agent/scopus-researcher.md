@@ -692,10 +692,12 @@ Immediately after Step 9e. Join, by `fw_id`, the final statuses of `<basename>_r
 
 ### Step 10 — Hypothesis generation
 
-Scan the gap map (Step 9b), the Pareto matrix (Step 9d), the ranked corpus future-works table (Step 3b-FW), and the open future works and contribution proposal of Steps 9e and 9f for research opportunities not covered by any retrieved paper. The top-Pareto future-works rows are first-class seeds: a hypothesis may directly target an author-declared open problem stated across several papers. At least one proposed hypothesis and one research-project title MUST derive from the top-Pareto future-works rows (checklist FW2). For each opportunity propose one hypothesis using this format:
+Scan the gap map (Step 9b), the Pareto matrix (Step 9d), the ranked corpus future-works table (Step 3b-FW), and the open future works and contribution proposal of Steps 9e and 9f for research opportunities not covered by any retrieved paper. The top-Pareto future-works rows are first-class seeds: a hypothesis may directly target an author-declared open problem stated across several papers. At least one proposed hypothesis and one research-project title MUST derive from the top-Pareto future-works rows (checklist FW2). Register the scientific hypotheses with the `design-hypothesis` skill (read `.claude/skills/design-hypothesis/SKILL.md`), mode `classify`, from `<basename>_uncovered_futurework.json` (contract: `.claude/skills/contributions-map/references/handoff-contract.md`), the Step 9f files, the gap map and the Pareto matrix. It writes `<basename>_hypotheses.register.json` and `<basename>_hypotheses.md` in `out/`, and each scientific record is bound to its `fw_id`. A row listed as unrated or unjudgeable supports no hypothesis, and a hypothesis bound to a `low` confidence row says so. Run `python ".claude/skills/design-hypothesis/scripts/validate_register.py" check <register>` and then `check-handoff <register> <hand-off>` and quote both exit codes. No hand-off file: write `[HYP SKIPPED: <reason>]` and use the format below alone. For each opportunity propose one hypothesis using this format, the three added lines being copied from its register record:
 
 ```
 Hypothesis N: [Testable statement]
+Kind: scientific   Register id: H[N]
+Future work bound: <basename>:<fw_id> — status, confidence (from the hand-off row)
 Gap addressed: G[N] — [gap label from Step 9b]
 Pareto cell targeted: [column name] — current Pareto floor: "[Pareto cell value from Step 9d]"
                       → proposed improvement: "[expected improvement]"
@@ -752,6 +754,10 @@ For each proposed hypothesis H[N] from Step 10, generate **one dedicated compari
 - If the same-theme corpus has fewer than 3 papers, complement with the 2 most-cited papers from the Pareto-row column targeted by H[N]
 - Never exceed 5 comparison papers per table — readability priority
 
+### Step 10c — Methodology hypotheses (design-hypothesis, mode derive)
+
+Once Step 10 names the "Testable by" method of a hypothesis, call `design-hypothesis` in mode `derive` on the register and that method. It adds the statistical hypothesis that makes the scientific one rejectable, the simplification hypotheses the model rests on (each with a numeric tolerance bound to a named domain value) and the working hypotheses of the open unknowns, each with an owner and a revisit trigger. A child record is never promoted into the main contribution of Step 12. Run both validator commands again and quote the exit codes. If Step 10 was skipped (`[HYP SKIPPED]`) this step is skipped with the same mark.
+
 ### Step 11 — Novelty validation (H1–H5)
 
 For each hypothesis, verify it is not already demonstrated:
@@ -764,6 +770,7 @@ python ".claude/skills/scopus/scripts/scopus_api.py" search "<hypothesis topic>"
 - General knowledge covers it → mark `[GENERAL KNOWLEDGE]`, remove or rephrase
 - Only hypotheses that survive both checks remain in the final output
 - Confirm each surviving hypothesis is testable by a **named** method (H2) and tests a never-implemented principle (H5)
+- With a register, write each verdict back to the record's `evidence_status` (`support-located`, `challenge-located`, `mixed` or `search-incomplete`). This step is the only one allowed to move it off `search-incomplete`, and a search that finds nothing establishes coverage, never worldwide novelty ("not located within the documented search")
 
 ### Step 12 — Contribution validation (C1–C5) + traceability matrix
 
@@ -793,7 +800,7 @@ After contribution validation, output an explicit traceability table that ties G
 \end{table}
 ```
 
-Every G[N] must appear in at least one row; every C[N] must map to exactly one H[N]; every H[N] must reference a Pareto cell from Step 9d. Flag orphans as `[ORPHAN GAP]`, `[ORPHAN CONTRIBUTION]`, or `[ORPHAN HYPOTHESIS — no Pareto target]`.
+Every G[N] must appear in at least one row; every C[N] must map to exactly one H[N]; every H[N] must reference a Pareto cell from Step 9d. Flag orphans as `[ORPHAN GAP]`, `[ORPHAN CONTRIBUTION]`, or `[ORPHAN HYPOTHESIS — no Pareto target]`. With a register, the Hypothèse cell reads `H[N] (<fw_id>)` with the id and the bound future work copied from the register, and only scientific records appear in the matrix: their simplification, statistical and working children stay in `<basename>_hypotheses.md`.
 
 ### Step 13 — Objectives (O1–O3)
 
@@ -952,10 +959,11 @@ Print the full checklist with ✓ or ✗ for each item:
 [ ] FW1 — Corpus future-works mining run (Step 3b-FW, extract-futureworks skill): the corpus future-works table is built, every row mapped to a review theme/gap (fit to the review), and the table Pareto-ordered (effort vs impact). Full text absent → [FW FULLTEXT-MISSING] noted; backend absent → abstract-level fallback recorded
 [ ] FW2 — At least one proposed hypothesis AND one research-project title are derived from the top-Pareto future-works rows (Step 10). This gate is mandatory: the review is not complete without a hypothesis and a research-project title grounded in the corpus future works
 [ ] CIT1 — Contribution mining run (Step 3b-CIT, extract-contributions skill, mine mode): every retained paper's own contribution sentences extracted and used to ground its Step 4 summary and Step 6 inline citation. Full text absent → [CIT FULLTEXT-MISSING] noted; full text present but silent → [CIT NO-CONTRIBUTION-STATED] noted; neither blocks the pipeline
+[ ] HYP1 — Hypotheses registered (Step 10, design-hypothesis skill, mode classify; Step 10c, mode derive): `<basename>_hypotheses.register.json` and `.md` written, each scientific record bound to a `fw_id`, `validate_register.py check` and `check-handoff` exit codes quoted, Step 11 verdicts written back to `evidence_status`; or `[HYP SKIPPED: <reason>]` when no hand-off file exists
 [ ] DL1 — Deliberation panel run (Step 17) and `## Deliberation Log` block appended to the final review, with Panel line, Rounds, Reviewers-unavailable, Evidence counts, and the four outcome lists
 ```
 
-Do not mark the document complete if any IC, ON, TC, SA, CS, SL, EC, PR, QG, GM, CV, PC, PH, TR, LM, RP, H, C, O, G, ST, FW, CIT, or DL item is ✗. List what must be fixed. FW1/FW2 are MANDATORY: the review cannot be declared complete without the corpus future-works table and at least one hypothesis + research-project title derived from its top-Pareto rows. CIT1 is MANDATORY: it may be checked with `[CIT FULLTEXT-MISSING]` / `[CIT NO-CONTRIBUTION-STATED]` notes, never silently skipped. ST1 may be checked as "abstract-level fallback" only when `pdfplumber` is unavailable, or with `[STATS PDF-MISSING]` notes when some corpus PDFs could not be retrieved. SA1 may be checked as "skipped by user" only if the user explicitly declined the Scopus.AI step. CS1 may be checked as "MCP unavailable" only if the Consensus tool could not be reached. DL1 is MANDATORY: Step 17 always runs before the document is marked complete, so this checklist is only final after Step 17. A `[REVIEWER UNAVAILABLE: ...]` marker is acceptable content for DL1; an empty or missing Deliberation Log is not. ON1 and TC1 are MANDATORY: a review whose queries were frozen without a full-text ontology pass, or whose dominant corpus terms were never cross-checked against the synthesis, is not complete.
+Do not mark the document complete if any IC, ON, TC, SA, CS, SL, EC, PR, QG, GM, CV, PC, PH, TR, LM, RP, H, C, O, G, ST, FW, CIT, or DL item is ✗. List what must be fixed. FW1/FW2 are MANDATORY: the review cannot be declared complete without the corpus future-works table and at least one hypothesis + research-project title derived from its top-Pareto rows. CIT1 is MANDATORY: it may be checked with `[CIT FULLTEXT-MISSING]` / `[CIT NO-CONTRIBUTION-STATED]` notes, never silently skipped. HYP1 may be checked with `[HYP SKIPPED: <reason>]` only when no hand-off file exists (the Step 9e `[MAP SKIPPED]` case), never silently skipped. ST1 may be checked as "abstract-level fallback" only when `pdfplumber` is unavailable, or with `[STATS PDF-MISSING]` notes when some corpus PDFs could not be retrieved. SA1 may be checked as "skipped by user" only if the user explicitly declined the Scopus.AI step. CS1 may be checked as "MCP unavailable" only if the Consensus tool could not be reached. DL1 is MANDATORY: Step 17 always runs before the document is marked complete, so this checklist is only final after Step 17. A `[REVIEWER UNAVAILABLE: ...]` marker is acceptable content for DL1; an empty or missing Deliberation Log is not. ON1 and TC1 are MANDATORY: a review whose queries were frozen without a full-text ontology pass, or whose dominant corpus terms were never cross-checked against the synthesis, is not complete.
 
 ### Step 17 — Deliberation (MANDATORY)
 

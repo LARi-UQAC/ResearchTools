@@ -186,7 +186,8 @@ per the `scientific-writing` float rules).
 
 ## Entry point for the hypothesis skill (Issue 113)
 
-The hypothesis-design skill starts from `<basename>_uncovered_futurework.json`
+The [design-hypothesis](../design-hypothesis/SKILL.md) skill (called at Step 10 of scopus-researcher,
+and by litreview-updater after its Step 5c re-map) starts from `<basename>_uncovered_futurework.json`
 (`schema_version` 1), the Step 9f files `<basename>_remaining_futurework.md` and
 `<basename>_scientific_contribution_proposal.md`, and the contract in
 `references/handoff-contract.md`: fields, the rules a consumer follows (bind every
@@ -199,7 +200,7 @@ versioning rule.
 - Never invent a future work, a contribution, or a link. Every node,
   edge and ranked item cites a `citekey` and a verbatim source sentence.
 - Never formulate a hypothesis here. Hypotheses belong to the
-  hypothesis-design agent (issue #113).
+  `design-hypothesis` skill (issue #113).
 - No network access at runtime; Python 3 standard library plus optional
   `numpy` (a deterministic pure-Python fallback is built in).
 - No new PDF or text extraction in this skill; reuse `download_pdf.py`,

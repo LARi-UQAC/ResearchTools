@@ -69,6 +69,27 @@ keys - `marker` for `markers`; `renderer`, `recent_marker`, `history_marker` and
 a missing key, a wrong type, `renderer: phq`, an unknown renderer, a duplicate
 `(page_id, marker)` pair, and a `replace` page shared with another entry.
 
+## Dataset (recurring update mode, in build)
+
+The recurring update mode keeps every record - public and withheld - in
+`<data-dir>/dataset/<type>.yaml` (one file per type: `financement.yaml`,
+`phq.yaml`, `implications.yaml`, `services.yaml`, `distinctions.yaml`),
+plus `<data-dir>/dataset/state.json` written by a verified push only.
+Each record carries a stable `id` (a slug, never reused), the type's public
+fields, and two fail-closed confidentiality controls: `publish: false`
+withholds the whole record, and `private:` marks fields (true for a whole
+field, a nested mapping to hide selected keys of a mapping or list field),
+alongside `retired:` and a `consent:` block recorded only when provided
+(never blocking, never invented - owner decision 1, 2026-12-20). Unknown
+top-level keys are refused. The field whitelist lives in
+`scripts/dataset_schema.json` (data, not code); a record is rendered only
+through its public projection, and an anti-leak scan (`scripts/dataset.py`,
+minimum length from `wp-sync-config.json`'s `leak_scan.min_string_length`)
+runs before any network call in preview, dry-run and apply alike. Copy
+`templates/dataset.example.yaml` into a type file to start. The update CLI
+and push path are plans 2 and 3 of the same effort; the migration mode
+above is unchanged.
+
 ## Workflow
 
 Run every command below from this skill's own `.claude/skills/wp-portfolio-sync/` directory
@@ -184,8 +205,13 @@ stderr. Secrets never appear in either.
 - `scripts/push_wp.py` - mapping validation, page planning, and the push itself.
 - `scripts/discover.py` - list WordPress pages (id, slug, title, link).
 - `scripts/preview.py` - offline report of what `push_wp.py` would change.
-- `templates/mapping.example.yaml`, `templates/cookies.json.example` - fictitious starting
-  points; copy into `<data-dir>/config/` and adapt.
+- `scripts/dataset.py`, `scripts/dataset_schema.json` - the update-mode dataset loader,
+  the whitelist schema table, the public projection and the anti-leak scan (no network,
+  no consent gating).
+- `templates/mapping.example.yaml`, `templates/cookies.json.example`,
+  `templates/dataset.example.yaml` - fictitious starting points; copy into
+  `<data-dir>/config/` (mapping, cookies) or start a `dataset/` type file from the
+  dataset example, and adapt.
 - `scripts/Test/` - offline tests, no network, no real data folder.
 
 ## Tests

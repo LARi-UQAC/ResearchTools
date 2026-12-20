@@ -24,6 +24,12 @@
       "provenance": "specified: maximum per_page accepted by the WordPress REST API"
     }
   },
+  "leak_scan": {
+    "min_string_length": {
+      "value": 6,
+      "provenance": "owner-chosen 2026-12-20 (spec D-U2 depth 2): a withheld string whose normalised form is shorter than this is exempt from the scan search (a bare year or \"oui\" would false-positive on innocent text); the exemption is reported, never silent (R8)"
+    }
+  },
   "preview": {
     "snippet_chars": {
       "value": 400,

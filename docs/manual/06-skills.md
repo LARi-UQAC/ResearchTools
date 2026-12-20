@@ -406,12 +406,16 @@ code. The skill reuses two sibling skills rather than reimplementing them: `scop
 - `.claude/skills/professor-expertise-finder/scripts/selections.py` — the batch no-reuse / one-university / conflict-of-interest registry
 - `.claude/skills/professor-expertise-finder/scripts/Test/` — offline unit tests (no network, no API key)
 
-### `wp-portfolio-sync` — one-shot CIHR XML to WordPress migration
+### `wp-portfolio-sync` — CIHR XML to WordPress migration, plus a recurring update mode
 
 Migrates a researcher's final CIHR / Canadian Common CV XML export into their WordPress
 portfolio exactly once, through the WordPress REST API, between `<!-- cvsync:MARKER -->`
 comments. After the push, the website is the source of truth for that content; the XML is
-never read again. No student data is parsed from the XML at all (no supervision parser
+never read again. Beside it, a recurring update mode (in build on the
+`feat/wp-portfolio-update-mode` branch) keeps every record in a local dataset under
+`<data-dir>/dataset/` and adds one entry at a time, automated end to end with an
+after-the-fact report and a fail-closed confidentiality gate; the migration mode is
+unchanged by it. No student data is parsed from the XML at all (no supervision parser
 exists in `cihr_cv.py`): student data is published from ThesisTracker once its own consent
 flow ships (Phase 2), and a mapping entry naming `renderer: phq` is refused everywhere a
 mapping is validated.
@@ -443,8 +447,9 @@ every PUT.
 - `.claude/skills/wp-portfolio-sync/scripts/verify_titles.py` — the anti-fabrication gate; `sensitive_keys.json` holds the denylist its `markers`/`replace` scan reads
 - `.claude/skills/wp-portfolio-sync/scripts/push_wp.py` — page planning, the push (with a pre-write concurrent-edit check), and the pre-PUT backup under `<data-dir>/backups/`
 - `.claude/skills/wp-portfolio-sync/scripts/discover.py`, `preview.py` — page discovery and the offline preview
-- `.claude/skills/wp-portfolio-sync/templates/mapping.example.yaml`, `cookies.json.example` — fictitious starting points
-- `.claude/skills/wp-portfolio-sync/scripts/Test/` — offline unit tests (10 suites; no network, no real data folder, fictitious fixtures only)
+- `.claude/skills/wp-portfolio-sync/scripts/dataset.py`, `dataset_schema.json` — the update-mode dataset loader, whitelist schema table, public projection and anti-leak scan (no network; student consent never gates, owner decision 2026-12-20)
+- `.claude/skills/wp-portfolio-sync/templates/mapping.example.yaml`, `cookies.json.example`, `dataset.example.yaml` — fictitious starting points
+- `.claude/skills/wp-portfolio-sync/scripts/Test/` — offline unit tests (11 suites; no network, no real data folder, fictitious fixtures only)
 
 ### `paper2talk` — accepted paper to conference talk
 

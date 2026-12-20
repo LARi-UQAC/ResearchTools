@@ -1768,6 +1768,11 @@ registration steps of a new skill.</p>
 <td><code>.claude/skills/extract-contributions/SKILL.md</code></td>
 </tr>
 <tr>
+<td><code>contributions-map</code></td>
+<td>Map the future works stated by a corpus (<code>extract-futureworks</code>, mode mine) against the later contributions of the same corpus (<code>extract-contributions</code>, mode mine). A future work of year Y is covered only by a contribution of a strictly later year. Writes the interactive research map (HTML, <code>.drawio</code>, TikZ <code>fig:research-map</code>) and the ranked list of the future works still open, from which the agent drafts the contribution text (scopus-researcher Steps 9e and 9f). The scripts propose, the agent judges (<code>Apply_Judgements</code> records the decision); no hypothesis is formulated in the scripts. Its ranking rule (Pareto front layer, then impact / effort times recurrence, constants with provenance in <code>map_config.json</code>) is the one <code>extract-futureworks</code> Step 4 uses through the <code>rank</code> command, and its versioned hand-off file is the entry point of the hypothesis skill (Issue 113, contract in <code>references/handoff-contract.md</code>).</td>
+<td><code>.claude/skills/contributions-map/SKILL.md</code></td>
+</tr>
+<tr>
 <td><code>extract-paper-idea</code></td>
 <td>Extract a paper's OWN content into one JSON, the basis for drafting or refreshing its abstract (or, for a UQAC thesis, its Résumé + Abstract pair). Ships no reader of its own: reuses <code>paper2talk</code>'s <code>\input</code>/<code>\include</code> flattening and section map, <code>extract-statistic</code>'s future-works-cue section scan, and <code>extract-contributions</code>' marker scan (pointed at the paper's own text instead of a cited one). Detects document type (<code>uqac.cls</code> on the flattened text) and the document's own language; never a forced bilingual pair for a paper, always both languages for a thesis. Delegates the drafting to the <code>abstract-writer</code> agent.</td>
 <td><code>/abstract</code>, <code>.claude/skills/extract-paper-idea/SKILL.md</code></td>

@@ -6,12 +6,23 @@ Spec: `spec.md` (draft, owner approval pending, 2026-12-20). Baseline ResearchTo
 writes `audit.md` only.
 
 ## plan1.md
-- [ ] 1. Schema table + template
-- [ ] 2. load_dataset refusal paths
-- [ ] 3. public_projection (phq without consent projects normally - decision 1)
-- [ ] 4. scan_for_leaks canary tests
-- [ ] 5. Doc task + inventory + licence headers
-- [ ] 6. Security gate (R35), bounds 3/400000/2
+- [x] 1. Schema table + template - dataset_schema.json + dataset.example.yaml, fictitious one-per-type (R34); schema/renderer drift guard green
+- [x] 2. load_dataset refusal paths - 8 named refusals/failures tested, values never echoed
+- [x] 3. public_projection (phq without consent projects normally - decision 1) - whitelist + nested prune-then-whitelist (F1), markers fail closed (F2)
+- [x] 4. scan_for_leaks canary tests - 34 green incl. escaped canary (F3) and exempt reporting
+- [x] 5. Doc task + inventory + licence headers - SKILL.md dataset section, manual 06, inventory (script_inventory_check --check 0), headers 0
+- [x] 6. Security gate (R35), bounds 3/400000/2 - round 1: 9 findings (3H/2M/4L), all fixed with tests that failed first; round 2 clean -> closed
+
+- [x] audit: F1 High - selective private marker skipped the nested whitelist (unknown nested keys reached renderers AND escaped the scan). Fixed: nested keys validated at load (refusal names the key, not the value), projection applies prune-then-whitelist. Test failed first.
+- [x] audit: F2 High - a malformed marker (`private: {field: 1}`) failed OPEN in public_projection; asymmetric drift refusal in private_values only. Fixed: one shared bool-strict marker contract both layers check (load + projection + scan); messages carry marker TYPE, never its content (F9c).
+- [x] audit: F3 High - the scan missed withheld values appearing HTML-escaped (renderers escape every field; &#x27;/&amp; mid-needle defeated the match). Fixed: haystack side resolves entities via html.unescape before the alnum fold; needle side stays raw; escaped-canary test added. The original canary test passed vacuously against realistic output before this.
+- [x] audit: F4 Medium - malformed-YAML refusal interpolated str(exc), echoing the source snippet (often a long private string). Fixed: file name + problem_mark line/column only.
+- [x] audit: F5 Medium - withheld records' consent/retired payloads were excluded from the scan although D-U2 says every field. Fixed: only id/publish/private stay non-needles.
+- [x] audit: F6 Low - load_schema raised FileNotFoundError while its header promised a refusal. Fixed: wrapped, names the file.
+- [x] audit: F7 Low - publish truthiness differed between layers (a quoted "false" read as published by the scan). Fixed: one bool-strict _publishes helper, checked at load too.
+- [x] audit: F8 Low - non-string withheld scalars (an unquoted amount) vanished without appearing as exempt. Fixed: scalars coerce to str into the needle set.
+- [x] audit: F9 Low (hygiene kept deliberate): load_dataset's root= takes only dataset_root() results (docstring pinned + test); require_no_leaks discards exempt - callers that REPORT use scan() (docstrings say so, SKILL.md notes the internal-check semantics); describe() helpers added on PrivateValue/Leak so the safe form is the easy form.
+- Review round 2 (tick 2/3 rounds, tokens within 400000): re-ran code+security read of the corrected dataset.py; the reviewer's own claim re-checked against probes (escaped canary, marker typo, nested unknown key) - zero findings. Plan closed at zero surviving findings.
 
 ## plan2.md
 - [ ] 1. validate_record per type

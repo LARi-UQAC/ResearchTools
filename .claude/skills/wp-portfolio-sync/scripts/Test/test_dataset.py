@@ -357,5 +357,142 @@ class TestScanForLeaks(unittest.TestCase):
         self.assertGreaterEqual(self.minimum, 1)
 
 
+class TestReviewRound1Fixes(unittest.TestCase):
+    # Each test here was written after the R35 review of the first commit of
+    # plan 1 (2026-12-20) and FAILS on that code: F1 nested whitelist, F2
+    # fail-open markers, F3 escaped haystack, F4 YAML error echoing content,
+    # F5 withheld consent payload, F7 non-bool publish, F8 non-string values,
+    # F6 missing schema file, F9c marker echo and describe().
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.data = _fixtures.make_data_dir(self._tmp.name, {})
+        self.schema = dataset.load_schema()
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_selective_marker_still_applies_nested_whitelist(self):
+        # F1: an unregistered nested key must not ride through a selectively
+        # marked nested field into the projection, nor escape the scan.
+        record = copy.deepcopy(one_of_each_type()["financement"][0])
+        record["sources"][0]["numero_dossier"] = "DOSSIER-CONFIDENTIEL-42"
+        write_dataset(self.data, {"financement": [record]})
+        with self.assertRaises(wp_errors.WpRefusal) as ctx:  # refused at load
+            dataset.load_dataset(self.data, self.schema)
+        self.assertIn("numero_dossier", str(ctx.exception))
+        self.assertNotIn("DOSSIER-CONFIDENTIEL-42", str(ctx.exception))
+
+    def test_int_marker_fails_closed_in_projection(self):
+        # F2: private: {titre: 1} (typo, not true) must refuse, not pass through.
+        record = copy.deepcopy(one_of_each_type()["implications"][0])
+        record["private"] = {"role": 1}
+        with self.assertRaises(wp_errors.WpRefusal):
+            dataset.public_projection(record, "implications", self.schema)
+
+    def test_marker_naming_absent_key_refused_by_projection(self):
+        record = copy.deepcopy(one_of_each_type()["implications"][0])
+        record["private"] = {"description": True}  # record has no description
+        with self.assertRaises(wp_errors.WpRefusal):
+            dataset.public_projection(record, "implications", self.schema)
+
+    def test_escaped_canary_detected(self):
+        # F3: renderers html.escape everything; the scan must see through
+        # entity encoding on the haystack side.
+        import html as _html
+
+        canary = "O'Brien & Sons-Lab"
+        types = {"implications": [{
+            "id": "committee-esc-1", "categorie": "comite", "nom": "C",
+            "role": "Membre", "organisation": "O", "debut": "2022-01", "fin": "2023-01",
+            "description": canary, "private": {"description": True},
+        }]}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        escaped_html = "<li>%s</li>" % _html.escape(canary)
+        leaks = dataset.scan_for_leaks({"html": escaped_html}, loaded, dataset.scan_minimum())
+        self.assertEqual([lk.record_id for lk in leaks], ["committee-esc-1"])
+
+    def test_yaml_error_message_carries_no_content_snippet(self):
+        # F4: a broken quote inside a long private string must not echo it.
+        secret = "MontantUltraSecret-Xyzzy-1234"
+        root = Path(self.data) / "dataset"
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "services.yaml").write_text(
+            '- id: x\n  sujet: "unclosed ' + secret + '\n', encoding="utf-8"
+        )
+        with self.assertRaises(wp_errors.WpSyncError) as ctx:
+            dataset.load_dataset(self.data, self.schema)
+        self.assertIn("services.yaml", str(ctx.exception))
+        self.assertNotIn(secret, str(ctx.exception))
+        self.assertNotIn("unclosed", str(ctx.exception))
+
+    def test_withheld_record_consent_payload_scanned(self):
+        # F5: a withheld record's consent.source free text is withheld data.
+        types = {"phq": [copy.deepcopy(one_of_each_type()["phq"][0])]}
+        types["phq"][0]["consent"] = {"given": True, "date": "2024-01-01", "source": "ConsentForm-Zorro-777"}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        needles = {(item.record_id, item.field): item.value for item in dataset.private_values(loaded, self.schema)}
+        self.assertIn(("student-x-2020", "consent.source"), needles)
+        leaks = dataset.scan_for_leaks({"html": "<p>ConsentForm-Zorro-777</p>"}, loaded, dataset.scan_minimum())
+        self.assertEqual([lk.record_id for lk in leaks], ["student-x-2020"])
+
+    def test_non_bool_publish_refused_by_every_layer(self):
+        # F7: publish: "false" (a string) is refused, not read as published,
+        # at LOAD (earliest, the strengthened fix), and by the projection and
+        # the scan when handed the record directly.
+        record = copy.deepcopy(one_of_each_type()["phq"][0])
+        record["publish"] = "false"
+        write_dataset(self.data, {"phq": [record]})
+        with self.assertRaises(wp_errors.WpRefusal):
+            dataset.load_dataset(self.data, self.schema)
+        with self.assertRaises(wp_errors.WpRefusal):
+            dataset.public_projection(record, "phq", self.schema)
+        with self.assertRaises(wp_errors.WpRefusal):
+            dataset.private_values({"phq": [record]}, self.schema)
+
+    def test_non_string_withheld_value_coerced(self):
+        # F8: an unquoted withheld amount still enters the needle set.
+        types = {"distinctions": [{
+            "id": "award-num-1", "subkey": "prix", "nom": "Prize",
+            "organisation": "S", "debut": "2023-01", "fin": "2023-01",
+            "montant": 987654321, "description": "d",
+            "private": {"montant": True},
+        }]}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        values = [item.value for item in dataset.private_values(loaded, self.schema)]
+        self.assertIn("987654321", values)
+
+    def test_missing_schema_file_refused_not_traceback(self):
+        # F6: a bad install is a refusal naming the file.
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(wp_errors.WpRefusal) as ctx:
+                dataset.load_schema(Path(tmp) / "nowhere.json")
+            self.assertIn("nowhere.json", str(ctx.exception))
+
+    def test_bad_marker_message_never_echoes_the_marker_value(self):
+        # F9c: a marker whose value is a stray string must not echo it back.
+        sneaky = "some-stray-note-content"
+        record = copy.deepcopy(one_of_each_type()["implications"][0])
+        record["private"] = {"role": sneaky}
+        with self.assertRaises(wp_errors.WpRefusal) as ctx:
+            dataset.public_projection(record, "implications", self.schema)
+        self.assertNotIn(sneaky, str(ctx.exception))
+
+    def test_describe_helpers_carry_no_value(self):
+        item = dataset.PrivateValue(record_id="a-1", field="f", value=CANARY)
+        self.assertEqual(item.describe(), "a-1:f")
+        self.assertNotIn(CANARY, repr(item) + item.describe())
+        leak = dataset.Leak(record_id="a-1", field="f", location="html")
+        self.assertEqual(leak.describe(), "a-1:f in html")
+
+    def test_dataset_root_override_outside_refused(self):
+        # F9a: the containment contract of dataset_root (the CLI path).
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "outside"
+            outside.mkdir()
+            with self.assertRaises(wp_errors.WpRefusal):
+                dataset.dataset_root(self.data, override=str(outside))
+
 if __name__ == "__main__":
     unittest.main()

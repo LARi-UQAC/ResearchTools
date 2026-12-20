@@ -84,7 +84,7 @@ alongside `retired:` and a `consent:` block recorded only when provided
 top-level keys are refused. The field whitelist lives in
 `scripts/dataset_schema.json` (data, not code); a record is rendered only
 through its public projection, and an anti-leak scan (`scripts/dataset.py`,
-minimum length from `wp-sync-config.json`'s `leak_scan.min_string_length`)
+minimum length from `wp-sync-config.json`'s `leak_scan.min_string_length`, short values reported exempt rather than silently skipped, and a report referencing a withheld item through its `describe()` id:field form, never its value`)
 runs before any network call in preview, dry-run and apply alike. Copy
 `templates/dataset.example.yaml` into a type file to start. The update CLI
 and push path are plans 2 and 3 of the same effort; the migration mode

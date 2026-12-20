@@ -36,7 +36,9 @@ does.</p>
 ### 📚 Academic writing
 
 Literature reviews, paper and thesis audits, BibTeX cleanup, reviewer responses, submission
-packages — a ScholarEval score before the reviewer ever sees it. The figures of a paper or a
+packages — a ScholarEval score before the reviewer ever sees it. A review ends in the future works
+that no later paper has covered and in typed hypotheses (scientific, simplification, statistical,
+working), each bound to the future work that raised it. The figures of a paper or a
 thesis (TikZ, draw.io, SVG, bitmap) are reviewed with one shared `figure-review` skill; a
 quote or product brief becomes a priced, risk-weighted submission with `/project-plan`, and
 `/work-ugs-audit` grades a folder of undergraduate PDF reports against your rubric with local

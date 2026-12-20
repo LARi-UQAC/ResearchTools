@@ -1,0 +1,296 @@
+{
+  "_purpose": "Every enum, limit and rule value of validate_register.py with its unit and provenance (R0, R4, R5). Read only through load_config in validate_register.py; a missing key is an error naming the key and this file (R3).",
+  "max_input_bytes": {
+    "value": 5242880,
+    "unit": "bytes, upper bound on any JSON file read by the validator",
+    "provenance": "chosen by the session 2026-12-19 and not yet confirmed by the owner: a register or hand-off of hundreds of records stays far under it, the cap only stops a hostile or accidental huge file"
+  },
+  "register_schema_versions": {
+    "value": [
+      1
+    ],
+    "unit": "accepted values of the register field schema_version",
+    "provenance": "specified by references/hypothesis-protocol.md section 4 (session 2026-12-19)"
+  },
+  "handoff_schema_versions": {
+    "value": [
+      1
+    ],
+    "unit": "accepted values of the hand-off field schema_version",
+    "provenance": "specified by contributions-map/references/handoff-contract.md (handoff_schema_version in map_config.json, read 2026-12-19); a higher number is a refusal (consumer rule 7)"
+  },
+  "kinds": {
+    "value": [
+      "scientific",
+      "simplification",
+      "statistical",
+      "working"
+    ],
+    "unit": "allowed values of record.kind",
+    "provenance": "specified by the owner 2026-12-19 (four kinds), references/hypothesis-protocol.md section 1"
+  },
+  "origins": {
+    "value": [
+      "human",
+      "ai-assisted",
+      "literature-inspired",
+      "mixed"
+    ],
+    "unit": "allowed values of record.origin",
+    "provenance": "rule HG9, protocol section 6"
+  },
+  "formation_stages": {
+    "value": [
+      "independent",
+      "discussion",
+      "post-check"
+    ],
+    "unit": "allowed values of record.formation_stage",
+    "provenance": "rule HG9, protocol section 6"
+  },
+  "lifecycles": {
+    "value": [
+      "draft",
+      "evidence-bounded",
+      "test-ready",
+      "tested",
+      "retained",
+      "revised",
+      "challenged",
+      "unresolved"
+    ],
+    "unit": "allowed values of record.lifecycle",
+    "provenance": "rule HG2, protocol section 6"
+  },
+  "tested_lifecycles": {
+    "value": [
+      "tested",
+      "retained",
+      "revised",
+      "challenged",
+      "unresolved"
+    ],
+    "unit": "lifecycle values that mean a test has been run, so the perimeter and the unit are required",
+    "provenance": "rules HS9 and HT5, protocol section 6"
+  },
+  "forbidden_lifecycle_words": {
+    "value": [
+      "true",
+      "proven",
+      "selected_winner",
+      "winner"
+    ],
+    "unit": "lifecycle values refused with a dedicated code",
+    "provenance": "rule HG2: a hypothesis is never true, proven or a selected winner"
+  },
+  "evidence_statuses": {
+    "value": [
+      "not-checked",
+      "search-incomplete",
+      "support-located",
+      "challenge-located",
+      "mixed"
+    ],
+    "unit": "allowed values of record.evidence_status",
+    "provenance": "rule HG11, protocol section 6"
+  },
+  "outcomes": {
+    "value": [
+      "confirmed",
+      "infirmation",
+      "indeterminate",
+      "untested"
+    ],
+    "unit": "allowed values of record.outcome",
+    "provenance": "rules HS7 and HR2, protocol section 6"
+  },
+  "profiles": {
+    "value": [
+      "engineering",
+      "cosmetic",
+      "generic"
+    ],
+    "unit": "allowed values of register.profile",
+    "provenance": "rule HM6 and references/domain-profiles.md; profiles/ ships engineering and cosmetic"
+  },
+  "languages": {
+    "value": [
+      "fr",
+      "en"
+    ],
+    "unit": "allowed values of register.language",
+    "provenance": "preferences.md (two languages, French default)"
+  },
+  "effect_size_provenances": {
+    "value": [
+      "sesoi",
+      "prior",
+      "convention-stated"
+    ],
+    "unit": "allowed values of statistics.effect_size_provenance",
+    "provenance": "rule HT7, protocol section 6"
+  },
+  "check_statuses": {
+    "value": [
+      "done",
+      "pending"
+    ],
+    "unit": "allowed values of tolerance.check_status",
+    "provenance": "rule HM2, protocol section 4"
+  },
+  "forbidden_record_fields": {
+    "value": [
+      "score",
+      "rank",
+      "weight",
+      "merit",
+      "selected",
+      "winner",
+      "priority"
+    ],
+    "unit": "record field names refused because they would score or rank a hypothesis",
+    "provenance": "rules HG4 and HC2: the front layer is copied as provenance only"
+  },
+  "required_record_fields": {
+    "value": [
+      "id",
+      "kind",
+      "statement",
+      "origin",
+      "formation_stage",
+      "lifecycle",
+      "evidence_status",
+      "outcome",
+      "flags"
+    ],
+    "unit": "field names every record carries",
+    "provenance": "protocol section 4 (frozen schema)"
+  },
+  "provenance_anchor_fields": {
+    "value": [
+      "future_work_row",
+      "gap",
+      "pareto_cell",
+      "plan_goal"
+    ],
+    "unit": "provenance fields of which at least one is non-null for a bound record",
+    "provenance": "rule HG3"
+  },
+  "scientific_anchor_fields": {
+    "value": [
+      "future_work_row",
+      "gap",
+      "pareto_cell"
+    ],
+    "unit": "provenance fields of which a scientific record carries at least one itself",
+    "provenance": "rule HS1: a scientific record is raised on a gap, a future work or a Pareto cell, never inherited"
+  },
+  "flag_prefix": {
+    "value": "DH ",
+    "unit": "required start of every entry of record.flags",
+    "provenance": "protocol section 7"
+  },
+  "handoff_copied_fields": {
+    "value": [
+      "status",
+      "front_layer",
+      "confidence",
+      "confidence_reasons",
+      "covering_citekey"
+    ],
+    "unit": "provenance fields copied unchanged from the hand-off row of the same name",
+    "provenance": "handoff-contract.md suggested provenance block, rules HC1, HC2 and HC4"
+  },
+  "handoff_sections": {
+    "value": [
+      "ranked",
+      "unrated",
+      "unjudgeable"
+    ],
+    "unit": "top-level lists of the hand-off file that hold rows",
+    "provenance": "handoff-contract.md, schema_version 1"
+  },
+  "handoff_bindable_section": {
+    "value": "ranked",
+    "unit": "the only hand-off list whose rows may support a hypothesis",
+    "provenance": "handoff-contract.md consumer rule 5 (unrated and unjudgeable rows support none)"
+  },
+  "partial_status": {
+    "value": "partially-covered",
+    "unit": "hand-off status whose residual and covering quote a record must carry",
+    "provenance": "handoff-contract.md consumer rule 3"
+  },
+  "open_statuses": {
+    "value": [
+      "uncovered",
+      "partially-covered"
+    ],
+    "unit": "statuses a ranked hand-off row may hold",
+    "provenance": "handoff-contract.md (the Step 9f rule)"
+  },
+  "fw_row_separator": {
+    "value": ":",
+    "unit": "separator between basename and fw_id in provenance.future_work_row",
+    "provenance": "handoff-contract.md suggested provenance block"
+  },
+  "outcome_untested": {
+    "value": "untested",
+    "unit": "the outcome value that means no test has been run",
+    "provenance": "rules of references/hypothesis-protocol.md section 6 (HS9, HT5); a role name, so a renamed enum cannot silently disable a check (R5)"
+  },
+  "outcome_infirmation": {
+    "value": "infirmation",
+    "unit": "the outcome value that triggers the infirmation gate",
+    "provenance": "rules of references/hypothesis-protocol.md section 6 (HS8, HS10)"
+  },
+  "outcome_indeterminate": {
+    "value": "indeterminate",
+    "unit": "the outcome value that requires a named cause",
+    "provenance": "rules of references/hypothesis-protocol.md section 6 (HS8)"
+  },
+  "kind_scientific": {
+    "value": "scientific",
+    "unit": "the kind value of a scientific record",
+    "provenance": "rules of references/hypothesis-protocol.md section 6 (HS1 to HS11)"
+  },
+  "kind_statistical": {
+    "value": "statistical",
+    "unit": "the kind value of a statistical record",
+    "provenance": "rules of references/hypothesis-protocol.md section 6 (HT1 to HT7)"
+  },
+  "kind_simplification": {
+    "value": "simplification",
+    "unit": "the kind value of a simplification record",
+    "provenance": "rules of references/hypothesis-protocol.md section 6 (HM1 to HM6)"
+  },
+  "kind_working": {
+    "value": "working",
+    "unit": "the kind value of a working record",
+    "provenance": "rules of references/hypothesis-protocol.md section 6 (HW1 to HW4)"
+  },
+  "statistics_complete_lifecycles": {
+    "value": [
+      "test-ready",
+      "tested",
+      "retained",
+      "revised",
+      "challenged",
+      "unresolved"
+    ],
+    "unit": "lifecycle values from which a statistical record must carry alpha, effect size, power or MDE and effect-size provenance",
+    "provenance": "chosen by the session 2026-12-19 after the code review of the same day: mode classify writes a skeleton (H0, H1, test name) at draft, derive completes it, and no number may be invented (HG7)"
+  },
+  "quote_min_share": {
+    "value": 0.5,
+    "unit": "smallest fraction of a contribution sentence that a covering quote must span",
+    "provenance": "chosen by the session 2026-12-19, not measured: it stops a one-word fragment passing as the verbatim covering sentence (HC3)"
+  },
+  "sentence_text_keys": {
+    "value": [
+      "text",
+      "sentence"
+    ],
+    "unit": "keys under which a contribution sentence is stored",
+    "provenance": "extract_contributions.py writes 'sentence' (read 2026-12-19), contributions-map fixtures use 'text'"
+  }
+}

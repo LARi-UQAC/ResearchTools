@@ -6,9 +6,12 @@ SPDX-FileContributor: Martin J.-D. Otis
 Created: 2026-12-19
 -->
 
-This file is the ENTRY POINT of the hypothesis-design skill (ResearchTools Issue 113, purely
-downstream). `contributions-map` identifies and ranks the future works that remain open. It
-formulates no hypothesis. The hypothesis skill reads the files below and never edits them.
+This file is the ENTRY POINT of the `design-hypothesis` skill (ResearchTools Issue 113), which
+`scopus-researcher` calls at Step 10 and `litreview-updater` after its Step 5c re-map.
+`contributions-map` identifies and ranks the future works that remain open. It formulates no
+hypothesis. The hypothesis skill reads the files below and never edits them, and its validator
+(`design-hypothesis/scripts/validate_register.py check-handoff`) enforces the rules of this file
+on a register.
 
 ## Files (all in the review's `out/`)
 
@@ -66,11 +69,16 @@ input give the same file.
    of `scopus-researcher`, not this file.
 7. Refuse a `schema_version` the consumer does not know (a higher number is a refusal, not a best effort).
 
-## Suggested provenance block for a hypothesis (to settle in Issue 113)
+## Provenance block of a hypothesis (settled by Issue 113)
 
 `{"future_work_row": "<basename>:<fw_id>", "handoff": "<basename>_uncovered_futurework.json",
 "schema_version": 1, "status": "...", "front_layer": 1, "confidence": "low",
-"confidence_reasons": ["unchecked_papers"]}`
+"confidence_reasons": ["unchecked_papers"], "covering_citekey": "", "covering_quote": ""}`
+
+The values other than `covering_quote` are copied from the row, never typed. `covering_quote` is the verbatim sentence of
+`covering_citekey` in `contributions.json`, required for a `partially-covered` item. The register schema is
+in `design-hypothesis/references/hypothesis-protocol.md`, section 4. The block adds no field to this file's
+schema, so `handoff_schema_version` does not change.
 
 ## Producing the files, in order
 

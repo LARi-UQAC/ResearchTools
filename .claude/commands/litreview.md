@@ -15,7 +15,8 @@ Pass ONLY the topic and any output target (file, section, language). Do NOT rest
 summarize, or reduce the agent's pipeline: the agent executes its full contractual
 pipeline (Steps 0-17) as defined in .claude/agents/scopus-researcher.md, including the
 mandatory skills extract-statistic, extract-futureworks and deliberation, the PRISMA
-diagram, gap map, coverage and Pareto matrices, hypotheses and traceability matrix,
+diagram, gap map, coverage and Pareto matrices, the research map (contributions-map, Step 9e),
+the typed hypothesis register (design-hypothesis, Steps 10 and 10c) and traceability matrix,
 ending with the Step 16 checklist.
 
 The agent WILL pause at Step 1a (Scopus.AI manual checkpoint) with status

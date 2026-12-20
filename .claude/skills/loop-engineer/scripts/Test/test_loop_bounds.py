@@ -395,19 +395,29 @@ class TestRound5Lock(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state.json"
             lb.save_state(path, "main", fresh_state(max_rounds=999))
+            # Measured 2026-12-19: this test failed twice in a row under an 18-suite parallel run with
+            # PermissionError [WinError 5] on os.replace. A lock that waits past lock_timeout_s lets its
+            # caller proceed unlocked (R11), and the bare save_state below tries the replace once. The
+            # production callers pass the config and so retry; the test now does the same, and waits
+            # long enough for the lock that a loaded machine does not turn the wait into a lost count.
+            patient = dict(self.LOCK_CONFIG, lock_timeout_s={"value": 60, "provenance": "test fixture"})
+            unheld = []
 
             def work():
                 for _ in range(5):
-                    with lb.state_lock(path, self.LOCK_CONFIG):
+                    with lb.state_lock(path, patient) as held:
+                        if not held:
+                            unheld.append(threading.get_ident())
                         state = lb.load_state(path, "main")
                         lb.record_invocation(state, "code-review")
-                        lb.save_state(path, "main", state)
+                        lb.save_state(path, "main", state, patient)
 
             threads = [threading.Thread(target=work) for _ in range(8)]
             for thread in threads:
                 thread.start()
             for thread in threads:
                 thread.join()
+            self.assertEqual(unheld, [], "a writer proceeded without the lock, so a lost count is possible")
             self.assertEqual(lb.load_state(path, "main")["invocations"]["code-review"], 40)
 
     def test_a_stale_lock_is_reclaimed_and_a_live_one_times_out_unheld(self):

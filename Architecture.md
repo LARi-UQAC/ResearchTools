@@ -94,6 +94,7 @@ graph TD
     s13["professor-expertise-finder<br/>table.py · score.py · selections.py"]
     s14["wp-portfolio-sync<br/>cihr_cv.py · render.py · push_wp.py"]
     s17["contributions-map<br/>merge_inputs.py · coverage.py · axes.py · render_map.py · rank_uncovered.py"]
+    s18["design-hypothesis<br/>validate_register.py (register and hand-off check)"]
   end
 
   subgraph EXT["External APIs / models"]
@@ -134,6 +135,9 @@ graph TD
   a11 --> s1 & s2 & s3 & s4 & s5 & s7
   a11 --> s17
   s17 -.->|"reads its outputs"| s7
+  a6 --> s18
+  a11 --> s18
+  s18 -.->|"reads its hand-off"| s17
   s17 --> s6
   a7 --> s1 & s2 & s4 & s11
   a8 --> s1 & s3 & s11
@@ -190,7 +194,9 @@ by the `active_profile:` line in [.claude/CLAUDE.md](CLAUDE.md), written by
 `install.ps1 -Profile <name>`. Wired consumer today: [scopus-researcher](agents/scopus-researcher.md)
 reads `scopus.subject_areas` / `scopus.exclude_areas` (query clauses),
 `scopus.relevance_signals` / `off_topic_flag` (Step 3a topical-relevance check), and
-`framework_default` (synthesis framework). The remaining fields (`author`, `stats_profile`,
+`framework_default` (synthesis framework); [design-hypothesis](skills/design-hypothesis) reads the
+selector to pick its domain profile (engineering default, cosmetic, else the generic core). The
+remaining fields (`author`, `stats_profile`,
 `course_context`, `language`) are schema-ready for the other agents. Spec and fallback
 rules: [profiles/README.md](../profiles/README.md).
 

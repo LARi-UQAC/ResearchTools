@@ -87,7 +87,8 @@ published framework does X" is worth far more when it is set against what every
 paper in the corpus says it does. The `contributions.json` of this mode is also the second input of
 the [contributions-map](../contributions-map/SKILL.md) skill, which sets each future work stated by
 [extract-futureworks](../extract-futureworks/SKILL.md) against the later contributions to find the
-future works that remain open.
+future works that remain open. The [design-hypothesis](../design-hypothesis/SKILL.md) skill reads the
+same file, read only, to quote verbatim the sentence that already covers part of a future work.
 
 ## Usage
 

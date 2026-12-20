@@ -179,6 +179,17 @@ facie evidence of an emerging theme or of an ontology blind spot in the original
 Arbitrate every flag: covered by the merge (Step 9), or exclusion justified in the CHANGELOG.
 Never silent.
 
+### Step 5c — Re-map the merged corpus (contributions-map)
+Run only when the baseline review left `<basename>_uncovered_futurework.json` in its `out/`
+(written by scopus-researcher Step 9e). A delta paper is later than the baseline papers, so it can
+cover a future work that was open: the delta alone cannot show that. Read
+`.claude/skills/contributions-map/SKILL.md` and re-run it on the baseline corpus future-works table
+plus the delta rows, and on the baseline plus delta `contributions.json` (both from Step 5, mine
+mode). Judge the candidate pairs as scopus-researcher Step 9e does and write the files under the
+dated basename `<basename>_up_YYYYMMDD`, never over the baseline files. List the future works newly
+covered, newly open, and those whose status or confidence changed. Baseline hand-off absent: write
+`[MAP SKIPPED: baseline map absent]` and continue.
+
 ### Step 6 — Preemption / sufficiency deliberation (MANDATORY)
 This is the core judgment. For each new paper against each existing gap `G` and hypothesis `H`,
 classify: **closes the gap**, **preempts the hypothesis / planned contribution**, **strengthens
@@ -188,6 +199,12 @@ Gemini↔Copilot, with the local model as the fallback) on the question *"Given 
 papers, is the review's stated contribution still novel, or is any gap/hypothesis now preempted?"*
 Read `.claude/skills/deliberation/SKILL.md`; append a `## Deliberation Log`. Degrade only if no
 second reviewer works (log the unavailable reviewers; do not abort).
+
+When the baseline carries a register `<basename>_hypotheses.register.json` (design-hypothesis
+skill), run its read-only mode `recheck`: every record bound to a future work that Step 5c shows as newly
+covered is classified `possibly-preempted` and enters the evidence file beside the gaps, with the covering sentence
+verbatim. A record whose bound future work is still open is `unchanged`. A hypothesis is never
+rewritten at this step.
 
 The question travels WITH its context: the full statements of every `G*` and `H*`, the contribution
 sentences of each new paper (Step 5), and the review's own claims they are compared with. Pipe that
@@ -227,7 +244,9 @@ insert every change wrapped in `\added{...}`:
 - new rows in the comparative table (and per-hypothesis tables);
 - re-evaluated gap map / coverage matrix / Pareto matrix cells (mark any gap now flagged
   "possibly preempted");
-- new future-works rows from the delta mining;
+- new future-works rows from the delta mining, and the open future works re-mapped in Step 5c;
+- register records flagged `possibly-preempted` (a flag in the CHANGELOG and the REVIEW REQUIRED block:
+  the register file is not rewritten, an unattended run never rewrites a hypothesis);
 - the Step 8 synthesis paragraph in the literature body;
 - contribution/traceability updates, including any hypothesis marked "to revise" (unattended:
   flag only, do not rewrite).
@@ -252,6 +271,7 @@ this block is the handoff to the human finalize pass.
 [ ] FW1 — extract-futureworks mine run on the delta (Step 5); contributions + future-works rows extracted
 [ ] ST1 — extract-statistic mine run on the delta (Step 5); corpus-stats rows extracted (abstract-level fallback logged if PDFs missing)
 [ ] CIT1 — extract-contributions mine run on the delta (Step 5); each new paper's own contribution sentences extracted and used to ground its Step 8 synthesis citation (abstract-level fallback logged as [CIT FULLTEXT-MISSING] / [CIT NO-CONTRIBUTION-STATED])
+[ ] MAP1 — Re-map run (Step 5c, contributions-map) on the baseline plus delta: newly covered and newly open future works listed, register records bound to a newly covered future work flagged possibly-preempted in Step 6; or `[MAP SKIPPED: baseline map absent]`
 [ ] TC1 — Terminology coverage gate run on the delta (Step 5b): dominant delta terms cross-checked against the review .tex; every [CORPUS TERM NOT COVERED] flag arbitrated (merged or justified in CHANGELOG)
 [ ] PE1 — Preemption deliberation run (Step 6): each new paper x each G*/H* classified; ## Deliberation Log appended (or both keys absent, logged)
 [ ] QE1 — Quantitative score computed (Step 7): contribution-still-novel x/5 + per-gap preemption-risk
@@ -263,7 +283,8 @@ this block is the handoff to the human finalize pass.
 ```
 
 Do not mark the update complete if any mandatory item is ✗. FW1, ST1, CIT1, TC1, PE1, QE1 are
-MANDATORY (the same rule as scopus-researcher's mining + deliberation gates). SA1 may be "skipped
+MANDATORY (the same rule as scopus-researcher's mining + deliberation gates). MAP1 may be checked with
+`[MAP SKIPPED: baseline map absent]`, never silently skipped. SA1 may be "skipped
 by user"/"skipped (unattended)"; CS1 "MCP unavailable"; PE1 degraded only when both deliberation
 keys are absent — each must be logged.
 

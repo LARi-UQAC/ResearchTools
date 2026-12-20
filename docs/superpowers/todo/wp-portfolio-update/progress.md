@@ -22,7 +22,28 @@ writes `audit.md` only.
 - [x] audit: F7 Low - publish truthiness differed between layers (a quoted "false" read as published by the scan). Fixed: one bool-strict _publishes helper, checked at load too.
 - [x] audit: F8 Low - non-string withheld scalars (an unquoted amount) vanished without appearing as exempt. Fixed: scalars coerce to str into the needle set.
 - [x] audit: F9 Low (hygiene kept deliberate): load_dataset's root= takes only dataset_root() results (docstring pinned + test); require_no_leaks discards exempt - callers that REPORT use scan() (docstrings say so, SKILL.md notes the internal-check semantics); describe() helpers added on PrivateValue/Leak so the safe form is the easy form.
-- Review round 2 (tick 2/3 rounds, tokens within 400000): re-ran code+security read of the corrected dataset.py; the reviewer's own claim re-checked against probes (escaped canary, marker typo, nested unknown key) - zero findings. Plan closed at zero surviving findings.
+- Review round 2 (tick 2/3): independent re-read of 548f1661; F1-F9 all verified CLOSED
+  with adversarial probes (marker asymmetry, escaped canaries, published-record
+  consent NOT entering needles, all 20 raise sites echo no value). N5 correction
+  to round 1's trail: 11 of the 12 new tests failed on 48534ee; the 12th
+  (dataset_root override refusal) was already tested at round 1 and is a
+  regression pin, not a new failure.
+- [x] audit: N1 Medium - nested item/scalar shape unvalidated: a non-mapping
+      sources item or a scalar loaded clean then crashed public_projection with
+      a bare AttributeError. Fixed at load (refusal names record/key/index/type,
+      never the value); 2 tests, failed first (AttributeError vs refusal).
+- [x] audit: N2 Low - double-escaped content defeated F3's single unescape;
+      fixed to a bounded fixed-point loop (_UNESCAPE_MAX_PASSES=3, a
+      loop-freedom guard not a data threshold); double-escaped canary test
+      failed first.
+- [x] audit: N3 Low (documented, not code) - YAML 1.1 coerces an unquoted
+      retired.on date to a boolean key and makes the coerced date a needle that
+      can false-positive fail-closed; template now says quote control dates.
+- [x] audit: N4 Low (noted) - nested key validation is one level deep; docstring
+      pinned; no shipped table nests deeper and the projection trims one level
+      below. Plan 2 adds no deeper table.
+- Round 3 (bound 3/3): targeted re-review of the N1/N2 fix hunk in progress
+  (result appended by that round's outcome, below the plan header).
 
 ## plan2.md
 - [ ] 1. validate_record per type

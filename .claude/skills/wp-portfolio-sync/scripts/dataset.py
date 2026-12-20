@@ -33,6 +33,8 @@ import wp_paths
 
 SCHEMA_NAME = "dataset_schema.json"
 DATASET_DIRNAME = "dataset"
+_UNESCAPE_MAX_PASSES = 3  # bound of the fixed-point loop above (R0 exception:
+# a loop-freedom guard, not a threshold; the data threshold is in config)
 # keys of a WITHHELD record whose payload still enters the scan needles
 # (their content is not published by definition); only these three are
 # never needles: the id appears legitimately in leak reports, publish and
@@ -196,13 +198,22 @@ def _check_nested_keys(record, entry_type, schema):
         value = record[key]
         if isinstance(value, list):
             for index, item in enumerate(value):
-                if isinstance(item, dict):
-                    for sub in item:
-                        if sub not in keep:
-                            raise wp_errors.WpRefusal(
-                                "record %r: %s[%d] has unknown key %r (schema %s)"
-                                % (record.get("id"), key, index, sub, entry_type)
-                            )
+                # N1 (R35 round 2): the ITEM's shape is validated too - a
+                # non-mapping item loads clean then crashes the projection
+                # and the renderer with a bare AttributeError naming
+                # nothing. Keys only in the message (record id, field,
+                # index): a scalar item's own text must not echo.
+                if not isinstance(item, dict):
+                    raise wp_errors.WpRefusal(
+                        "record %r: %s[%d] is not a mapping (got %s)"
+                        % (record.get("id"), key, index, type(item).__name__)
+                    )
+                for sub in item:
+                    if sub not in keep:
+                        raise wp_errors.WpRefusal(
+                            "record %r: %s[%d] has unknown key %r (schema %s)"
+                            % (record.get("id"), key, index, sub, entry_type)
+                        )
         elif isinstance(value, dict):
             for sub in value:
                 if sub not in keep:
@@ -210,6 +221,16 @@ def _check_nested_keys(record, entry_type, schema):
                         "record %r: %s has unknown key %r (schema %s)"
                         % (record.get("id"), key, sub, entry_type)
                     )
+        else:
+            # A scalar under a nested key is a refusal here too (N1): it
+            # would pass the whitelist untouched and die deeper. Deeper
+            # nesting of dict sub-values is NOT validated recursively
+            # (N4): no shipped table nests that deep, and the projection's
+            # whitelist trims unknown keys one level below regardless.
+            raise wp_errors.WpRefusal(
+                "record %r: %s must be a list of mappings or a mapping, got %s"
+                % (record.get("id"), key, type(value).__name__)
+            )
 
 
 def _publishes(record, entry_type, schema):
@@ -527,7 +548,15 @@ def _normalize(text, unescape=False):
     renderers escape every data field, so '&amp;' or '&#x27;' inside a
     leaked value must not defeat the match."""
     if unescape:
-        text = _html.unescape(text)
+        # Resolve entities to a FIXED POINT, bounded (N2, R10): a doubly
+        # escaped value (&amp;#x27;) survives one pass and defeats the
+        # match. Widening detection only - false positives stay the safe
+        # direction; the bound keeps a crafted "&amp;amp;" chain finite.
+        for _pass in range(_UNESCAPE_MAX_PASSES):
+            resolved = _html.unescape(text)
+            if resolved == text:
+                break
+            text = resolved
     decomposed = unicodedata.normalize("NFKD", text)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return "".join(ch for ch in stripped.lower() if ch.isalnum())

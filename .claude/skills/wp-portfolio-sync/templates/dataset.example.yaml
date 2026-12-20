@@ -14,7 +14,13 @@
 #               says otherwise - owner decisions 2026-12-20)
 #   private   - map of fields withheld from rendering; true hides the whole
 #               field, a nested map hides selected keys of a mapping/list
-#   retired   - {on: YYYY-MM-DD} set by the retire operation (history is
+#   retired   - {on: "YYYY-MM-DD"} set by the retire operation - QUOTE the
+#               date: an unquoted YYYY-MM-DD parses as a YAML 1.1 boolean key
+#               and a withheld date that equals an innocent published date
+#               false-positives the anti-leak scan (fail-closed, but noisy)
+#               (R35 round 2, N3). Same for consent's date (and never put a
+#               withheld free text equal to a likely-published string).
+#   retired   - {on: "YYYY-MM-DD"} set by the retire operation (history is
 #               data; deleting a record stays a manual file edit)
 #   consent   - recorded WHEN PROVIDED (owner decision 1: never blocking,
 #               never invented): {given: true, date: YYYY-MM-DD, source: ...}

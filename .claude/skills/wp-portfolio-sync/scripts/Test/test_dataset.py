@@ -494,5 +494,50 @@ class TestReviewRound1Fixes(unittest.TestCase):
             with self.assertRaises(wp_errors.WpRefusal):
                 dataset.dataset_root(self.data, override=str(outside))
 
+class TestReviewRound2Fixes(unittest.TestCase):
+    # Written after R35 round 2 (2026-12-20). The first two FAIL on
+    # 548f1661: N1 (a non-mapping nested item loads clean then crashes the
+    # projection with a bare AttributeError; a scalar nested value passes
+    # the whitelist), N2 (double-escaped content still defeats the scan).
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.data = _fixtures.make_data_dir(self._tmp.name, {})
+        self.schema = dataset.load_schema()
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_nested_list_item_not_a_mapping_refused_at_load(self):
+        record = copy.deepcopy(one_of_each_type()["financement"][0])
+        record["sources"] = ["just a string"]
+        write_dataset(self.data, {"financement": [record]})
+        with self.assertRaises(wp_errors.WpRefusal) as ctx:
+            dataset.load_dataset(self.data, self.schema)
+        self.assertIn("sources[0]", str(ctx.exception))
+        self.assertNotIn("just a string", str(ctx.exception))
+
+    def test_scalar_under_nested_key_refused_at_load(self):
+        record = copy.deepcopy(one_of_each_type()["financement"][0])
+        record["sources"] = "hello there"
+        write_dataset(self.data, {"financement": [record]})
+        with self.assertRaises(wp_errors.WpRefusal) as ctx:
+            dataset.load_dataset(self.data, self.schema)
+        self.assertIn("sources", str(ctx.exception))
+
+    def test_double_escaped_canary_detected(self):
+        import html as _html
+
+        canary = "Grant Office Of The hidden-Hand Fund"
+        types = {"implications": [{
+            "id": "committee-double-1", "categorie": "comite", "nom": "C",
+            "role": "Membre", "organisation": "O", "debut": "2022-01",
+            "fin": "2023-01", "description": canary,
+            "private": {"description": True},
+        }]}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        double = "<li>%s</li>" % _html.escape(_html.escape(canary))
+        leaks = dataset.scan_for_leaks({"html": double}, loaded, dataset.scan_minimum())
+        self.assertEqual([lk.record_id for lk in leaks], ["committee-double-1"])
+
 if __name__ == "__main__":
     unittest.main()

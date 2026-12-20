@@ -21,10 +21,8 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field
 
-from map_common import Collect_Node_Tokens, Normalize_Text
+from map_common import Collect_Node_Tokens, Load_Map_Config, Normalize_Text
 
-# AxisClusteringThreshold — Minimum Cosine Similarity To Share One Axis
-AXIS_CLUSTERING_THRESHOLD = 0.5
 
 # FallbackNodeLimit — Largest Corpus The Pure-Python Layout Handles
 FALLBACK_NODE_LIMIT = 1000
@@ -56,7 +54,7 @@ class Layout:
     overlaps: list
 
 
-def Compute_Layout(corpus, coverage):
+def Compute_Layout(corpus, coverage, config=None):
     """Compute The Two-Dimensional Layout For A Corpus And Its Coverage.
 
     The layout is purely concept-based: ``coverage`` is accepted for
@@ -67,7 +65,7 @@ def Compute_Layout(corpus, coverage):
     node_ids = sorted(node_tokens)
     concepts = sorted({token for tokens in node_tokens.values() for token in tokens})
     points = _Compute_Points(node_ids, node_tokens, concepts)
-    axes = _Cluster_Axes(node_ids, node_tokens)
+    axes = _Cluster_Axes(node_ids, node_tokens, (config or Load_Map_Config())["axis_clustering_threshold"])
     overlaps = _Find_Overlaps(axes, node_tokens)
     return Layout(points=points, axes=axes, overlaps=overlaps)
 
@@ -219,7 +217,7 @@ def _Power_Iterate(matrix, iterations=100):
     return [0.0] * size, 0.0
 
 
-def _Cluster_Axes(node_ids, node_tokens):
+def _Cluster_Axes(node_ids, node_tokens, threshold):
     """Group Nodes Into Axes By Cosine Similarity Of Their Concept Vectors."""
     axes = []
     axis_token_sets = []
@@ -227,7 +225,7 @@ def _Cluster_Axes(node_ids, node_tokens):
         node_set = set(node_tokens[node_id])
         placed = False
         for axis_index, axis_tokens in enumerate(axis_token_sets):
-            if _Cosine_Similarity(node_set, axis_tokens) >= AXIS_CLUSTERING_THRESHOLD:
+            if _Cosine_Similarity(node_set, axis_tokens) >= threshold:
                 axes[axis_index].node_ids.append(node_id)
                 axis_token_sets[axis_index] |= node_set
                 placed = True

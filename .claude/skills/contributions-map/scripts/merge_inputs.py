@@ -24,6 +24,7 @@ from map_common import (
     FutureWork,
     Load_Bib_Years,
     Load_Json_File,
+    Load_Map_Config,
     Paper,
 )
 
@@ -127,6 +128,45 @@ def Load_Corpus(future_works_path, contributions_path, bib_path=None):
     return Corpus(papers=papers, future_works=future_works, contributions=contributions)
 
 
+def Load_Future_Works(future_works_path, bib_path=None):
+    """Load Only The Future-Work Rows Of A corpus_futurework.json.
+
+    Purpose: rank the rows of ``extract-futureworks`` (Step 4) before any
+    contribution data exists, with the same row validation as Load_Corpus.
+    Inputs: future_works_path (path), bib_path (optional, year fallback).
+    Outputs: list of FutureWork in file order.
+    Raises: ValueError naming file and field on a bad row or a duplicate
+    fw_id; FileNotFoundError when the file is missing.
+    """
+    future_works_data = Load_Json_File(future_works_path)
+    _Validate_Top_Level(future_works_data, "future_works", future_works_path)
+    bib_years = Load_Bib_Years(bib_path) if bib_path else {}
+    future_works = []
+    seen_future_work_ids = set()
+    for future_work_row in future_works_data.get("future_works", []):
+        _Validate_Row(future_work_row, future_works_path)
+        fw_id = _Read_Text(future_work_row, "fw_id")
+        if fw_id in seen_future_work_ids:
+            raise ValueError(
+                "%s: duplicate future work %s (each fw_id must appear once)"
+                % (Path(future_works_path).name, fw_id or "<unknown>")
+            )
+        seen_future_work_ids.add(fw_id)
+        citekey = _Read_Text(future_work_row, "citekey")
+        future_works.append(
+            FutureWork(
+                fw_id=fw_id,
+                citekey=citekey,
+                year=_Resolve_Year(future_work_row, citekey, future_works_path, bib_years),
+                statement=_Read_Text(future_work_row, "statement"),
+                category=_Read_Text(future_work_row, "category"),
+                effort=_Read_Number(future_work_row, "effort", future_works_path),
+                impact=_Read_Number(future_work_row, "impact", future_works_path),
+            )
+        )
+    return future_works
+
+
 def _Validate_Sentence(sentence, citekey, file_path):
     """Check One Contribution Sentence Row And Normalise Its Text Fields."""
     if not isinstance(sentence, dict):
@@ -216,7 +256,8 @@ def _Read_Number(row, field_name, file_path):
 
     Non-integral numbers are rejected rather than silently truncated.
     Effort and impact follow the extract-futureworks protocol range
-    (1–5, with 0 meaning "not scored" and treated as 1 downstream).
+    (``rating_max`` of the configuration, with 0 meaning "not rated": the
+    ranking lists such a future work apart and never defaults it).
     """
     raw_value = row.get(field_name, 0) or 0
     if isinstance(raw_value, bool):
@@ -236,10 +277,11 @@ def _Read_Number(row, field_name, file_path):
             "%s: field '%s' must be a number, got %r"
             % (Path(file_path).name, field_name, raw_value)
         ) from None
-    if field_name in ("effort", "impact") and not 0 <= number <= 5:
+    rating_max = Load_Map_Config()["rating_max"]
+    if field_name in ("effort", "impact") and not 0 <= number <= rating_max:
         raise ValueError(
-            "%s: field '%s' must be between 0 and 5, got %r"
-            % (Path(file_path).name, field_name, raw_value)
+            "%s: field '%s' must be between 0 and %d, got %r"
+            % (Path(file_path).name, field_name, rating_max, raw_value)
         )
     return number
 

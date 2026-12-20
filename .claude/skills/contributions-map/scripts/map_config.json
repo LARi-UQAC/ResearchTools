@@ -1,0 +1,43 @@
+{
+  "_purpose": "Every threshold and rule value of the contributions-map decisions, with its unit and provenance (R0, R4). Read only through Load_Map_Config in map_common.py; a missing key is an error naming the key and this file (R3).",
+  "coverage_overlap_threshold": {
+    "value": 0.34,
+    "unit": "token Jaccard overlap between a future-work statement and one contribution sentence",
+    "provenance": "chosen in the owner's delivered skill (2026-11). Measured 2026-12-19 on the owner's real corpus (7 papers, 11 future works, the owner's final judgements): thresholds 0.20, 0.25, 0.30, 0.34, 0.40, 0.50 and 0.60 gave identical proposals (2 agreements of 11), 0.10 added a spurious covered. The disagreements come from the unjudgeable gate, not from this value. Not calibrated beyond that: a larger labelled corpus is needed."
+  },
+  "grouping_overlap_threshold": {
+    "value": 0.5,
+    "unit": "token Jaccard overlap above which two future works are one recurrent future work",
+    "provenance": "chosen in the owner's delivered skill (2026-11), never measured"
+  },
+  "axis_clustering_threshold": {
+    "value": 0.5,
+    "unit": "cosine similarity above which a node joins an existing research axis",
+    "provenance": "chosen in the owner's delivered skill (2026-11), never measured"
+  },
+  "recurrence_bonus_per_repeat": {
+    "value": 0.25,
+    "unit": "fraction added to the Pareto score for each additional statement of the same future work",
+    "provenance": "chosen in the owner's delivered skill (2026-11), never measured"
+  },
+  "rating_min": {
+    "value": 1,
+    "unit": "lowest valid effort or impact rating",
+    "provenance": "specified by the extract-futureworks protocol (Step 3, ratings 1 to 5); 0 means not rated"
+  },
+  "rating_max": {
+    "value": 5,
+    "unit": "highest valid effort or impact rating",
+    "provenance": "specified by the extract-futureworks protocol (Step 3, ratings 1 to 5)"
+  },
+  "ranked_statuses": {
+    "value": ["uncovered", "partially-covered"],
+    "unit": "final coverage statuses that count as a remaining (open) future work",
+    "provenance": "specified by Step 9f of scopus-researcher: remaining = uncovered + partially-covered; covered is excluded, unjudgeable is listed apart"
+  },
+  "handoff_schema_version": {
+    "value": 1,
+    "unit": "integer version of the hand-off file read by the hypothesis skill (Issue 113)",
+    "provenance": "chosen 2026-12-19; raise it when a field of references/handoff-contract.md changes meaning or disappears"
+  }
+}

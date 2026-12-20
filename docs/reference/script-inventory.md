@@ -99,17 +99,28 @@ exercise them, set the required environment variables, then dry-run the entry po
 - `contributions-map` skill (added 2026-12-19, owner's package): library modules called in order, no CLI
   driver: `merge_inputs.py` (`Load_Corpus`: the `corpus_futurework.json` of `extract-futureworks` and the
   `contributions.json` of `extract-contributions`, a year missing everywhere is an error naming file and
-  citekey), `coverage.py` (`Match_Coverage`: date-aware candidate status, only a strictly later year
-  covers), `axes.py` (`Compute_Layout`), `render_map.py` (`Write_All_Outputs`: JSON, HTML, `.drawio`, TikZ
+  citekey; `Load_Future_Works`: the rows alone), `coverage.py` (`Match_Coverage`: date-aware candidate
+  status, only a strictly later year covers, evidence kept even for an unjudgeable proposal;
+  `Apply_Judgements`: records the agent's final status, covering paper and reason, refuses an unknown,
+  unreasoned or inconsistent one), `map_config.json` (every threshold and rule value with unit and
+  provenance, read through `Load_Map_Config` in `map_common.py`, a missing key is an error naming key
+  and file), `axes.py` (`Compute_Layout`), `render_map.py` (`Write_All_Outputs`: JSON, HTML, `.drawio`, TikZ
   through `drawio2tikz`), `viewer.py` and its data file `viewer_template.html` (`Build_Interactive_Html`:
   the interactive viewer page, with a static source-sentence table; `Apply_Covering`: re-routes a coverage
   arrow to the covering sentence, `ValueError` naming the future work), `rank_uncovered.py`
-  (`Rank_Uncovered`: Pareto order of the open items and the handoff files), `map_common.py`. Tests, 9 in all (owner cap), each under `scripts/Test/`:
+  (`Rank_Uncovered` and `Rank_Future_Works`: Pareto front layer, then impact / effort times recurrence, open
+  items = uncovered and partially-covered, unrated and unjudgeable listed apart, a confidence per row, the
+  versioned hand-off file of Issue 113; command `rank --fw <corpus_futurework.json> --out <file>`, exit 0, or
+  2 with nothing written, used by `extract-futureworks` Step 4), `map_common.py`. Tests, 9 in all (owner cap), each under `scripts/Test/`:
   `test_merge_inputs.py` proves the year merge and the missing-year error, `test_coverage.py` proves later
-  covers, same year is partial, missing text is unjudgeable, `test_axes.py` proves the layout of two
+  covers, same year is partial, missing text is unjudgeable with its evidence kept, the threshold is read from
+  the configuration (a missing key names key and file), and `Apply_Judgements` accepts a reasoned final
+  status and refuses eight bad judgements, `test_axes.py` proves the layout of two
   concept groups and of a one-node corpus, `test_rank_uncovered.py` proves a recurrent high-impact item
-  ranks first, `test_render_map.py` proves the uncovered marking, the source link and the TikZ conversion.
-  Unverified (R15): a run on a real corpus in this clone, the viewer in a browser.
+  ranks first, the front layers, a partially-covered item ranked, unrated and unjudgeable listed apart, the
+  low confidence of unchecked and frontier items, the versioned hand-off counts, the `rank` command and its
+  refusals, `test_render_map.py` proves the uncovered marking, the source link and the TikZ conversion.
+  Unverified (R15): the viewer in a browser. The pipeline was run once on the owner's real corpus (11 future works, 2026-12-19, by hand, not a test).
 - `extract-contributions` skill: `extract_contributions.py` (the stated contribution of a
   paper, so a citation can be checked against what the article claims rather than against its
   abstract; `--json`, `--only <citekey>` repeatable, `--strict` exits 1 when a paper is silent)

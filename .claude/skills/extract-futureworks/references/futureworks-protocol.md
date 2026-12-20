@@ -144,9 +144,19 @@ One row per (paper, stated future-work item):
 
 ### Step 4 - Pareto 80/20 ranking and the opportunity list
 
-Score each row by a Pareto value (high impact, low effort first; for example `impact / effort` or
-`impact + (6 - effort)`) and sort descending, so the cheapest 20% of work that yields about 80% of the
-impact rises to the top. Build a **research-opportunity list** from the recurring items: a future work
+Rank the rows with the ONE shared rule, never by hand (two formulas gave two different orders):
+
+```
+python ".claude/skills/contributions-map/scripts/rank_uncovered.py" rank --fw "<basename>_corpus_futurework.json" --out "<basename>_ranking.json"
+```
+
+The order is the Pareto front layer (low effort, high impact: layer 1 is beaten by no other row), then
+`impact / effort` times a recurrence multiplier, then `fw_id`. The constants live in
+`contributions-map/scripts/map_config.json` with their provenance. A row with no rating (effort or impact 0)
+comes back in `unrated`, never defaulted: rate it or leave it out of the table. Copy `front_layer`,
+`pareto_score` and `recurrence` of each row into the table and the JSON. The cheap, high-impact rows rise to
+the top, as the Pareto 80/20 habit intends, but no cumulative 80 percent cut is computed or claimed.
+Build a **research-opportunity list** from the recurring items: a future work
 stated by several papers is a high-value, author-declared gap.
 
 ### Output (mode mine)

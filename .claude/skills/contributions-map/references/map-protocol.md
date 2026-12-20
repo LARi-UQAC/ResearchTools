@@ -12,8 +12,8 @@ A future work stated by a paper of year Y is covered only by a
 contribution from a paper of year strictly greater than Y. A contribution
 from the same year is `candidate-partial` at best. The script proposes
 candidate pairs by normalised keyword/category overlap (Jaccard on
-`Normalize_Text`d tokens, threshold `COVERAGE_OVERLAP_THRESHOLD = 0.34`,
-documented in `scripts/coverage.py`); the calling agent judges the
+`Normalize_Text`d tokens, threshold `coverage_overlap_threshold` of `scripts/map_config.json`, 0.34,
+with its provenance and the 2026-12-19 measurement recorded there); the calling agent judges the
 semantic match and decides `covered` / `partially-covered` / `uncovered` /
 `unjudgeable`.
 
@@ -37,25 +37,39 @@ as checked and simply scores 0.0.
 ## Recurrence
 
 Future works group when the Jaccard overlap of their normalised
-statement tokens plus category reaches `GROUPING_OVERLAP_THRESHOLD =
-0.5`, so the same work stated in different words is one group. An empty
+statement tokens plus category reaches `grouping_overlap_threshold` of
+`scripts/map_config.json` (0.5), so the same work stated in different words is one group. An empty
 normalised statement never groups. Every future work keeps its own
 `fw_id` and gets its own coverage row; members of a group share the
 representative's status, so the coverage table and the renders always
 agree. The representative's `effort` / `impact` are used for the
-Pareto score (first seen wins). Recurrence multiplies the Pareto score
-by `1 + 0.25 * (recurrence - 1)`. A future work recurring across several
+Pareto score (first seen wins). Recurrence multiplies the score
+by `1 + recurrence_bonus_per_repeat * (recurrence - 1)` (0.25, configured). A future work recurring across several
 papers weighs more: it is a high-value opportunity, not several
 unrelated gaps.
 
-## Pareto formula
+## Ranking rule (one rule for both methods)
 
-The Pareto value is the existing `extract-futureworks` protocol rule
-(`impact / effort`, Step 4 of `futureworks-protocol.md`), reused here and
-applied only to the uncovered subset: `pareto_score = impact / effort`
-(effort 0 treated as 1), times the recurrence multiplier above. Stable
-sort: score descending, then `fw_id` ascending. Only `uncovered` future
-works are ranked; `unjudgeable` items are listed separately, never ranked.
+`extract-futureworks` Step 4 and this skill rank with the same function
+(`rank_uncovered.py`, command `rank` for the corpus table before coverage
+exists). The open set is the future works whose final status is
+`uncovered` or `partially-covered` (the Step 9f rule). The order is, in turn:
+
+1. the Pareto front layer on (low effort, high impact): layer 1 holds the
+   items no other open item beats on both, layer 2 the items beaten only by
+   layer 1, and so on. A ratio alone cannot do this: impact 1 / effort 1 and
+   impact 5 / effort 5 both give 1;
+2. `impact / effort` times the recurrence multiplier, high first;
+3. `fw_id` ascending, so the same input gives the same file.
+
+A future work with effort or impact 0 is NOT rated: it is listed apart and
+never defaulted (before 2026-12-19 an effort of 0 was silently read as 1). A
+rating outside the configured range is an error naming the future work.
+`unjudgeable` items are listed apart, never ranked. Each ranked row carries a
+confidence: `low` when readable later papers were not all checked, or when no
+later paper exists in the corpus. The label "Pareto 80/20" of the
+`extract-futureworks` protocol is kept for the ordering, but no cumulative 80
+percent cut is claimed.
 
 ## Axis-naming rule
 

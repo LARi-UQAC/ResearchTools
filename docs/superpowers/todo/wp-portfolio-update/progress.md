@@ -162,8 +162,8 @@ writes `audit.md` only.
       doubled retired entries merged into one.
 
 ## plan2.md
-- [ ] 1. validate_record per type
-- [ ] 2. add/update/retire/publish/unpublish (no per-step approval - decision 3)
+- [x] 1. validate_record per type - schema-driven (dataset_schema.json gained date_fields per type + control_dates at top level, shapes as DATA R6, plan 1 guards untouched): id slug, required, per-status required_by_type/required_by_subkey only when the status is known (no cascade), renderer-grammar field dates (loose [/-], month 1-12, fullmatch - a bare match let "2027-12" stop at the "1"), STRICT ISO control dates (the N3 class), nested unknown keys, publish bool-strict. 14 tests green; every message names the field, never the value (canary-not-in asserts).
+- [x] 2. add/update/retire/publish/unpublish (no per-step approval - decision 3) - update_entry.py: apply_operation computes WITHOUT writing (dry-run reports exactly what would land); add validates + refuses reused ids ACROSS types (D-U1 never-reused); update merges partial by id, id pinned; retire sets publish:false + retired:{on} quoted ISO (needs --date full day); (un)publish set the flag; --yes required for a real write, --dry-run proves byte-identical file; --record through contained_path (R24); atomic write, dataset/ created for a first record; exit 0/2/1, --json success report {operation,type,id,result,records} + error_report on refusals. 13 CLI tests green; 27-file suite 295 total OK (plan 1's 44 untouched). Tests found three real bugs first: regex backtracking, missing-parent on first add, stream mixing in the harness.
 - [ ] 3. Dataset adapter + preview source: dataset + rolling window
 - [ ] 4. Mapping validation (D2 regression)
 - [ ] 5. Doc task + inventory + licence headers

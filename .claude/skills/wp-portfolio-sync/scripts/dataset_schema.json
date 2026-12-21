@@ -1,5 +1,5 @@
 {
-  "_provenance": "Field tables of the wp-portfolio-sync dataset (spec D-U1/D-U2, owner decisions 2026-12-20). public_fields mirror exactly what the renderers of scripts/render.py consume (drift guarded by Test/test_dataset.py); control_keys per spec D-U1/D-U2.",
+  "_provenance": "Field tables of the wp-portfolio-sync dataset (spec D-U1/D-U2, owner decisions 2026-12-20). public_fields mirror exactly what the renderers of scripts/render.py consume (drift guarded by Test/test_dataset.py); control_keys per spec D-U1/D-U2. Plan 2 (2026-12-21) added date_fields per type and control_dates at top level (validator shapes as data, R6).",
   "control_keys": [
     "id",
     "publish",
@@ -44,6 +44,10 @@
           ],
           "optional": []
         }
+      },
+      "date_fields": {
+        "debut": "month",
+        "fin": "month-or-blank"
       }
     },
     "phq": {
@@ -69,7 +73,11 @@
       ],
       "status_field": "statut",
       "roll_date_field": "fin",
-      "nested": {}
+      "nested": {},
+      "date_fields": {
+        "debut": "month",
+        "fin": "month-or-blank"
+      }
     },
     "implications": {
       "file": "implications.yaml",
@@ -91,7 +99,11 @@
       ],
       "status_field": "categorie",
       "roll_date_field": "fin",
-      "nested": {}
+      "nested": {},
+      "date_fields": {
+        "debut": "month",
+        "fin": "month-or-blank"
+      }
     },
     "services": {
       "file": "services.yaml",
@@ -145,7 +157,12 @@
           "fin"
         ]
       },
-      "nested": {}
+      "nested": {},
+      "date_fields": {
+        "debut": "month-or-blank",
+        "fin": "month-or-blank",
+        "date": "day-or-blank"
+      }
     },
     "distinctions": {
       "file": "distinctions.yaml",
@@ -182,7 +199,16 @@
           "description"
         ]
       },
-      "nested": {}
+      "nested": {},
+      "date_fields": {
+        "debut": "month-or-blank",
+        "fin": "month-or-blank"
+      }
     }
+  },
+  "control_dates": {
+    "_provenance": "Date-shaped control subfields (spec D-U1/D-U3, plan 2): retired.on and consent.date are full days, quoted in YAML (N3 trail). Shapes are data (R6), the validator reads them.",
+    "retired.on": "day",
+    "consent.date": "day-or-blank"
   }
 }

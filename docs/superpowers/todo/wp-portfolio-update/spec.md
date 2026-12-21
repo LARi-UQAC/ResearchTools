@@ -1,4 +1,10 @@
 # wp-portfolio-sync — recurring update mode: spec
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-20
+-->
 
 Status: owner decisions recorded 2026-12-20 (final section). Baseline: ResearchTools `main` at
 `bfe5d24d74d4262c871cae21663d78ffe8868651`, skill `.claude/skills/wp-portfolio-sync/`

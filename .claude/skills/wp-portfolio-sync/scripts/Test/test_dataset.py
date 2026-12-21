@@ -495,10 +495,16 @@ class TestReviewRound1Fixes(unittest.TestCase):
                 dataset.dataset_root(self.data, override=str(outside))
 
 class TestReviewRound2Fixes(unittest.TestCase):
-    # Written after R35 round 2 (2026-12-20). The first two FAIL on
-    # 548f1661: N1 (a non-mapping nested item loads clean then crashes the
-    # projection with a bare AttributeError; a scalar nested value passes
-    # the whitelist), N2 (double-escaped content still defeats the scan).
+    # Written after R35 round 2 (2026-12-20). All three FAIL on 548f1661:
+    # N1 (a non-mapping nested item loads clean then crashes the projection
+    # with a bare AttributeError; a scalar nested value passes the
+    # whitelist), N2 (double-escaped content still defeats the scan). The
+    # canary below was found VACUOUS by round 3 (2026-12-21, R3-1b): the
+    # original "Grant Office Of The hidden-Hand Fund" is identity under
+    # html.escape, so escaping it twice left plain text the old code
+    # already caught, and its "failed first" claim was false. It was
+    # replaced with the &-bearing value, which measurably fails on
+    # 548f1661 and passes on the fixed-point code.
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -526,7 +532,7 @@ class TestReviewRound2Fixes(unittest.TestCase):
     def test_double_escaped_canary_detected(self):
         import html as _html
 
-        canary = "Grant Office Of The hidden-Hand Fund"
+        canary = "R&D Hidden Hand Fund"
         types = {"implications": [{
             "id": "committee-double-1", "categorie": "comite", "nom": "C",
             "role": "Membre", "organisation": "O", "debut": "2022-01",
@@ -538,6 +544,132 @@ class TestReviewRound2Fixes(unittest.TestCase):
         double = "<li>%s</li>" % _html.escape(_html.escape(canary))
         leaks = dataset.scan_for_leaks({"html": double}, loaded, dataset.scan_minimum())
         self.assertEqual([lk.record_id for lk in leaks], ["committee-double-1"])
+
+class TestReviewRound3Fixes(unittest.TestCase):
+    # Written after R35 round 3 (2026-12-21, finding R3-1a). The N2 fix
+    # widened only the HAYSTACK (fixed-point unescape) while needles stayed
+    # raw, so a withheld value carrying entity-looking text ("Smith &amp;
+    # Jones Award", as the CIHR/XML pipeline and hand-pasted web text can
+    # produce) no longer meets the single-escaped publication: the OLD
+    # (548f1661) single-pass code caught it, 2336c60b misses it. These two
+    # tests FAIL on 2336c60b (the regression pin) and pass once the scan
+    # searches the needle's resolved form alongside its raw form.
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.data = _fixtures.make_data_dir(self._tmp.name, {})
+        self.schema = dataset.load_schema()
+        self.addCleanup(self._tmp.cleanup)
+
+    def _scan_single_escaped(self, canary, record_id):
+        import html as _html
+
+        types = {"implications": [{
+            "id": record_id, "categorie": "comite", "nom": "C",
+            "role": "Membre", "organisation": "O", "debut": "2022-01",
+            "fin": "2023-01", "description": canary,
+            "private": {"description": True},
+        }]}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        rendered = "<li>%s</li>" % _html.escape(canary)
+        return dataset.scan_for_leaks({"html": rendered}, loaded, dataset.scan_minimum())
+
+    def test_needle_with_amp_entity_text_single_escape_detected(self):
+        leaks = self._scan_single_escaped("Smith &amp; Jones Award", "committee-ent-1")
+        self.assertEqual([lk.record_id for lk in leaks], ["committee-ent-1"])
+
+    def test_needle_with_apos_entity_text_single_escape_detected(self):
+        leaks = self._scan_single_escaped("O&apos;Brien Chair", "committee-ent-2")
+        self.assertEqual([lk.record_id for lk in leaks], ["committee-ent-2"])
+
+    def test_underminimum_residue_caught_at_shallow_depth(self):
+        # Round-4 review (finding F1): the R4-1 minimum guard suppressed the
+        # value's resolved fold ("&amp; Lab" -> "lab" < 6), but the FIXED-POINT
+        # haystack resolves the escaped publication past the raw fold shape
+        # too, so neither form met it and the leak passed - a miss against
+        # 548f1661. Depth-symmetric matching fixes it: the withheld value is
+        # compared at every normalisation depth against the text at every
+        # depth, so the shallow occurrence of "&amp; Lab" (raw and
+        # single-escaped) is caught while the under-minimum residue "lab"
+        # still never accuses innocent text. Fails on the guard version
+        # (leaks == []) and on 548f1661 for some shapes; green with the fix.
+        leaks = self._scan_single_escaped("&amp; Lab", "committee-f1-1")
+        self.assertEqual([lk.record_id for lk in leaks], ["committee-f1-1"])
+
+    def test_symbol_only_value_detects_verbatim_display_not_residue(self):
+        # "&amp;amp;" displayed VERBATIM (single-escaped publication) is the
+        # withheld string itself - a real leak, not residue noise. The
+        # innocent page sharing no alphanumerics stays clean (the old "" /
+        # "lab" accusation class R4-1 was written for).
+        leaks = self._scan_single_escaped("&amp;amp;", "committee-f1-2")
+        self.assertEqual([lk.record_id for lk in leaks], ["committee-f1-2"])
+        import html as _html
+        types = {"implications": [{
+            "id": "committee-f1-3", "categorie": "comite", "nom": "C",
+            "role": "Membre", "organisation": "O", "debut": "2022-01",
+            "fin": "2023-01", "description": "&amp; Lab",
+            "private": {"description": True},
+        }]}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        leaks = dataset.scan_for_leaks(
+            {"page": "Annual Clinical laboratory report 2023"},
+            loaded, dataset.scan_minimum())
+        self.assertEqual([lk.record_id for lk in leaks], [])
+
+    def test_shared_fold_reports_every_owning_record(self):
+        # Round-4 review (finding F2): two withheld values that normalise to
+        # a SHARED fold made needles.setdefault keep only the FIRST owner, so
+        # a real leak was attributed to (and masked behind) whichever record
+        # loaded first - order-dependent misdirection. Here the plain value B
+        # loads first, so its fold claims the shared shape and A's
+        # single-escaped publication is reported as B, never as A. After the
+        # fix every owner of a matching fold is reported (a conservative
+        # superset: at fold level the two values are indistinguishable).
+        import html as _html
+        types = {"implications": [
+            {"id": "committee-f2-b", "categorie": "comite", "nom": "C",
+             "role": "Membre", "organisation": "O", "debut": "2022-01",
+             "fin": "2023-01", "description": "Smith Jones Award",
+             "private": {"description": True}},
+            {"id": "committee-f2-a", "categorie": "comite", "nom": "C",
+             "role": "Membre", "organisation": "O", "debut": "2022-01",
+             "fin": "2023-01", "description": "Smith &amp; Jones Award",
+             "private": {"description": True}},
+        ]}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        hay = "<li>%s</li>" % _html.escape("Smith &amp; Jones Award")
+        leaks = dataset.scan_for_leaks({"page": hay}, loaded, dataset.scan_minimum())
+        self.assertIn("committee-f2-a", [lk.record_id for lk in leaks])
+    def test_resolved_form_at_or_above_minimum_still_detected(self):
+        # The guard must not undo R3-1a: Smith &amp; Jones resolves to
+        # "smith jones" (folded "smithjones", 10 >= 6), still detected.
+        leaks = self._scan_single_escaped("Smith &amp; Jones Award", "committee-ent-3")
+        self.assertEqual([lk.record_id for lk in leaks], ["committee-ent-3"])
+
+    def test_both_forms_matching_same_location_report_once(self):
+        # Both needle forms (raw + entity-resolved) of ONE withheld value
+        # matching ONE location must yield ONE Leak, not two rows for the
+        # same record/field/location. Real construction: the withheld
+        # "Smith &amp; Jones Award" (entity text as data, R3-1a) meets the
+        # raw form in an innocent-looking "Smith Amp Jones" span and the
+        # resolved form in the single-escaped publication, in one text.
+        import html as _html
+        canary = "Smith &amp; Jones Award"
+        types = {"implications": [{
+            "id": "committee-mix-1", "categorie": "comite", "nom": "C",
+            "role": "Membre", "organisation": "O", "debut": "2022-01",
+            "fin": "2023-01", "description": canary,
+            "private": {"description": True},
+        }]}
+        write_dataset(self.data, types)
+        loaded = dataset.load_dataset(self.data, self.schema)
+        hay = "<li>%s</li><p>Smith Amp Jones Award was there.</p>" % _html.escape(canary)
+        leaks = dataset.scan_for_leaks({"page": hay}, loaded, dataset.scan_minimum())
+        self.assertEqual([(lk.record_id, lk.location) for lk in leaks],
+                         [("committee-mix-1", "page")])
 
 if __name__ == "__main__":
     unittest.main()

@@ -541,12 +541,18 @@ def scan_minimum(config_path=None):
     return value
 
 
-def _normalize(text, unescape=False):
+def _fold(text):
     """case-fold, strip accents, drop everything but letters and digits -
-    the shape a withheld value is searched in (spec D-U2 depth 2). With
-    unescape (haystack side only), HTML entities resolve FIRST (F3): the
-    renderers escape every data field, so '&amp;' or '&#x27;' inside a
-    leaked value must not defeat the match."""
+    the shape a value is searched in (spec D-U2 depth 2)."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return "".join(ch for ch in stripped.lower() if ch.isalnum())
+
+
+def _normalize(text, unescape=False):
+    """Fold at depth 0, or (unescape) at the FULL entity-resolution depth
+    (F3, N2): a bounded fixed point, so &amp; or &#x27; inside a leaked
+    value never defeat the match whoever escaped it."""
     if unescape:
         # Resolve entities to a FIXED POINT, bounded (N2, R10): a doubly
         # escaped value (&amp;#x27;) survives one pass and defeats the
@@ -557,18 +563,43 @@ def _normalize(text, unescape=False):
             if resolved == text:
                 break
             text = resolved
-    decomposed = unicodedata.normalize("NFKD", text)
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return "".join(ch for ch in stripped.lower() if ch.isalnum())
+    return _fold(text)
+
+
+def _fold_ladder(text):
+    """Every entity-resolution depth of a text, as folds (round-4 review,
+    findings F1/F2): depth 0 is the raw fold, each further pass resolves one
+    more escape level, to the bounded fixed point (R10, so the ladder is
+    finite and a crafted "&amp;amp;" chain stops). Matching any depth of a
+    withheld value against any depth of a page is what makes the needle and
+    the haystack MEET at the renderer's actual escape depth, whichever
+    depth each side carries - a raw-fold-only needle can never meet a
+    fully-resolved haystack (the fold lost its '&' to the alphabet), and an
+    over-resolved needle matches residues that are not the value."""
+    ladder = [_fold(text)]
+    for _pass in range(_UNESCAPE_MAX_PASSES):
+        resolved = _html.unescape(text)
+        if resolved == text:
+            break
+        text = resolved
+        ladder.append(_fold(text))
+    return ladder
 
 
 def scan(texts, datasets, minimum, schema=None):
     """
     --------------------------------------------------------------------------
     Purpose:
-        Search every withheld value in the given texts, normalised both
-        ways (entities resolved on the text side, F3). Values shorter than
-        minimum are exempt from the search but reported.
+        Search every withheld value in the given texts by DEPTH-SYMMETRIC
+        matching (R35 round 3 R3-1a, round 4 F1/F2): a withheld value and a
+        text are each reduced to every entity-resolution depth (a bounded
+        fixed point, F3/N2/R10), and a value matches a text when ANY depth
+        of the value is a fold of ANY depth of the text. This is what makes
+        the two MEET at the renderer's real escape depth, whichever side
+        carries the entity markup. A fold shorter than minimum never enters
+        the search (a deep fold can shrink to a residue like "" or "lab");
+        a value whose folds are ALL below minimum is exempt, reported not
+        silent (R8).
     Inputs:
         texts (dict[str, str]): name -> text (rendered HTML, preview text,
             JSON report; the name appears in a Leak as location).
@@ -583,19 +614,38 @@ def scan(texts, datasets, minimum, schema=None):
             malformed dataset fails closed before any comparison).
     --------------------------------------------------------------------------
     """
-    needles = {}
+    needles = {}  # fold -> list of withheld values sharing it (F2)
     result = ScanResult(leaks=[], exempt=[])
     for item in private_values(datasets, schema):
-        normalized = _normalize(item.value)
-        if len(normalized) < minimum:
+        # A withheld value is searched at EVERY entity-resolution depth of
+        # its own text (R35 round 3, R3-1a, and the round-4 re-review,
+        # findings F1/F2): each ladder fold holds the value as it displays
+        # after that many escape levels resolved, so needle and haystack
+        # meet at the renderer's real depth whether the withheld text
+        # carries entity markup or not. Only folds clearing the minimum
+        # enter the SEARCH (a deeper fold can shrink to a residue like ""
+        # or "lab" that is not the value anymore); a value whose folds ALL
+        # stay below the minimum is exempt - reported, never silent (R8).
+        searchable = [f for f in _fold_ladder(item.value) if len(f) >= minimum]
+        if not searchable:
             result.exempt.append(item)
-        else:
-            needles.setdefault(normalized, item)
-    normalized_texts = {name: _normalize(body, unescape=True) for name, body in texts.items()}
-    for normalized, item in needles.items():
-        for name, hay in normalized_texts.items():
-            if normalized in hay:
-                result.leaks.append(Leak(record_id=item.record_id, field=item.field, location=name))
+            continue
+        for fold in searchable:
+            owners = needles.setdefault(fold, [])
+            if item not in owners:
+                owners.append(item)
+    haystacks = {name: _fold_ladder(body) for name, body in texts.items()}
+    reported = set()  # one Leak per (record, field, location): two folds,
+    # or two records sharing a fold, hitting one location never duplicate a
+    # row nor collapse distinct values (they differ by field path).
+    for fold, items in needles.items():
+        for name, lads in haystacks.items():
+            if any(fold in lad for lad in lads):
+                for item in items:
+                    key = (item.record_id, item.field, name)
+                    if key not in reported:
+                        reported.add(key)
+                        result.leaks.append(Leak(record_id=item.record_id, field=item.field, location=name))
     return result
 
 

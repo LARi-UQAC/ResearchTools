@@ -1,5 +1,5 @@
 {
-  "_provenance": "Field tables of the wp-portfolio-sync dataset (spec D-U1/D-U2, owner decisions 2026-12-20). public_fields mirror exactly what the renderers of scripts/render.py consume (drift guarded by Test/test_dataset.py); control_keys per spec D-U1/D-U2. Plan 2 (2026-12-21) added date_fields per type and control_dates at top level (validator shapes as data, R6).",
+  "_provenance": "Field tables of the wp-portfolio-sync dataset (spec D-U1/D-U2, owner decisions 2026-12-20). public_fields mirror exactly what the renderers of scripts/render.py consume (drift guarded by Test/test_dataset.py); control_keys per spec D-U1/D-U2. Plan 2 (2026-12-21) added date_fields per type, control_dates at top level, and renderer_keys per type (the exact keys the renderers of render.py read from one item - the dataset adapter refuses an item missing or withholding one; drift guarded by test_render.py).",
   "control_keys": [
     "id",
     "publish",
@@ -48,7 +48,16 @@
       "date_fields": {
         "debut": "month",
         "fin": "month-or-blank"
-      }
+      },
+      "renderer_keys": [
+        "titre",
+        "debut",
+        "fin",
+        "role",
+        "statut",
+        "sources",
+        "cochercheurs"
+      ]
     },
     "phq": {
       "file": "phq.yaml",
@@ -77,7 +86,8 @@
       "date_fields": {
         "debut": "month",
         "fin": "month-or-blank"
-      }
+      },
+      "renderer_keys": []
     },
     "implications": {
       "file": "implications.yaml",
@@ -103,7 +113,16 @@
       "date_fields": {
         "debut": "month",
         "fin": "month-or-blank"
-      }
+      },
+      "renderer_keys": [
+        "categorie",
+        "nom",
+        "role",
+        "organisation",
+        "debut",
+        "fin",
+        "description"
+      ]
     },
     "services": {
       "file": "services.yaml",
@@ -162,6 +181,31 @@
         "debut": "month-or-blank",
         "fin": "month-or-blank",
         "date": "day-or-blank"
+      },
+      "renderer_keys": [
+        "type"
+      ],
+      "renderer_keys_by_type": {
+        "media": [
+          "sujet",
+          "diffuseur",
+          "chaine",
+          "date"
+        ],
+        "entreprise": [
+          "organisation",
+          "role",
+          "debut",
+          "fin",
+          "resultat",
+          "retombees"
+        ],
+        "evenement": [
+          "nom",
+          "role",
+          "debut",
+          "fin"
+        ]
       }
     },
     "distinctions": {
@@ -203,6 +247,23 @@
       "date_fields": {
         "debut": "month-or-blank",
         "fin": "month-or-blank"
+      },
+      "renderer_keys": [
+        "subkey"
+      ],
+      "renderer_keys_by_subkey": {
+        "prix": [
+          "nom",
+          "organisation",
+          "debut",
+          "fin",
+          "montant",
+          "description"
+        ],
+        "contributions_cles": [
+          "titre",
+          "description"
+        ]
       }
     }
   },

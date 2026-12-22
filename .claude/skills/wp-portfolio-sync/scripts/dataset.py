@@ -17,6 +17,7 @@ withdraws or asserts anything about consent.
 """
 from __future__ import annotations
 
+import hashlib
 import html as _html
 import json
 import re
@@ -586,6 +587,51 @@ def _fold_ladder(text):
     return ladder
 
 
+
+def _type_of(datasets, record_id):
+    """The dataset type holding one record id (ids are unique across
+    types, D-U1). None when absent (cannot happen for scan's own items)."""
+    for entry_type, records in datasets.items():
+        for record in records:
+            if str(record.get("id")) == record_id:
+                return entry_type
+    return None
+
+
+def _public_colliding_folds(datasets, schema):
+    """Triples (type, field path with indices stripped, fold) of every
+    value the PUBLIC projection legitimately carries. scan() exempts a
+    withheld value from the SEARCH when a published record of the same
+    type carries the same value at the same field path: its appearance in
+    the text is then structurally indistinguishable from its legitimate
+    presence (enum words like "comite", repeated dates), and a text
+    search proves nothing about it there - confidentiality rests on the
+    projection (depth 1, the structural guarantee) while the scan keeps
+    its teeth for everything DISTINCTIVE: amounts, file numbers, names,
+    free text. Exempt means REPORTED exempt, never silent (R8)."""
+    folds = set()
+    for entry_type, records in datasets.items():
+        for record in records:
+            projected = public_projection(record, entry_type, schema)
+            if projected is None:
+                continue
+            stack = [(value, key) for key, value in projected.items()]
+            while stack:
+                value, path = stack.pop()
+                if isinstance(value, dict):
+                    stack.extend((sub, "%s.%s" % (path, key)) for key, sub in value.items())
+                elif isinstance(value, list):
+                    stack.extend((item, "%s[%d]" % (path, index))
+                                 for index, item in enumerate(value))
+                elif isinstance(value, bool) or value is None:
+                    continue
+                else:
+                    text = value if isinstance(value, str) else str(value)
+                    if text.strip():
+                        folds.add((entry_type, re.sub(r"\[\d+\]", "", path), _fold(text)))
+    return folds
+
+
 def scan(texts, datasets, minimum, schema=None):
     """
     --------------------------------------------------------------------------
@@ -599,7 +645,9 @@ def scan(texts, datasets, minimum, schema=None):
         carries the entity markup. A fold shorter than minimum never enters
         the search (a deep fold can shrink to a residue like "" or "lab");
         a value whose folds are ALL below minimum is exempt, reported not
-        silent (R8).
+        silent (R8); so is a value a published record of the same type
+        carries at the same field path - indistinguishable by text, the
+        projection is its guarantee (see _public_colliding_folds).
     Inputs:
         texts (dict[str, str]): name -> text (rendered HTML, preview text,
             JSON report; the name appears in a Leak as location).
@@ -615,6 +663,7 @@ def scan(texts, datasets, minimum, schema=None):
     --------------------------------------------------------------------------
     """
     needles = {}  # fold -> list of withheld values sharing it (F2)
+    collisions = _public_colliding_folds(datasets, schema)
     result = ScanResult(leaks=[], exempt=[])
     for item in private_values(datasets, schema):
         # A withheld value is searched at EVERY entity-resolution depth of
@@ -630,6 +679,12 @@ def scan(texts, datasets, minimum, schema=None):
         if not searchable:
             result.exempt.append(item)
             continue
+        if collisions:
+            record_type = _type_of(datasets, item.record_id)
+            bare_field = re.sub(r"\[\d+\]", "", item.field)
+            if all((record_type, bare_field, fold) in collisions for fold in searchable):
+                result.exempt.append(item)
+                continue
         for fold in searchable:
             owners = needles.setdefault(fold, [])
             if item not in owners:
@@ -695,3 +750,194 @@ def require_no_leaks(texts, datasets, minimum, schema=None):
         raise wp_errors.WpRefusal(
             "withheld data appeared in output (refusing, values never echoed): %s" % detail
         )
+
+
+# ---------------------------------------------------------------- plan 3
+# The consent SIGNAL (D-U5/owner decision 1: never blocking), the block
+# hash and the push baseline state file (D-U6). Nothing here refuses over
+# consent and nothing here talks to WordPress.
+
+STATE_FILENAME = "state.json"
+
+_CONSENT_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+
+
+def _private_field_count(markers) -> int:
+    """Count the leaves of one private marker mapping: a bare True is
+    one field, a nested mapping counts its marked leaves (the same shape
+    _collect_marked walks for the scan - one field per withheld path)."""
+    if markers is True:
+        return 1
+    if isinstance(markers, dict):
+        return sum(_private_field_count(sub) for sub in markers.values())
+    return 0
+
+
+def confidentiality_counts(datasets, schema=None):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Count the dataset's confidentiality controls for the after-the-fact
+        report (plan 5, owner decision 3: "withheld-record and private-field
+        COUNTS"). Numbers only: a count discloses no field name, no id and
+        no value, so it is safe where D-U2 bars anything else (the shared-
+        value scan exemption can never inflate or deflate these numbers -
+        they are read from the records, not from a text search).
+    Inputs:
+        datasets (dict[str, list[dict]]): from load_dataset.
+        schema (dict or None): from load_schema; loaded when omitted.
+    Outputs:
+        {"records": int, "fields": int}: records = publish:false records
+        across every type (structurally withheld, D-U2); fields = private
+        marker leaves of PUBLISHED records (a withheld record's private
+        markers add nothing - the whole record is already counted).
+    Raises:
+        wp_errors.WpRefusal: from the shared publish/marker contracts
+        (load_dataset has already checked these).
+    --------------------------------------------------------------------------
+    """
+    schema = schema or load_schema()
+    records = fields = 0
+    for entry_type, table in datasets.items():
+        for record in table:
+            if not _publishes(record, entry_type, schema):
+                records += 1
+                continue
+            _check_private_markers(record, schema)
+            for marker in (record.get("private") or {}).values():
+                fields += _private_field_count(marker)
+    return {"records": records, "fields": fields}
+
+def consent_signal(datasets, schema=None):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        List the PUBLISHED phq records whose consent block is not complete
+        AS RECORDED (given true + an ISO date + a non-empty source, spec
+        D-U5). This is a SIGNAL, never a gate (owner decision 1,
+        2026-12-20): a listed id never refuses a push, never withdraws a
+        record, never delays it, and no message derived from this list may
+        assert that consent is ABSENT - the tool cannot know. A complete
+        block clears the signal; an incomplete one is stored verbatim and
+        judged as recorded, never rewritten or invented here.
+    Inputs:
+        datasets (dict[str, list[dict]]): from load_dataset.
+        schema (dict or None): from load_schema; loaded when omitted.
+    Outputs:
+        ids (list[str]): phq record ids, file order. Only publish:true
+        records appear - a withheld record reaches no page, so the signal
+        has nothing to watch (publish itself is the owner's gate).
+    Raises:
+        wp_errors.WpRefusal: from the shared publish/marker contracts
+        (load_dataset has already checked these; a hand-built dict is
+        refused the same way every other layer refuses it).
+    --------------------------------------------------------------------------
+    """
+    schema = schema or load_schema()
+    ids = []
+    for record in datasets.get("phq", []):
+        if not _publishes(record, "phq", schema):
+            continue
+        consent = record.get("consent")
+        if (isinstance(consent, dict)
+                and consent.get("given") is True
+                and isinstance(consent.get("date"), str)
+                and _CONSENT_DAY_RE.match(consent["date"])
+                and isinstance(consent.get("source"), str)
+                and consent["source"].strip()):
+            continue
+        ids.append(str(record.get("id")))
+    return ids
+
+
+def block_hash(html_text):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Hash one rendered/withdrawn marker block for the drift baseline
+        (spec D-U6). Normalised exactly like push_wp.normalize_block
+        (CRLF -> LF, stripped) so a line-ending difference is never
+        reported as a hand edit; the hash is the identity of the block,
+        the block's content stays on the page.
+    Inputs:
+        html_text (str or None): the block's inner HTML.
+    Outputs:
+        digest (str): sha256 hexdigest (64 chars).
+    --------------------------------------------------------------------------
+    """
+    normalised = (html_text or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(normalised.encode("utf-8")).hexdigest()
+
+
+def _state_file(data_dir):
+    """The baseline file path, beside the type files (the loader globs
+    *.yaml only, so state.json stays invisible to it, verified 2026-12-22)."""
+    return dataset_root(data_dir) / STATE_FILENAME
+
+
+def load_state(data_dir):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Read the drift baseline (spec D-U6): marker -> {"hash",
+        "pushed_on"}. Absence is NOT an error: the first update-mode push
+        reports no_baseline, whose proof is the seeding equivalence.
+    Inputs:
+        data_dir (Path): the resolved researcher data folder.
+    Outputs:
+        state (dict or None): the parsed file, or None when it does not
+        exist yet.
+    Raises:
+        wp_errors.WpSyncError: the file exists but is unreadable, not a
+        JSON object, or carries a malformed entry - named, since a broken
+        baseline must never be read as "no drift" (fail closed on the
+        check, but loudly: a caller cannot compare against nothing).
+    --------------------------------------------------------------------------
+    """
+    path = _state_file(data_dir)
+    if not path.is_file():
+        return None
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise wp_errors.WpSyncError(
+            "drift baseline %s is not readable JSON: %s (%s)"
+            % (path, type(exc).__name__, "repair or delete it (a fresh --apply rebuilds it)")
+        ) from exc
+    if not isinstance(state, dict):
+        raise wp_errors.WpSyncError("drift baseline %s is not a JSON object" % path)
+    for marker, entry in state.items():
+        if (not isinstance(marker, str) or not isinstance(entry, dict)
+                or not isinstance(entry.get("hash"), str) or len(entry["hash"]) != 64
+                or not isinstance(entry.get("pushed_on"), str)):
+            raise wp_errors.WpSyncError(
+                "drift baseline %s carries a malformed entry (key %r)" % (path, marker)
+            )
+    return state
+
+
+def save_state(state, data_dir):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Write the drift baseline atomically (the same .tmp + os.replace
+        discipline as every other state file in this skill). Callers write
+        ONLY after a verified push or a verified unchanged read-back -
+        never on a dry run, never on a failed read-back (plan 3 task 3
+        pins this). Values are hashes and dates: block content, record
+        fields and withheld values never enter this file.
+    Inputs:
+        state (dict): marker -> {"hash", "pushed_on"}, from the push.
+        data_dir (Path): the resolved researcher data folder.
+    Outputs:
+        path (Path): the file written (its parent is created).
+    Raises:
+        OSError: the file cannot be written (a failure, exit 1 by the
+        caller's contract).
+    --------------------------------------------------------------------------
+    """
+    import wp_common
+    path = _state_file(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wp_common.atomic_write_text(path, json.dumps(state, indent=1, sort_keys=True) + "\n")
+    return path

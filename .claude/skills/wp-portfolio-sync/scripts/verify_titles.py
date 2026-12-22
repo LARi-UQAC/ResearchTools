@@ -20,7 +20,9 @@ from pathlib import Path
 
 import yaml
 
-from render import extra_file_for, item_title, load_render_settings, render_entry, validate_mapping
+from render import (dataset_items_for_entry, dataset_title_section,
+                    extra_file_for, item_title, load_render_settings, render_entry,
+                    validate_mapping)
 from wp_common import configure_streams, error_report, norm_ws, get_path
 from wp_errors import WpRefusal, WpSyncError, exit_code_for
 from wp_paths import contained_path, resolve_data_dir
@@ -142,7 +144,10 @@ def approved_titles(data, entry, data_dir):
         Compute the set of titles approved for one mapping entry: every
         record's own title from the CV JSON, plus (for implications) its
         organisation, plus the matching renderer's own extras file only
-        (the historical bug: a student name approving a grant title).
+        (the historical bug: a student name approving a grant title). An
+        entry with source: dataset takes its items from the loaded
+        dataset's public projections instead (plan 2, spec D-U3), with no
+        extras file.
 
     Inputs:
         entry (dict): one mapping.yaml entry.
@@ -155,20 +160,29 @@ def approved_titles(data, entry, data_dir):
     """
     cv_path = entry["cv_path"]
     subkey = entry.get("subkey")
-    section = data.get(cv_path)
-    if cv_path == "distinctions":
-        items = (section or {}).get(subkey, [])
+    renderer = entry.get("renderer")
+    dataset_sourced = entry.get("source") == "dataset"
+    if dataset_sourced:
+        # Plan 2 (spec D-U3): the dataset IS the source; the approved titles
+        # are the projected records' own titles, exactly the items the
+        # renderer will show (no extras file layered on, same one-source
+        # rule as split_entry_items). A withheld record approves nothing.
+        items = dataset_items_for_entry(entry, data, renderer)
     else:
-        items = section or []
+        section = data.get(cv_path)
+        if cv_path == "distinctions":
+            items = (section or {}).get(subkey, [])
+        else:
+            items = section or []
 
+    title_section = dataset_title_section(renderer) if dataset_sourced else cv_path
     approved = set()
     for item in items:
-        approved.add(item_title(cv_path, item, subkey))
-        if cv_path == "implications":
+        approved.add(item_title(title_section, item, subkey))
+        if title_section == "implications":
             approved.add(norm_ws(item.get("organisation", "")))
 
-    renderer = entry.get("renderer")
-    extra_file = extra_file_for(renderer, subkey)
+    extra_file = None if dataset_sourced else extra_file_for(renderer, subkey)
     if extra_file:
         resolved = contained_path(data_dir, extra_file)
         if resolved.is_file():

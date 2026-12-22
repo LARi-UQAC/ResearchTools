@@ -671,5 +671,135 @@ class TestReviewRound3Fixes(unittest.TestCase):
         self.assertEqual([(lk.record_id, lk.location) for lk in leaks],
                          [("committee-mix-1", "page")])
 
+class TestScanCollisionExemption(unittest.TestCase):
+    # Plan 3 task 2 (spec D-U2 depth 2, now wired into the CLIs): withheld
+    # ENUM VALUES that a published record of the SAME type carries at the
+    # SAME field path (the shared "comite", "membre", the repeated dates
+    # of a real dataset) cannot be attributed to the withheld record by a
+    # text search - the page carries them legitimately either way, and
+    # the projection (depth 1) is their confidentiality guarantee.
+    # Refusing every such page made the wired scan a universal push-
+    # blocker on realistic data (plan 2's fixtures proved it the moment
+    # the scan ran in the CLIs). These values are reported EXEMPT, never
+    # silent (R8); everything DISTINCTIVE keeps the scan's full teeth -
+    # amounts, file numbers, names, free text. The exemption widens which
+    # needles enter the search, never the depth-symmetric matching (plan
+    # 1, settled design).
+
+    SHARED = "comite"          # >= scan minimum (6): a real searchable needle
+    DISTINCT = "Registre Reserve Omega"
+
+    def _datasets(self, published_nom):
+        return {
+            "implications": [
+                {"id": "imp-pub", "categorie": self.SHARED, "nom": published_nom,
+                 "role": "Membre", "organisation": "Org Publique",
+                 "debut": "2024-01", "fin": "2025-06"},
+                {"id": "imp-hidden", "categorie": self.SHARED, "nom": self.DISTINCT,
+                 "role": "Membre", "organisation": "Org Publique",
+                 "debut": "2024-01", "fin": "2025-06", "publish": False},
+            ],
+        }
+
+    def test_shared_enum_value_exempts_not_refuses(self):
+        ds = self._datasets("Comite Visible")
+        text = "<ul><li><strong>Comite Visible</strong> - Membre, Org Publique</li></ul>"
+        result = dataset.scan({"page": text}, ds, dataset.scan_minimum())
+        self.assertEqual(result.leaks, [], [l.describe() for l in result.leaks])
+        self.assertIn("imp-hidden:categorie", [e.describe() for e in result.exempt])
+
+    def test_distinctive_value_still_refused_same_layer(self):
+        # teeth kept: the same withheld RECORD, but its distinctive NOM is
+        # planted in the page - collision exemption must not soften that.
+        ds = self._datasets("Comite Visible")
+        text = "<p>" + self.DISTINCT + "</p>"
+        result = dataset.scan({"page": text}, ds, dataset.scan_minimum())
+        self.assertEqual([l.describe() for l in result.leaks],
+                         ["imp-hidden:nom in page"])
+
+    def test_same_path_carrier_exemption(self):
+        # a private-marked field whose value a published record carries at
+        # the same (type, path): exempt from the search, reported.
+        ds = {
+            "implications": [
+                {"id": "imp-pub", "categorie": "comite", "nom": "Comite Visible",
+                 "role": "Membre", "organisation": "Org Publique",
+                 "debut": "2024-01", "fin": "2025-06"},
+                {"id": "imp-priv", "categorie": "comite", "nom": "Comite Secret",
+                 "role": "Membre", "organisation": "Org Publique",
+                 "debut": "2024-01", "fin": "2025-06",
+                 "private": {"organisation": True}},
+            ],
+        }
+        text = "<div>Org Publique</div>"
+        result = dataset.scan({"page": text}, ds, dataset.scan_minimum())
+        self.assertEqual(result.leaks, [])
+        self.assertIn("imp-priv:organisation", [e.describe() for e in result.exempt])
+
+    def test_other_carrier_still_hunted(self):
+        # the exemption is keyed on (type, field path, value): the same
+        # string withheld under services.sujet, where no published record
+        # carries it, is still a leak.
+        ds2 = {"services": [
+            {"id": "svc-pub", "type": "media", "sujet": "Sujet Visible",
+             "diffuseur": "Emission Autre", "chaine": "C", "date": "2024-03"},
+            {"id": "svc-hidden", "type": "media", "sujet": "Org Publique",
+             "diffuseur": "Emission", "chaine": "C", "date": "2024-03",
+             "publish": False},
+        ]}
+        result2 = dataset.scan({"page": "<div>Org Publique</div>"}, ds2, dataset.scan_minimum())
+        self.assertEqual([l.describe() for l in result2.leaks],
+                         ["svc-hidden:sujet in page"])
+
+    def test_nested_index_drift_exempts(self):
+        # sources[0] vs sources[1]: the path match strips indices, so a
+        # repeated funder name across two grants is exempt (the fold is
+        # legitimately on the page); the DISTINCTIVE withheld titre is
+        # still hunted.
+        ds = {
+            "financement": [
+                {"id": "g-pub", "titre": "Sub A", "debut": "2024-01", "fin": "2027-12",
+                 "role": "CR", "statut": "Octroyee",
+                 "sources": [{"organisme": "FRQNT Regulier", "programme": "P",
+                              "montant_total": "1", "portion_recue": "1",
+                              "competitif": "Oui"}],
+                 "cochercheurs": []},
+                {"id": "g-pri", "titre": "Sub Marin Pecaire", "debut": "2024-01",
+                 "fin": "2027-12", "role": "CR", "statut": "Octroyee",
+                 "sources": [{"organisme": "FRQNT Regulier", "programme": "P",
+                              "montant_total": "2", "portion_recue": "2",
+                              "competitif": "Oui"}],
+                 "cochercheurs": [],
+                 "private": {"sources": {"organisme": True}, "titre": True}},
+            ],
+        }
+        result = dataset.scan({"page": "<p>FRQNT Regulier</p>"}, ds, dataset.scan_minimum())
+        self.assertEqual(result.leaks, [])
+        # the described path keeps the record's own shape (indexed)
+        self.assertIn("g-pri:sources[0].organisme", [e.describe() for e in result.exempt])
+        result2 = dataset.scan({"page": "<p>Sub Marin Pecaire</p>"}, ds, dataset.scan_minimum())
+        self.assertEqual([l.describe() for l in result2.leaks],
+                         ["g-pri:titre in page"])
+
+    def test_canary_still_refused_after_exemption(self):
+        # the plan-1 canary (distinctive) leaks through NOTHING: the
+        # exemption must not have cost the scan its headline property.
+        types = copy.deepcopy(one_of_each_type())
+        leaks = dataset.scan_for_leaks({"p": "<p>" + CANARY + "</p>"},
+                                       dataset.load_dataset(self._data(types)),
+                                       dataset.scan_minimum())
+        # the dotted path with index is the record's own shape (plan 1)
+        self.assertEqual([l.describe() for l in leaks],
+                         ["grant-abc-2024:sources[0].organisme in p"])
+
+    def _data(self, types):
+        import _fixtures
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        data = _fixtures.make_data_dir(tmp.name, {})
+        write_dataset(data, types)
+        return data
+
+
 if __name__ == "__main__":
     unittest.main()

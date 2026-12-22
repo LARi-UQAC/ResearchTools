@@ -30,6 +30,12 @@
       "provenance": "owner-chosen 2026-12-20 (spec D-U2 depth 2): a withheld string whose normalised form is shorter than this is exempt from the scan search (a bare year or \"oui\" would false-positive on innocent text); the exemption is reported, never silent (R8)"
     }
   },
+  "html": {
+    "default_profile": {
+      "value": "wordpress",
+      "provenance": "plan 4 (spec D-U8.2, owner decision 4 2026-12-20): the profile render_entry formats its blocks with. 'wordpress' is the measured-safe policy (no blank lines inside a marker block); adjust ONLY from a dated read-back observation of the real site (owner decision 5, R13, recorded in SKILL.md's guardrail section)."
+    }
+  },
   "preview": {
     "snippet_chars": {
       "value": 400,

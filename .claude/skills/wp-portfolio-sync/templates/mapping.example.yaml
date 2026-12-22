@@ -20,7 +20,10 @@ ref_year: 2026
 recent_window: 6
 
 # The caption shown above each section's recent-window cumul paragraph.
-recent_label: "Six dernières années"
+# In update mode "{window}" expands to recent_window, so the caption
+# cannot go stale when the window changes (spec D-U4); a plain string
+# stays as written (migration mode output is unchanged).
+recent_label: "{window} dernières années"
 
 # Funding records whose status matches one of these are dropped entirely
 # before rendering, e.g. an application still under review.
@@ -75,3 +78,21 @@ entries:
     recent_marker: distinctions-contributions-recent
     history_marker: distinctions-contributions-historique
     public_path: /curriculum-vitae/
+
+# Recurring update mode (spec D-U3): a split entry may declare
+# "source: dataset", taking its records from <data-dir>/dataset/<type>.yaml
+# through the public projection instead of the CV JSON. The one-shot
+# migration mode reads the CV and never uses this key - its entries keep
+# the default, source: cv. The same mapping may mix sources per entry.
+# A phq entry exists ONLY with source: dataset, and needs owner_name (the
+# supervisor's name render_phq shows): renderer: phq with the cv source
+# stays refused (D2). An example update-mode entry:
+#
+#   - cv_path: implications          # legacy label: ids, markers, reports
+#     page_id: 102
+#     mode: split
+#     renderer: implications
+#     source: dataset
+#     recent_marker: implications-recent
+#     history_marker: implications-historique
+#     public_path: /curriculum-vitae/

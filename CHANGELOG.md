@@ -30,6 +30,15 @@ This file is for someone following releases. For the dated, engineering-level de
   the owner after the merge (see `docs/contributor-notes.md`, section 8).
 
 ### Added
+- `wp-portfolio-sync` recurring UPDATE mode (effort plans 1-5, Issue to be linked at PR time): a local dataset
+  (`dataset/<type>.yaml` + `state.json`) becomes the single source; `update_entry.py` adds/updates/
+  retires/(un)publishes one schema-validated record; `seed_dataset.py` seeds it once from the
+  migration's own inputs with a render-vs-render equivalence proof; preview and push read it
+  through `source: dataset` mapping entries, the anti-leak scan and the drift baseline guard every
+  run, and `html_format.py` reformats generated blocks to one entry per line (DOM-equivalent,
+  formatting-only diffs classified) - the migration mode and its report shape stay unchanged.
+  `/portfolio update <type> <description>` and the `wp-portfolio-agent` update flow run the chain
+  automated with an after-the-fact report (owner decision 3). 449 tests across 16 suites.
 - `/work-ugs-audit` command, `work-ugs-audit` agent and skill (Issue #104): grade a folder of
   undergraduate PDF reports against a rubric with local models only, annotate each PDF and append a
   correction annex. The agent never reads a report. Three model roles (`ugs-grader`, `ugs-auditor`,

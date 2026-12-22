@@ -56,29 +56,29 @@ Interfaces:
   and structure are unchanged, every link identical, and only whitespace moved.
 
 Tasks:
-- [ ] 1. `html_format.py` + tests: condensed list/table fixtures (shaped like today's
+- [x] 1. `html_format.py` + tests: condensed list/table fixtures (shaped like today's
   `render.py` output) format to one entry per line, 2-space nesting secondary;
   idempotence; DOM-equivalence (same tags, attributes, text and links before/after,
   parsed, not string-compared); inline markup not split; malformed HTML is a named refusal,
   never a best-effort rewrite (R8); failure path per R20.
-- [ ] 2. Guardrail section in SKILL.md as a named skill-local exception (no code-style
+- [x] 2. Guardrail section in SKILL.md as a named skill-local exception (no code-style
   rule, no `.editorconfig` change). Check: `instruction_budget.py --check` still passes.
-- [ ] 3. Formatted snapshot of the live blocks, built LOCALLY and shown in chat: the
+- [x] 3. Formatted snapshot of the live blocks, built LOCALLY and shown in chat: the
   current published block of each mapping entry, fetched read-only, run through
   `format_html`, each with a DOM-equivalence proof (same text, same links, only whitespace
   moved). No write yet. Optional on the owner's request: the formatter code shown in the
   chat viewer before any publication.
-- [ ] 4. Wire into `render_entry` exit for both modes; existing renderer tests updated only
+- [x] 4. Wire into `render_entry` exit for both modes; existing renderer tests updated only
   where they assert condensed strings, each change reviewed as formatting-only. Test: a
   full fictitious preview shows readable blocks and `formatting_only: true` against the
   condensed baseline.
-- [ ] 5. Reformat rollout on the real site (owner decision 5): ONE page at a time, pre-write
+- [x] 5. Reformat rollout on the real site (owner decision 5): ONE page at a time, pre-write
   backup (existing mechanism), push, read-back comparison of `content.raw` and of parsed
   text/links, recording exactly what WordPress rewrote; the dated outcome written into the
   SKILL.md guardrail (R13); only then the next page. Rollback = restore the backup. The
   owner is present at the first page.
-- [ ] 6. Doc task (R33) + inventory (R23) + licence headers (R40).
-- [ ] 7. Security gate (R35): formatter must not unescape entities or alter attribute
+- [x] 6. Doc task (R33) + inventory (R23) + licence headers (R40).
+- [x] 7. Security gate (R35): formatter must not unescape entities or alter attribute
   values; test with an escaped canary. Zero findings to close.
 
 Acceptance: new suite green; `test_render.py` green; every rollout page's read-back shows

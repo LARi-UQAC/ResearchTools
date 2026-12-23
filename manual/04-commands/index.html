@@ -1537,12 +1537,12 @@ Created: 2026-09-26
 </tr>
 <tr>
 <td><code>/litreview &lt;topic&gt;</code></td>
-<td>Full autonomous literature review: search → validate → synthesize → comparison table → hypotheses + contributions → objectives → context → novelty checklist</td>
+<td>Full autonomous literature review: search → validate → synthesize → comparison table → research map of the open future works → typed hypotheses + contributions → objectives → context → novelty checklist</td>
 <td>Yes — research topic</td>
 </tr>
 <tr>
 <td><code>/litupdate &lt;review.tex&gt;</code></td>
-<td>Incrementally update an existing review with new papers: windowed search → delta dedup → validate/grade → preemption check (deliberation + scholar-evaluation) → dated <code>\added{}</code> copy <code>_up_YYYYMMDD.tex</code> + CHANGELOG. Schedulable (draft + REVIEW REQUIRED when unattended)</td>
+<td>Incrementally update an existing review with new papers: windowed search → delta dedup → validate/grade → re-map of the open future works → preemption check of gaps and hypotheses (deliberation + scholar-evaluation) → dated <code>\added{}</code> copy <code>_up_YYYYMMDD.tex</code> + CHANGELOG. Schedulable (draft + REVIEW REQUIRED when unattended)</td>
 <td>Yes — existing review <code>.tex</code></td>
 </tr>
 <tr>
@@ -1649,6 +1649,11 @@ Created: 2026-09-26
 <td><code>/portfolio</code></td>
 <td>One-shot migration of a researcher's final CIHR / Canadian Common CV XML export into their WordPress portfolio via the <code>wp-portfolio-agent</code> agent: parse, discover WP pages (first run only), preview and pause for approval, dry-run the push, push for real only after explicit approval, verify the public pages. No student data is ever read from the XML</td>
 <td>Yes — CV XML path + <code>--data-dir</code> (outside the repository)</td>
+</tr>
+<tr>
+<td><code>/portfolio update &lt;type&gt; &lt;description&gt;</code></td>
+<td>Recurring update mode: one new entry (grant, student, implication, service, distinction) added to the researcher's dataset and pushed AUTOMATED via the agent's update flow — preview and dry-run are internal checks, the chain reports after the fact, and only an anomaly (a diff beyond the entry and its age rolls, hand drift, an anti-leak hit) stops and asks. Requires the one-time seeded dataset (<code>seed_dataset.py</code>, the plan-3 procedure) and a mapping entry declaring <code>source: dataset</code>; <code>--accept-drift</code> only on the owner's explicit instruction</td>
+<td>Yes — entry type + one description sentence; <code>--data-dir</code></td>
 </tr>
 <tr>
 <td><code>/project-plan &lt;sources&gt; [folder]</code></td>

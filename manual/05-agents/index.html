@@ -1427,13 +1427,13 @@ the single source of truth; per-tool mirrors are generated from them (see
 <tbody>
 <tr>
 <td><code>scopus-researcher</code></td>
-<td>Autonomous literature review: search, validate, summarize, PRISMA + gap/coverage/Pareto matrices, hypotheses, LaTeX output</td>
+<td>Autonomous literature review: search, validate, summarize, PRISMA + gap/coverage/Pareto matrices, research map (<code>contributions-map</code>), typed hypothesis register (<code>design-hypothesis</code>, Steps 10 and 10c), LaTeX output</td>
 <td><code>/litreview</code></td>
 <td><code>.claude/agents/scopus-researcher.md</code></td>
 </tr>
 <tr>
 <td><code>litreview-updater</code></td>
-<td>Incrementally refresh an existing review with new papers: windowed Scopus + Consensus search, delta dedup, validation/grading, preemption check (deliberation + scholar-evaluation), dated <code>\added{}</code> copy <code>_up_YYYYMMDD.tex</code> + CHANGELOG; unattended draft + REVIEW REQUIRED</td>
+<td>Incrementally refresh an existing review with new papers: windowed Scopus + Consensus search, delta dedup, validation/grading, re-map of the merged corpus (<code>contributions-map</code>, Step 5c), preemption check of gaps and registered hypotheses (deliberation + scholar-evaluation), dated <code>\added{}</code> copy <code>_up_YYYYMMDD.tex</code> + CHANGELOG; unattended draft + REVIEW REQUIRED</td>
 <td><code>/litupdate</code></td>
 <td><code>.claude/agents/litreview-updater.md</code></td>
 </tr>
@@ -1505,8 +1505,8 @@ the single source of truth; per-tool mirrors are generated from them (see
 </tr>
 <tr>
 <td><code>wp-portfolio-agent</code></td>
-<td>One-shot migration of a researcher's final CIHR / Canadian Common CV XML export into their WordPress portfolio: parse, discover WP pages (first run only), preview and pause for approval, dry-run the push, push for real only after explicit approval, then verify the public pages. No <code>Write</code>/<code>Edit</code> tool: <code>push_wp.py</code> is the sole writer, gated by the anti-fabrication check and verified by a read-back after every PUT. Never publishes student data from the XML (D2)</td>
-<td><code>/portfolio</code></td>
+<td>Keeps a WordPress portfolio in sync two ways: the ONE-SHOT migration of a researcher's final CIHR / Canadian Common CV XML export (parse, discover WP pages first run, preview and pause for approval, dry-run, push after explicit approval, verify the public pages — two approval pauses), and the RECURRING UPDATE mode driving the automated single-record chain (owner decision 3: <code>update_entry.py</code> -&gt; preview -&gt; dry-run -&gt; push -&gt; read-back -&gt; after-the-fact report; no per-step pause, stop-and-ask only on a diff beyond the entry and its age rolls, hand drift, or an anti-leak hit; consent never asked as a condition, never invented; <code>--accept-drift</code> only on the owner's explicit instruction). No <code>Write</code>/<code>Edit</code> tool: <code>push_wp.py</code> is the sole writer, gated by the anti-fabrication check and the anti-leak scan and verified by a read-back after every PUT. Never publishes student data from the XML (D2)</td>
+<td><code>/portfolio</code>, <code>/portfolio update</code></td>
 <td><code>.claude/agents/wp-portfolio-agent.md</code></td>
 </tr>
 <tr>

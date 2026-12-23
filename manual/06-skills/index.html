@@ -716,10 +716,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#wp-portfolio-sync--one-shot-cihr-xml-to-wordpress-migration" class="md-nav__link">
+  <a href="#wp-portfolio-sync--cihr-xml-to-wordpress-migration-plus-a-recurring-update-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
-        wp-portfolio-sync — one-shot CIHR XML to WordPress migration
+        wp-portfolio-sync — CIHR XML to WordPress migration, plus a recurring update mode
       
     </span>
   </a>
@@ -1486,10 +1486,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#wp-portfolio-sync--one-shot-cihr-xml-to-wordpress-migration" class="md-nav__link">
+  <a href="#wp-portfolio-sync--cihr-xml-to-wordpress-migration-plus-a-recurring-update-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
-        wp-portfolio-sync — one-shot CIHR XML to WordPress migration
+        wp-portfolio-sync — CIHR XML to WordPress migration, plus a recurring update mode
       
     </span>
   </a>
@@ -1635,9 +1635,9 @@ Created: 2026-09-26
 
 <h1 id="skills">Skills<a class="headerlink" href="#skills" title="Permanent link">&para;</a></h1>
 <p>Chapter 06 of the ResearchTools manual. Back to <a href="https://github.com/LARi-UQAC/ResearchTools/blob/main/README.md">table of contents</a>.</p>
-<p>Skills bundle scripts and references the agents reuse. Thirty-one ship in this repo (counted
-2026-12-19 from <code>.claude/skills/</code>, after <code>project-plan</code> was added), and every one of them is
-written here. A thirty-second, <code>graphify</code>, is external and appears in the table for that reason.</p>
+<p>Skills bundle scripts and references the agents reuse. Thirty-two ship in this repo (counted
+2026-12-19 from <code>.claude/skills/</code>, after <code>design-hypothesis</code> was added), and every one of them is
+written here. A thirty-third, <code>graphify</code>, is external and appears in the table for that reason.</p>
 <p><strong>This repository vendors no skill it did not write.</strong> Two were vendored on 2026-08-30 and both
 were removed the same day, because each already had its own delivery path and the copy only
 created a second one that would drift:</p>
@@ -1687,7 +1687,7 @@ registration steps of a new skill.</p>
 <a href="#recommendation-letter--support--recommendation--acceptance--dispense-letters">recommendation-letter</a> ·
 <a href="#narrative-cv--frq--tri-agency-narrative-cv">narrative-cv</a> ·
 <a href="#professor-expertise-finder--university-professor-expertise-matching">professor-expertise-finder</a> ·
-<a href="#wp-portfolio-sync--one-shot-cihr-xml-to-wordpress-migration">wp-portfolio-sync</a> ·
+<a href="#wp-portfolio-sync--cihr-xml-to-wordpress-migration-plus-a-recurring-update-mode">wp-portfolio-sync</a> ·
 <a href="#paper2talk--accepted-paper-to-conference-talk">paper2talk</a> ·
 <a href="#the-two-memories---the-vault-and-the-code-graph">the two memories</a> ·
 <a href="#obsidian-cli---obsidian-vault-operations">obsidian-cli</a> ·
@@ -1771,6 +1771,11 @@ registration steps of a new skill.</p>
 <td><code>contributions-map</code></td>
 <td>Map the future works stated by a corpus (<code>extract-futureworks</code>, mode mine) against the later contributions of the same corpus (<code>extract-contributions</code>, mode mine). A future work of year Y is covered only by a contribution of a strictly later year. Writes the interactive research map (HTML, <code>.drawio</code>, TikZ <code>fig:research-map</code>) and the ranked list of the future works still open, from which the agent drafts the contribution text (scopus-researcher Steps 9e and 9f). The scripts propose, the agent judges (<code>Apply_Judgements</code> records the decision); no hypothesis is formulated in the scripts. Its ranking rule (Pareto front layer, then impact / effort times recurrence, constants with provenance in <code>map_config.json</code>) is the one <code>extract-futureworks</code> Step 4 uses through the <code>rank</code> command, and its versioned hand-off file is the entry point of the hypothesis skill (Issue 113, contract in <code>references/handoff-contract.md</code>).</td>
 <td><code>.claude/skills/contributions-map/SKILL.md</code></td>
+</tr>
+<tr>
+<td><code>design-hypothesis</code></td>
+<td>Typed hypotheses downstream of the review. Four kinds in one derivation order: a scientific hypothesis raised when the literature cannot explain the problem, then the simplification (a neglected term bounded by a tolerance), statistical (<code>H0</code>/<code>H1</code>, test, effect size, power) and working (the route a plan runs on) hypotheses. Mode <code>classify</code> turns the open future works of <code>contributions-map</code> (its <code>uncovered_futurework.json</code> hand-off) into scientific records bound to their <code>fw_id</code>, mode <code>derive</code> builds the methodology's children, mode <code>audit</code> checks a manuscript against the IMRAD contract. One register per review (<code>&lt;basename&gt;_hypotheses.register.json</code> and <code>.md</code>), checked by <code>validate_register.py</code> (<code>check</code>, <code>check-handoff</code>). Generic core with engineering (default) and cosmetic profiles. Called by <code>scopus-researcher</code> Steps 10 and 10c and <code>litreview-updater</code> Steps 5c and 6.</td>
+<td><code>.claude/skills/design-hypothesis/SKILL.md</code></td>
 </tr>
 <tr>
 <td><code>extract-paper-idea</code></td>
@@ -1869,8 +1874,8 @@ registration steps of a new skill.</p>
 </tr>
 <tr>
 <td><code>wp-portfolio-sync</code></td>
-<td>Migrate a researcher's final CIHR / Canadian Common CV XML export into their WordPress portfolio, once: parse, discover the pages, preview and pause for approval, push, verify. Reads no student data from the XML, and an anti-fabrication check refuses any title that is not in the source. Delegates to the <code>wp-portfolio-agent</code> agent.</td>
-<td><code>/portfolio</code>, <code>.claude/skills/wp-portfolio-sync/SKILL.md</code></td>
+<td>Migrate a researcher's final CIHR / Canadian Common CV XML export into their WordPress portfolio, once: parse, discover the pages, preview and pause for approval, push, verify. Reads no student data from the XML, and an anti-fabrication check refuses any title that is not in the source. Recurring update mode: one record at a time (<code>update_entry.py</code>) in a local dataset with a fail-closed confidentiality gate (projection + anti-leak scan + drift baseline + readable formatted HTML), pushed through the same markers via <code>source: dataset</code>, AUTOMATED with an after-the-fact report (owner decision 3) — <code>/portfolio update</code>. Delegates to the <code>wp-portfolio-agent</code> agent.</td>
+<td><code>/portfolio</code>, <code>/portfolio update</code>, <code>.claude/skills/wp-portfolio-sync/SKILL.md</code></td>
 </tr>
 </tbody>
 </table>
@@ -2250,14 +2255,31 @@ code. The skill reuses two sibling skills rather than reimplementing them: <code
 - <code>.claude/skills/professor-expertise-finder/scripts/file_search.py</code> — search an optional reviewers reference file first
 - <code>.claude/skills/professor-expertise-finder/scripts/selections.py</code> — the batch no-reuse / one-university / conflict-of-interest registry
 - <code>.claude/skills/professor-expertise-finder/scripts/Test/</code> — offline unit tests (no network, no API key)</p>
-<h3 id="wp-portfolio-sync--one-shot-cihr-xml-to-wordpress-migration"><code>wp-portfolio-sync</code> — one-shot CIHR XML to WordPress migration<a class="headerlink" href="#wp-portfolio-sync--one-shot-cihr-xml-to-wordpress-migration" title="Permanent link">&para;</a></h3>
+<h3 id="wp-portfolio-sync--cihr-xml-to-wordpress-migration-plus-a-recurring-update-mode"><code>wp-portfolio-sync</code> — CIHR XML to WordPress migration, plus a recurring update mode<a class="headerlink" href="#wp-portfolio-sync--cihr-xml-to-wordpress-migration-plus-a-recurring-update-mode" title="Permanent link">&para;</a></h3>
 <p>Migrates a researcher's final CIHR / Canadian Common CV XML export into their WordPress
 portfolio exactly once, through the WordPress REST API, between <code>&lt;!-- cvsync:MARKER --&gt;</code>
 comments. After the push, the website is the source of truth for that content; the XML is
-never read again. No student data is parsed from the XML at all (no supervision parser
-exists in <code>cihr_cv.py</code>): student data is published from ThesisTracker once its own consent
-flow ships (Phase 2), and a mapping entry naming <code>renderer: phq</code> is refused everywhere a
-mapping is validated.</p>
+never read again. Beside it, a recurring update mode keeps every record in a local dataset
+under <code>&lt;data-dir&gt;/dataset/</code> and adds one entry at a time
+(<code>update_entry.py</code> add/update/retire/publish/unpublish, schema-validated), previewing and
+pushing through the same markers, renderers and gates when a mapping entry declares
+<code>source: dataset</code>, with a fail-closed confidentiality gate (public projection plus
+anti-leak scan) and an ageing roll reported by record id (<code>--today</code>, taken by BOTH <code>preview.py</code> and <code>push_wp.py</code> through one shared derivation, so a dry run plans exactly what the preview showed). Its push path is as guarded as the
+migration's: the anti-leak scan runs before any network call in preview, dry run and
+apply alike; a drift baseline (<code>dataset/state.json</code>, per-marker block hashes) refuses a
+push over a hand edit inside the markers until <code>--accept-drift --yes</code> (with the pre-write
+backup holding the edit); a one-time <code>seed_dataset.py</code> builds the dataset from the
+migration's own inputs and proves it renders the currently published blocks. The chain
+then runs automated with an after-the-fact report (owner decision 3, 2026-12-20), stopping
+only on the three anomalies; the migration mode is unchanged by all of it. The <code>wp-portfolio-agent</code> agent and
+<code>/portfolio update</code> drive that chain; the report's after-the-fact rows carry the page links,
+the record diff, the rolled ids, the withheld-record and private-field COUNTS
+(<code>confidentiality: {records, fields}</code>, numbers only), the drift status and the
+consent-signal ids - never a withheld value. No student data is parsed from the XML at all (no supervision parser
+exists in <code>cihr_cv.py</code>): a mapping entry naming <code>renderer: phq</code> with the CV source stays
+refused everywhere a mapping is validated, and in update mode a <code>phq</code> entry exists only
+with <code>source: dataset</code> - the owner's own records, <code>publish</code> decided per record (owner
+decision 2026-12-20), never an automatic feed from the XML.</p>
 <table>
 <thead>
 <tr>
@@ -2279,23 +2301,28 @@ mapping is validated.</p>
 </tr>
 <tr>
 <td>3 — render</td>
-<td><code>render.py</code></td>
-<td>Pure HTML renderers for financement/implications/services/distinctions, driven entirely by <code>mapping.yaml</code>'s <code>ref_year</code>/<code>recent_window</code>/<code>recent_label</code> (no hardcoded year); a multi-funder grant sums every source's amount and names every organisme rather than reading only its first source, with a partially-received source's amount still caveated; every <code>*_extra.yaml</code> record is validated against its renderer's required keys before being merged in, refusing by name rather than raising a bare <code>KeyError</code> deep inside a renderer; owns <code>validate_mapping</code> (mapping.yaml structural validation, shared with push_wp.py/preview.py/verify_titles.py so none of them can touch an unvalidated mapping); <code>render_phq</code> is a tested, unwired pure function reserved for Phase 2</td>
+<td><code>render.py</code> + <code>update_entry.py</code></td>
+<td>Pure HTML renderers for financement/implications/services/distinctions, driven entirely by <code>mapping.yaml</code>'s <code>ref_year</code>/<code>recent_window</code>/<code>recent_label</code> (no hardcoded year); a multi-funder grant sums every source's amount and names every organisme rather than reading only its first source, with a partially-received source's amount still caveated; every <code>*_extra.yaml</code> record is validated against its renderer's required keys before being merged in, refusing by name rather than raising a bare <code>KeyError</code> deep inside a renderer; owns <code>validate_mapping</code> (mapping.yaml structural validation, shared with push_wp.py/preview.py/verify_titles.py so none of them can touch an unvalidated mapping); <code>render_phq</code> renders from the dataset through the adapter (<code>dataset_items</code>, <code>dataset_age_rolls</code>) when a mapping entry declares <code>source: dataset</code> (<code>owner_name</code> required); <code>update_entry.py</code> writes single records, validating each against the schema table before it lands</td>
 </tr>
 <tr>
 <td>4 — gate</td>
 <td><code>verify_titles.py</code></td>
-<td>The anti-fabrication gate: every <code>&lt;strong&gt;</code> title a <code>split</code>-mode renderer produced must exist in the parsed CV, the entry's own extras file, or an approved static seed; a <code>markers</code>/<code>replace</code> entry (which has no per-title check) is instead scanned for a denylisted sensitive key anywhere in its <code>cv_path</code> subtree (<code>sensitive_keys.json</code>, covering every HQP category — students, postdocs, mentorat, interns) and refused on a hit</td>
+<td>The anti-fabrication gate: every <code>&lt;strong&gt;</code> title a <code>split</code>-mode renderer produced must exist in the parsed CV, the entry's own extras file, the entry's dataset projections (<code>source: dataset</code> entries), or an approved static seed; a <code>markers</code>/<code>replace</code> entry (which has no per-title check) is instead scanned for a denylisted sensitive key anywhere in its <code>cv_path</code> subtree (<code>sensitive_keys.json</code>, covering every HQP category — students, postdocs, mentorat, interns) and refused on a hit</td>
 </tr>
 <tr>
 <td>5 — push</td>
 <td><code>push_wp.py</code></td>
-<td>Validates the mapping, runs the gate before any network call (in dry run and <code>--apply</code>), reads and writes <code>content.raw</code> only (never <code>content.rendered</code>), re-checks the page's <code>modified_gmt</code> right before a real write and refuses rather than overwriting a page someone edited by hand while the push was running, verifies every write with a read-back GET, and snapshots the page's prior <code>content.raw</code> to <code>&lt;data-dir&gt;/backups/</code> immediately before every PUT so a hand-edit it overwrites can still be restored by hand</td>
+<td>Validates the mapping, runs the gate and (update mode) the anti-leak scan and the drift check against <code>dataset/state.json</code> before any network call (in dry run and <code>--apply</code>), reads and writes <code>content.raw</code> only (never <code>content.rendered</code>), re-checks the page's <code>modified_gmt</code> right before a real write and refuses rather than overwriting a page someone edited by hand while the push was running, verifies every write with a read-back GET, and snapshots the page's prior <code>content.raw</code> to <code>&lt;data-dir&gt;/backups/</code> immediately before every PUT so a hand-edit it overwrites can still be restored by hand</td>
 </tr>
 <tr>
 <td>— preview</td>
 <td><code>preview.py</code></td>
-<td>Offline report of what the push would change; makes no network call at all</td>
+<td>Offline report of what the push would change, including the roll listing and the scan; makes no network call at all</td>
+</tr>
+<tr>
+<td>— seed</td>
+<td><code>seed_dataset.py</code></td>
+<td>One-time: builds <code>dataset/*.yaml</code> from <code>cihr.json</code> + the extras files with deterministic id slugs and proves the equivalence (render vs render, diff by record id); <code>--check</code> re-proves without writing; never pushes</td>
 </tr>
 </tbody>
 </table>
@@ -2313,11 +2340,15 @@ every PUT.</p>
 - <code>.claude/skills/wp-portfolio-sync/scripts/wp_errors.py</code>, <code>wp_config.py</code>, <code>wp_paths.py</code>, <code>wp_common.py</code> — exceptions, the <code>{value, provenance}</code> config reader, data-folder containment, shared helpers and the bounded HTTP client (GET retries on a retryable exception, a 429, or a 5xx, with a configurable backoff; PUT never retried); <code>make_session</code> sets <code>X-WP-Nonce</code> from <code>WP_NONCE</code> for cookie authentication
 - <code>.claude/skills/wp-portfolio-sync/scripts/cihr_cv.py</code>, <code>parse_cv.py</code> — the two XML parsers; <code>cihr_labels.json</code> holds their French/English label synonym table
 - <code>.claude/skills/wp-portfolio-sync/scripts/render.py</code> — the HTML renderers, <code>render_entry</code>, <code>split_entry_items</code>/<code>_validate_extra_items</code> (extras-file merge and validation, shared with <code>push_wp.section_size</code>), and <code>validate_mapping</code> (mapping.yaml structural validation, re-exported unchanged as <code>push_wp.validate_mapping</code>); the only module reading <code>config/</code>
+- <code>.claude/skills/wp-portfolio-sync/scripts/html_format.py</code> — plan 4 (spec D-U8): the deterministic, idempotent formatter applied at <code>render_entry</code>'s exit (both modes), moving whitespace only — one entry per line, 2-space nesting, inline kept inline; <code>is_formatting_only</code> (parsed-token equality) classifies the drift gate's reformat-vs-hand-edit case and feeds preview's <code>formatting_only</code> report rows; profiles <code>wordpress</code>/<code>generic</code>/<code>raw</code>, malformed input and unknown profiles refused by name; standard library only. The reformat rollout on the real site is an operator procedure (SKILL.md, one page at a time, backup + read-back as the dated measurement)
 - <code>.claude/skills/wp-portfolio-sync/scripts/verify_titles.py</code> — the anti-fabrication gate; <code>sensitive_keys.json</code> holds the denylist its <code>markers</code>/<code>replace</code> scan reads
 - <code>.claude/skills/wp-portfolio-sync/scripts/push_wp.py</code> — page planning, the push (with a pre-write concurrent-edit check), and the pre-PUT backup under <code>&lt;data-dir&gt;/backups/</code>
 - <code>.claude/skills/wp-portfolio-sync/scripts/discover.py</code>, <code>preview.py</code> — page discovery and the offline preview
-- <code>.claude/skills/wp-portfolio-sync/templates/mapping.example.yaml</code>, <code>cookies.json.example</code> — fictitious starting points
-- <code>.claude/skills/wp-portfolio-sync/scripts/Test/</code> — offline unit tests (10 suites; no network, no real data folder, fictitious fixtures only)</p>
+- <code>.claude/skills/wp-portfolio-sync/scripts/dataset.py</code>, <code>dataset_schema.json</code> — the update-mode dataset loader, whitelist schema table, public projection and anti-leak scan (no network; student consent never gates, owner decision 2026-12-20)
+- <code>.claude/skills/wp-portfolio-sync/scripts/update_entry.py</code> — the update CLI: one record of one type per invocation, dataset-file-only writes, <code>--dry-run</code>/<code>--yes</code>/<code>--json</code>
+- <code>.claude/skills/wp-portfolio-sync/scripts/seed_dataset.py</code> — the one-time seeding with its equivalence proof (D-U7); <code>dataset.py</code> also holds plan 3's push-side primitives (<code>consent_signal</code>, <code>block_hash</code>, <code>load_state</code>/<code>save_state</code>)
+- <code>.claude/skills/wp-portfolio-sync/templates/mapping.example.yaml</code>, <code>cookies.json.example</code>, <code>dataset.example.yaml</code> — fictitious starting points
+- <code>.claude/skills/wp-portfolio-sync/scripts/Test/</code> — offline unit tests (16 suites, 449 tests; no network, no real data folder, fictitious fixtures only; <code>test_update_rehearsal.py</code> is the full-chain LOCAL rehearsal on a mocked WordPress)</p>
 <h3 id="paper2talk--accepted-paper-to-conference-talk"><code>paper2talk</code> — accepted paper to conference talk<a class="headerlink" href="#paper2talk--accepted-paper-to-conference-talk" title="Permanent link">&para;</a></h3>
 <p>Starts where <code>submit-checker</code> and <code>cover-paper</code> stop: the paper is accepted, the talk is the
 next deliverable. The skill asks <strong>six questions before reading the paper</strong> — audience,

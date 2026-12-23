@@ -6,7 +6,8 @@
 """
 test_definitions_generic.py - R7 regression guard for the skill, agent,
 command and templates: no owner identity, the agent's tool surface and
-pause/checklist contract, and the example mapping's own validity.
+pause/checklist contract, the update-flow contract of both surfaces (plan 5,
+owner decision 3), and the example mapping's own validity.
 
 Reads the five files as text; no model, no network.
 """
@@ -107,6 +108,97 @@ class TestTemplates(unittest.TestCase):
         ]
         with self.assertRaises(Exception):
             push_wp.validate_mapping(bad_mapping)
+
+
+# The update section's heading, verbatim: the suite slices the file at it
+# and asserts the MIGRATION pauses are absent from the update flow (owner
+# decision 3: the chain is automated; the anomaly stop is its only pause).
+UPDATE_HEADING = "## Update mode - the recurring single-record chain"
+
+
+class TestAgentUpdateFlowContract(unittest.TestCase):
+    # Plan 5, task 1: the agent's update mode is the AUTOMATED chain - no
+    # per-step approval - and its refusals to negotiate are part of the
+    # contract, so they are pinned as prose the same way the migration's
+    # pauses are (TestAgentContract above keeps the migration's two pauses
+    # REQUIRED: both modes coexist in this file).
+
+    def setUp(self):
+        self.text = AGENT_MD.read_text(encoding="utf-8")
+        i = self.text.find(UPDATE_HEADING)
+        self.assertGreaterEqual(i, 0, "agent file carries no update-mode section")
+        self.update = self.text[i:]
+
+    def test_update_chain_is_automated_and_stops_only_on_anomalies(self):
+        self.assertIn("no per-step approval", self.update)
+        self.assertIn("PIPELINE-PAUSED @ anomaly", self.update)
+        # the disagreement guard: migration's approval pauses must NOT
+        # appear in the update flow, and the update's anomaly pause must
+        # not appear in the migration half.
+        for pause in ("PIPELINE-PAUSED @ preview-approval",
+                      "PIPELINE-PAUSED @ apply-approval"):
+            self.assertNotIn(pause, self.update, pause + " belongs to migration mode only")
+        migration_half = self.text[:self.text.find(UPDATE_HEADING)]
+        self.assertIn("PIPELINE-PAUSED @ preview-approval", migration_half)
+        self.assertNotIn("PIPELINE-PAUSED @ anomaly", migration_half)
+
+    def test_update_anomalies_named(self):
+        for token in ("diff holding", "drift", "anti-leak"):
+            self.assertIn(token, self.update)
+
+    def test_update_consent_discipline(self):
+        # owner decision 1 (2026-12-20): consent is recorded when the input
+        # supplies one, never asked as a condition, never invented, never
+        # asserted missing. Pin each clause phrase (R20: a missing clause
+        # must fail this).
+        low = self.update.lower()
+        self.assertIn("never ask", low)          # no consent condition
+        self.assertIn("invent", low)             # nothing fabricated
+        self.assertIn("never assert", low)       # absence is unknowable
+        self.assertIn("consent", low)
+
+    def test_update_report_content(self):
+        # owner decision 3's after-the-fact report: page link, record diff,
+        # rolled items, withheld counts, drift status, consent-signal ids.
+        for token in ("page link", "diff", "rolled", "withheld",
+                      "drift", "consent"):
+            self.assertIn(token, self.update.lower())
+        self.assertIn("never", self.update.lower())   # values never quoted
+
+    def test_accept_drift_stays_owner_gated(self):
+        # the tool automates the chain, never the override.
+        i = self.update.find("--accept-drift")
+        self.assertGreaterEqual(i, 0)
+        self.assertIn("instruction", self.update[i - 400:i + 400].lower())
+
+    def test_update_write_goes_through_update_entry(self):
+        # the agent still writes no files directly (tools: Read, Bash): the
+        # dataset write is update_entry.py's.
+        self.assertIn("update_entry.py", self.update)
+
+    def test_update_requires_seeded_dataset(self):
+        self.assertIn("seed", self.update.lower())
+
+
+class TestCommandUpdateRouting(unittest.TestCase):
+    # Plan 5, task 2: /portfolio update reaches the agent's automated
+    # flow; the bare /portfolio migration text keeps its approval steps
+    # (touched only by a pointer line).
+
+    def setUp(self):
+        self.text = COMMAND_MD.read_text(encoding="utf-8")
+
+    def test_command_routes_update_subcommand(self):
+        self.assertIn("/portfolio update", self.text)
+        self.assertIn("update", self.text)
+
+    def test_command_states_seeded_prerequisite(self):
+        i = self.text.find("/portfolio update")
+        self.assertGreaterEqual(i, 0)
+        self.assertIn("seed", self.text[i:].lower())
+
+    def test_migration_approvals_still_documented(self):
+        self.assertIn("approval", self.text.lower())
 
 
 if __name__ == "__main__":

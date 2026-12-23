@@ -14,6 +14,8 @@ that touches the researcher's config/ folder, always through
 wp_paths.contained_path (R24).
 """
 import copy
+import datetime
+import dataclasses
 import html
 import re
 from dataclasses import dataclass
@@ -21,6 +23,8 @@ from pathlib import Path
 
 import yaml
 
+import dataset
+import html_format
 from wp_common import fmt_amount, fmt_ym, norm_ws, parse_year, split_recent_history, md_to_html
 from wp_config import CONFIG_NAME, config_value, load_config
 from wp_errors import WpRefusal, WpSyncError
@@ -91,6 +95,14 @@ def validate_mapping(mapping):
         mode = entry.get("mode")
         if mode not in ("markers", "replace", "split"):
             raise WpRefusal("%s: unknown mode %r" % (prefix, mode))
+        if mode != "split" and "source" in entry:
+            # R35 round 2, S2-B: source is a split-entry control (spec D-U3).
+            # A markers/replace entry carrying it would silently ignore it -
+            # D-U1's "an unknown key is a refusal, not a silent drop",
+            # generalised to entry keys the mode does not read.
+            raise WpRefusal(
+                "%s: 'source' applies to mode 'split' only, not %r" % (prefix, mode)
+            )
 
         if mode == "markers":
             marker = entry.get("marker")
@@ -102,12 +114,29 @@ def validate_mapping(mapping):
             seen_pairs.add(pair)
         elif mode == "split":
             renderer = entry.get("renderer")
-            if renderer == "phq":
+            source = entry.get("source", "cv")
+            if source not in ("cv", "dataset"):
+                raise WpRefusal(
+                    "%s: unknown source %r (expected 'cv' or 'dataset')" % (prefix, source)
+                )
+            if renderer == "phq" and source != "dataset":
                 raise WpRefusal(
                     "%s: renderer 'phq' is refused: supervision is published from ThesisTracker, "
                     "never from the CV XML (D2)" % prefix
                 )
-            if renderer not in PHASE1_RENDERERS:
+            if renderer == "phq":
+                # dataset source unlocks phq (spec D-U5): the owner's own
+                # records, publish per record (owner decision 1). render_phq
+                # shows the supervisor's name, which cannot be invented.
+                owner_name = entry.get("owner_name")
+                if not isinstance(owner_name, str) or not owner_name.strip():
+                    raise WpRefusal(
+                        "%s: a phq dataset entry needs owner_name (the supervisor's name "
+                        "shown in the Direction column)" % prefix
+                    )
+            if renderer not in PHASE1_RENDERERS and renderer != "phq":
+                # phq reached here only with source: dataset (the D2 check
+                # above refused every other spelling) - spec D-U5.
                 raise WpRefusal("%s: unknown renderer %r (expected one of %s)" % (prefix, renderer, PHASE1_RENDERERS))
             if renderer == "distinctions" and entry.get("subkey") not in ("prix", "contributions_cles"):
                 raise WpRefusal("%s: distinctions entry requires subkey 'prix' or 'contributions_cles'" % prefix)
@@ -207,10 +236,22 @@ def load_render_settings(mapping, source):
         isinstance(x, str) for x in mapping["excluded_funding_statuses"]
     ):
         raise WpRefusal("mapping key 'excluded_funding_statuses' must be a list of strings (from %s)" % source)
+    label = mapping["recent_label"]
+    if "{" in label:
+        # {window} is the supported placeholder (spec D-U4, plan 2): the
+        # caption cannot go stale when recent_window changes. An unknown
+        # one is refused naming it (R8), never dropped silently.
+        try:
+            label = label.format(window=mapping["recent_window"])
+        except (KeyError, IndexError, ValueError):
+            raise WpRefusal(
+                "mapping key 'recent_label' has an unknown placeholder (only "
+                "{window} is expanded): %r (from %s)" % (mapping["recent_label"], source)
+            )
     return RenderSettings(
         ref_year=mapping["ref_year"],
         window=mapping["recent_window"],
-        recent_label=mapping["recent_label"],
+        recent_label=label,
         excluded_funding_statuses=tuple(mapping["excluded_funding_statuses"]),
     )
 
@@ -259,7 +300,8 @@ def item_title(section, item, subkey=None):
 
     Inputs:
         section (str): one of "financement", "implications",
-        "services_communaute" or "distinctions" (the data's own key names).
+        "services_communaute", "distinctions" (the data's own key names)
+        or "phq" (dataset-sourced entries only, plan 2 - never a CV node).
         item (dict): the record.
         subkey (str or None): "prix" or "contributions_cles", distinctions only.
 
@@ -287,6 +329,11 @@ def item_title(section, item, subkey=None):
         if subkey == "contributions_cles":
             return norm_ws(item.get("titre"))
         return norm_ws(item.get("nom"))
+    if section == "phq":
+        # plan 2 (spec D-U5): render_phq bolds the student's name, so the
+        # name is the title the gate must approve. Never a cihr.json
+        # section (D2): phq reaches here only from the dataset adapter.
+        return norm_ws(item.get("etudiant"))
     raise WpSyncError("item_title: unknown section %r" % section)
 
 
@@ -418,6 +465,256 @@ def render_financement(items, settings, contributions=None):
     history_html = "\n".join(_fmt_grant(g, contributions) for g in history)
     return recent_html, history_html
 
+
+# ------------------------------------------------- Dataset adapter (plan 2)
+
+
+_OPTIONAL_ITEM_DEFAULTS = {
+    # Keys the cihr.json fixtures always carry but the dataset schema makes
+    # optional: the renderer reads them, so the adapter supplies the
+    # documented empty shape ("" / [] - never invents content).
+    "implications": {"description": ""},
+    "services": {"debut": "", "fin": "", "description": ""},
+    "distinctions": {"debut": "", "fin": "", "montant": "", "description": "", "titre": ""},
+    "financement": {"cochercheurs": []},
+    "phq": {"titre_professionnel": "", "codirecteur": ""},
+}
+
+
+_DATASET_TITLE_SECTIONS = {
+    # renderer name -> the item_title section vocabulary (dataset entries
+    # carry only the renderer; entry["cv_path"] is a legacy label there).
+    "financement": "financement",
+    "implications": "implications",
+    "services": "services_communaute",
+    "distinctions": "distinctions",
+    "phq": "phq",
+}
+
+
+def dataset_title_section(renderer):
+    """The item_title section a dataset-sourced entry's items belong to,
+    keyed on the entry's RENDERER (plan 2): in dataset mode cv_path is a
+    display label (ids, markers, reports), not a section name."""
+    section = _DATASET_TITLE_SECTIONS.get(renderer)
+    if section is None:
+        raise WpRefusal("dataset_title_section: unknown renderer %r" % renderer)
+    return section
+
+
+def dataset_items(datasets, renderer, schema=None):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Adapt the loaded dataset's PUBLIC PROJECTIONS to the exact item
+        shape the existing renderers consume (plan 2, spec D-U3): the
+        renderers stay unchanged; the adapter keeps the projected fields
+        and guards the renderer-required ones. A publish:false record and
+        a private-marked field are ALREADY gone (plan 1's
+        public_projection) - the renderer never sees withheld data, the
+        structural direction of spec D-U2, not a late filter.
+    Inputs:
+        datasets (dict[str, list[dict]]): from dataset.load_dataset.
+        renderer (str): one of the five type names.
+        schema (dict or None): from dataset.load_schema; loaded when omitted.
+    Outputs:
+        items (list[dict]): renderer-shaped records in file order,
+        including the dataset-only "subkey" field for distinctions (the
+        renderers ignore extra keys; the caller splits on it).
+    Raises:
+        WpRefusal: unknown type, or a projected item missing a key its
+            renderer reads - withheld or hand-edited away, both refused
+            naming the record id and the key, never a value (F9c
+            discipline).
+    --------------------------------------------------------------------------
+    """
+    schema = schema or dataset.load_schema()
+    if renderer not in schema["types"]:
+        raise WpRefusal("dataset_items: unknown type %r" % renderer)
+    table = schema["types"][renderer]
+    defaults = _OPTIONAL_ITEM_DEFAULTS.get(renderer, {})
+    fixed = list(table.get("renderer_keys") or [])
+    by_disc = table.get("renderer_keys_by_type") or table.get("renderer_keys_by_subkey") or {}
+    disc_field = table.get("status_field")
+    items = []
+    for record in datasets.get(renderer, []):
+        projected = dataset.public_projection(record, renderer, schema)
+        if projected is None:
+            continue  # publish:false: structurally absent (D-U2)
+        item = dict(projected)
+        for key, default in defaults.items():
+            item.setdefault(key, default)
+        keys = list(fixed)
+        if by_disc:
+            for k in by_disc.get(item.get(disc_field)) or []:
+                if k not in keys:
+                    keys.append(k)
+        for key in keys:
+            if key not in item:
+                raise WpRefusal(
+                    "dataset %s record %r: renderer key %r absent (withheld or hand-edited away)"
+                    % (renderer, record.get("id"), key)
+                )
+        # Deep copy (R35 round 1, S2): the cv path deep-copies its items and
+        # the suite pins renderer non-mutation for it; a projected item can
+        # share containers with the loaded record, and one loaded dataset
+        # feeds every render of a run - render_phq's _numero/_titre precedent
+        # shows what an in-place-annotating renderer would corrupt.
+        items.append(copy.deepcopy(item))
+    return items
+
+
+def dataset_items_for_entry(entry, data, renderer):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        One mapping entry's slice of the loaded dataset: the renderer's
+        items (dataset_items) narrowed to the entry's own distinctions
+        subkey, since one file carries both (shared seam of render_entry
+        and verify_titles.approved_titles, plan 2, spec D-U3: what renders
+        and what the gate approves must come from the same items).
+    Inputs:
+        entry (dict): the mapping entry (renderer, optional subkey).
+        data (dict): the cv document; its "_datasets" key carries the
+            loaded dataset (set by preview/push callers).
+        renderer (str): the entry's renderer (= dataset type name).
+    Outputs:
+        items (list[dict]): projected, adapter-shaped records, in file
+            order.
+    Raises:
+        WpRefusal: no datasets loaded (the caller's seam, never a silent
+            empty), or dataset_items' own refusals.
+    --------------------------------------------------------------------------
+    """
+    datasets = data.get("_datasets")
+    if datasets is None:
+        raise WpRefusal(
+            "entry renderer %r declares source: dataset but no datasets are loaded" % renderer
+        )
+    items = dataset_items(datasets, renderer)
+    if renderer == "distinctions":
+        items = [i for i in items if i.get("subkey") == entry.get("subkey")]
+    return items
+
+
+def dataset_age_rolls(datasets, settings, entry, new_ref_year, schema=None):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        List the published records of one dataset-sourced split entry that
+        CROSS the recent/history boundary when the reference year moves
+        from settings.ref_year to new_ref_year (spec D-U4, plan 2): the
+        after-the-fact report names them SEPARATELY from the record the
+        owner just touched, so a push that silently drops someone from the
+        recent block is visible in the report.
+    Inputs:
+        datasets (dict): from dataset.load_dataset.
+        settings (RenderSettings): the mapping's CURRENT ref_year and window.
+        entry (dict): the mapping entry (renderer, subkey).
+        new_ref_year (int): the derived year (--today).
+        schema (dict or None): passed to dataset_items.
+    Outputs:
+        rolls (list[dict]): {"id", "from", "to"} per crossing record, in
+        file order; ids only, never field values (F9c discipline).
+    --------------------------------------------------------------------------
+    """
+    renderer = entry.get("renderer")
+    spec = (schema or dataset.load_schema())["types"][renderer]
+    by_type = spec.get("roll_date_field_by_type") or {}
+    date_field = spec.get("roll_date_field")
+    rolls = []
+    for record in datasets.get(renderer, []):
+        projected = dataset.public_projection(record, renderer, schema)
+        if projected is None:
+            continue  # withheld: not on the page, rolls are about the page
+        if renderer == "distinctions" and record.get("subkey") != entry.get("subkey"):
+            continue
+        # read the date from the PROJECTION, not the raw record (R35 S1-A):
+        # a withheld roll date is exactly as invisible to the renderer as a
+        # missing one, and the roll listing must say what the renderer does.
+        field = by_type.get(projected.get(spec.get("status_field"))) or date_field
+        year = parse_year((projected or {}).get(field) or "") if field else None
+        if year is None:
+            continue  # ongoing: recent at every reference year
+        first_old = settings.ref_year - settings.window + 1
+        first_new = new_ref_year - settings.window + 1
+        old_recent = year >= first_old
+        new_recent = year >= first_new
+        if old_recent != new_recent:
+            rolls.append({
+                "id": record.get("id"),
+                "from": "recent" if old_recent else "history",
+                "to": "recent" if new_recent else "history",
+            })
+    return rolls
+
+def dataset_entry_settings(settings, entry, roll_year):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The settings one mapping entry renders with (plan 2, spec D-U4): a
+        split entry with source: dataset takes the roll window of the
+        derived year; everything else (every cv-sourced entry, both modes)
+        keeps the mapping's settings untouched. One seam so preview.py and
+        push_wp.py can never disagree on which entry shifts (R35 S1-B).
+    Inputs:
+        settings (RenderSettings): the mapping's loaded settings.
+        entry (dict): the mapping entry.
+        roll_year (int or None): the year derived from --today; None means
+            no derivation was requested (the migration path).
+    Outputs:
+        settings (RenderSettings): a replaced copy for a dataset entry, or
+            the same object.
+    Raises:
+        none.
+    --------------------------------------------------------------------------
+    """
+    if (roll_year is not None and entry.get("mode") == "split"
+            and entry.get("source") == "dataset"):
+        return dataclasses.replace(settings, ref_year=roll_year)
+    return settings
+
+
+_TODAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def derive_roll_year(today, flag_name):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Validate an injected current date and return its year - ONE rule
+        shared by preview.py and push_wp.py (R35 round 1 finding S1-B:
+        the two must derive the dataset roll year identically, or a dry
+        run plans a different block split than the preview showed).
+    Inputs:
+        today (str): YYYY-MM-DD.
+        flag_name (str): the CLI flag to name in the refusal ("--today").
+    Outputs:
+        year (int): the date's year.
+    Raises:
+        WpRefusal: a malformed date, naming the flag (R8, never a silent
+            fall back to the system clock here - the caller decides).
+    --------------------------------------------------------------------------
+    """
+    if not _TODAY_RE.fullmatch(today or "") or _invalid_real_date(today):
+        raise WpRefusal("%s must be a real date YYYY-MM-DD (an injected current date, R19)" % flag_name)
+    return int(today[:4])
+
+
+def _invalid_real_date(today):
+    """True when a shape-correct YYYY-MM-DD names no calendar day.
+
+    R35 round 3: the shape check alone let "2026-13-99" through; the year
+    is all derive_roll_year uses, so no wrong NUMBER resulted, but a
+    nonsense date must still refuse (R8), once, in the shared rule - the
+    two CLIs cannot drift on it again (S1-B's whole point).
+    """
+    year, month, day = (int(part) for part in today[:10].split("-"))
+    try:
+        datetime.date(year, month, day)
+    except ValueError:
+        return True
+    return False
 
 # --------------------------------------------------------------------- PHQ
 
@@ -899,12 +1196,20 @@ def split_entry_items(entry, data, data_dir, settings):
     renderer = entry.get("renderer")
     subkey = entry.get("subkey")
     notes = []
-    if cv_path == "distinctions":
+    if entry.get("source") == "dataset":
+        # plan 2 (spec D-U3): the dataset IS the source; *_extra.yaml files
+        # stay a migration-mode crutch and are not layered on top (a record
+        # belongs to exactly one source, or the same item could appear
+        # twice). config/exclusions.yaml and the funding-status filter DO
+        # still apply: they are owner controls over the VIEW, shared with
+        # the cv path so "what renders" stays one code path (R2).
+        items = dataset_items_for_entry(entry, data, renderer)
+    elif cv_path == "distinctions":
         items = copy.deepcopy(data[cv_path].get(subkey, []))
     else:
         items = copy.deepcopy(data[cv_path])
 
-    extra_file = extra_file_for(renderer, subkey)
+    extra_file = None if entry.get("source") == "dataset" else extra_file_for(renderer, subkey)
     if extra_file:
         extra_items = _load_yaml_list_or_dict(data_dir, extra_file) or []
         if extra_items:
@@ -912,11 +1217,13 @@ def split_entry_items(entry, data, data_dir, settings):
             items = list(items) + list(extra_items)
             notes.append("%d dossier(s) ajouté(s) (%s)" % (len(extra_items), extra_file))
 
+    title_section = (dataset_title_section(renderer)
+                     if entry.get("source") == "dataset" else cv_path)
     exclusions_doc = _load_yaml_list_or_dict(data_dir, "config/exclusions.yaml") or {}
     excluded_titles = {norm_ws(t) for t in (exclusions_doc.get(cv_path) or [])}
     if excluded_titles:
         before = len(items)
-        items = [i for i in items if item_title(cv_path, i, subkey) not in excluded_titles]
+        items = [i for i in items if item_title(title_section, i, subkey) not in excluded_titles]
         if len(items) < before:
             notes.append("%d dossier(s) exclu(s) (config/exclusions.yaml)" % (before - len(items)))
 
@@ -929,7 +1236,42 @@ def split_entry_items(entry, data, data_dir, settings):
     return items, notes
 
 
-def render_entry(entry, data, data_dir, settings):
+def _format_exit(recent, history, notes, format_profile):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The D-U8.2 format seam itself: apply html_format to a rendered
+        block pair at render_entry's exit (the single exit point, both
+        modes, every renderer returning through here). One helper so the
+        phq early-return cannot bypass the seam.
+
+    Inputs:
+        recent (str), history (str): the condensed blocks (the renderers
+        are unchanged, D-U8.2: they keep building strings as today).
+        notes (list[str]): passed through untouched.
+        format_profile (str or None): None -> the configured profile
+        (wp-sync-config.json html.default_profile, R0/R4 - no literal in
+        the code); any string -> that profile ("raw" = identity,
+        preview.py's condensed baseline re-render and nothing else).
+
+    Outputs:
+        (recent, history, notes) with both blocks formatted.
+
+    Raises:
+        html_format.HtmlFormatError: unknown profile, malformed or
+        unreformattable block - named, never swallowed (R8). A refusal
+        here is a renderer producing markup the formatter cannot prove
+        DOM-equivalent: a bug to fix in the renderer, never silent markup.
+    --------------------------------------------------------------------------
+    """
+    if format_profile is None:
+        format_profile = html_format.default_profile()
+    return (html_format.format_html(recent, format_profile),
+            html_format.format_html(history, format_profile),
+            notes)
+
+
+def render_entry(entry, data, data_dir, settings, format_profile=None):
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -944,31 +1286,52 @@ def render_entry(entry, data, data_dir, settings):
         data (dict): the parsed cihr.json document.
         data_dir (Path): the resolved researcher data folder.
         settings (RenderSettings): passed through to the chosen renderer.
+        format_profile (str or None): D-U8.2 seam. None (every production
+        caller) formats the block pair through html_format at THIS exit,
+        the single place the readable-HTML rule is applied (both modes,
+        every renderer). html_format.RAW (preview.py's condensed baseline
+        ONLY) skips the format, reproducing the pre-D-U8 bytes so the
+        preview's formatting_only comparison has its condensed side; the
+        identity profile is the only way to reach an unformatted block and
+        nothing that pushes or plans uses it.
 
     Outputs:
-        (recent_html, history_html, notes) (tuple[str, str, list[str]]).
+        (recent_html, history_html, notes) (tuple[str, str, list[str]]) -
+        the HTML formatted (or raw, per format_profile), notes unchanged.
 
     Raises:
-        WpSyncError: entry["cv_path"] is absent from data.
-        WpRefusal: renderer is "phq" (D2) or outside PHASE1_RENDERERS;
-        history_static escapes the data folder; or a *_extra.yaml record
-        is malformed (M3, see split_entry_items/_validate_extra_items).
+        WpSyncError: entry["cv_path"] is absent from data (cv source), or
+        phq's required keys are missing (render_phq's own contract).
+        WpRefusal: renderer is "phq" WITHOUT source: dataset (D2); renderer
+        outside PHASE1_RENDERERS+phq; history_static escapes the data
+        folder; a *_extra.yaml record is malformed (M3); or a dataset item
+        misses a renderer key (dataset_items). An entry with
+        source: dataset takes its records from data["_datasets"] (plan 2,
+        spec D-U3) instead of the cv_path node. html_format.HtmlFormatError
+        (a WpRefusal, exit 2): the formatter refuses a block whose shape it
+        cannot reformat without changing what the editor shows (R8) - a
+        renderer that could produce one is a bug to fix in the renderer,
+        never silent markup to swallow.
     --------------------------------------------------------------------------
     """
     cv_path = entry["cv_path"]
-    if cv_path not in data:
-        raise WpSyncError("cv_path %r absent from data (keys: %s)" % (cv_path, list(data.keys())))
-
     renderer = entry.get("renderer")
-    if renderer == "phq":
+    dataset_sourced = entry.get("source") == "dataset"
+    if renderer == "phq" and not dataset_sourced:
         raise WpRefusal(
             "renderer 'phq' is refused: supervision is published from ThesisTracker, never from the CV XML (D2)"
         )
-    if renderer not in PHASE1_RENDERERS:
+    if renderer not in PHASE1_RENDERERS and renderer != "phq":
         raise WpRefusal("unknown renderer %r (expected one of %s)" % (renderer, PHASE1_RENDERERS))
+    if not dataset_sourced and cv_path not in data:
+        raise WpSyncError("cv_path %r absent from data (keys: %s)" % (cv_path, list(data.keys())))
 
     subkey = entry.get("subkey")
     items, notes = split_entry_items(entry, data, data_dir, settings)
+
+    if renderer == "phq":
+        recent, history, notes = render_phq(items, settings, entry["owner_name"])
+        return _format_exit(recent, history, notes, format_profile)
 
     if renderer == "financement":
         contributions = {}
@@ -1004,4 +1367,4 @@ def render_entry(entry, data, data_dir, settings):
         else:
             notes.append("fichier historique introuvable : %s" % history_static)
 
-    return recent, history, notes
+    return _format_exit(recent, history, notes, format_profile)

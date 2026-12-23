@@ -1,0 +1,275 @@
+{
+  "_provenance": "Field tables of the wp-portfolio-sync dataset (spec D-U1/D-U2, owner decisions 2026-12-20). public_fields mirror exactly what the renderers of scripts/render.py consume (drift guarded by Test/test_dataset.py); control_keys per spec D-U1/D-U2. Plan 2 (2026-12-21) added date_fields per type, control_dates at top level, and renderer_keys per type (the exact keys the renderers of render.py read from one item - the dataset adapter refuses an item missing or withholding one; drift guarded by test_render.py).",
+  "control_keys": [
+    "id",
+    "publish",
+    "private",
+    "retired",
+    "consent"
+  ],
+  "id_pattern": "^[a-z0-9][a-z0-9-]{1,79}$",
+  "types": {
+    "financement": {
+      "file": "financement.yaml",
+      "default_publish": true,
+      "required": [
+        "titre",
+        "debut",
+        "fin",
+        "role",
+        "statut",
+        "sources"
+      ],
+      "optional": [
+        "cochercheurs"
+      ],
+      "allowed_statuses": null,
+      "status_field": null,
+      "roll_date_field": "fin",
+      "nested": {
+        "sources": {
+          "required": [
+            "organisme",
+            "programme",
+            "montant_total",
+            "portion_recue",
+            "competitif"
+          ],
+          "optional": []
+        },
+        "cochercheurs": {
+          "required": [
+            "nom",
+            "role"
+          ],
+          "optional": []
+        }
+      },
+      "date_fields": {
+        "debut": "month",
+        "fin": "month-or-blank"
+      },
+      "renderer_keys": [
+        "titre",
+        "debut",
+        "fin",
+        "role",
+        "statut",
+        "sources",
+        "cochercheurs"
+      ]
+    },
+    "phq": {
+      "file": "phq.yaml",
+      "default_publish": false,
+      "required": [
+        "etudiant",
+        "type_diplome",
+        "statut",
+        "debut",
+        "fin",
+        "role",
+        "titre_projet"
+      ],
+      "optional": [
+        "titre_professionnel",
+        "codirecteur"
+      ],
+      "allowed_statuses": [
+        "En cours",
+        "Terminé",
+        "Tout sauf diplôme"
+      ],
+      "status_field": "statut",
+      "roll_date_field": "fin",
+      "nested": {},
+      "date_fields": {
+        "debut": "month",
+        "fin": "month-or-blank"
+      },
+      "renderer_keys": []
+    },
+    "implications": {
+      "file": "implications.yaml",
+      "default_publish": true,
+      "required": [
+        "categorie",
+        "nom",
+        "role",
+        "organisation",
+        "debut",
+        "fin"
+      ],
+      "optional": [
+        "description"
+      ],
+      "allowed_statuses": [
+        "comite",
+        "organisme"
+      ],
+      "status_field": "categorie",
+      "roll_date_field": "fin",
+      "nested": {},
+      "date_fields": {
+        "debut": "month",
+        "fin": "month-or-blank"
+      },
+      "renderer_keys": [
+        "categorie",
+        "nom",
+        "role",
+        "organisation",
+        "debut",
+        "fin",
+        "description"
+      ]
+    },
+    "services": {
+      "file": "services.yaml",
+      "default_publish": true,
+      "required": [
+        "type"
+      ],
+      "optional": [
+        "sujet",
+        "diffuseur",
+        "chaine",
+        "date",
+        "organisation",
+        "role",
+        "resultat",
+        "retombees",
+        "nom",
+        "debut",
+        "fin",
+        "description"
+      ],
+      "allowed_statuses": [
+        "media",
+        "entreprise",
+        "evenement"
+      ],
+      "status_field": "type",
+      "roll_date_field": "fin",
+      "roll_date_field_by_type": {
+        "media": "date"
+      },
+      "required_by_type": {
+        "media": [
+          "sujet",
+          "diffuseur",
+          "chaine",
+          "date"
+        ],
+        "entreprise": [
+          "role",
+          "organisation",
+          "resultat",
+          "retombees",
+          "debut",
+          "fin"
+        ],
+        "evenement": [
+          "role",
+          "nom",
+          "debut",
+          "fin"
+        ]
+      },
+      "nested": {},
+      "date_fields": {
+        "debut": "month-or-blank",
+        "fin": "month-or-blank",
+        "date": "day-or-blank"
+      },
+      "renderer_keys": [
+        "type"
+      ],
+      "renderer_keys_by_type": {
+        "media": [
+          "sujet",
+          "diffuseur",
+          "chaine",
+          "date"
+        ],
+        "entreprise": [
+          "organisation",
+          "role",
+          "debut",
+          "fin",
+          "resultat",
+          "retombees"
+        ],
+        "evenement": [
+          "nom",
+          "role",
+          "debut",
+          "fin"
+        ]
+      }
+    },
+    "distinctions": {
+      "file": "distinctions.yaml",
+      "default_publish": true,
+      "required": [
+        "subkey"
+      ],
+      "optional": [
+        "nom",
+        "organisation",
+        "debut",
+        "fin",
+        "montant",
+        "description",
+        "titre"
+      ],
+      "allowed_statuses": [
+        "prix",
+        "contributions_cles"
+      ],
+      "status_field": "subkey",
+      "roll_date_field": "fin",
+      "required_by_subkey": {
+        "prix": [
+          "nom",
+          "organisation",
+          "debut",
+          "fin",
+          "montant",
+          "description"
+        ],
+        "contributions_cles": [
+          "titre",
+          "description"
+        ]
+      },
+      "nested": {},
+      "date_fields": {
+        "debut": "month-or-blank",
+        "fin": "month-or-blank"
+      },
+      "renderer_keys": [
+        "subkey"
+      ],
+      "renderer_keys_by_subkey": {
+        "prix": [
+          "nom",
+          "organisation",
+          "debut",
+          "fin",
+          "montant",
+          "description"
+        ],
+        "contributions_cles": [
+          "titre",
+          "description"
+        ]
+      }
+    }
+  },
+  "control_dates": {
+    "_provenance": "Date-shaped control subfields (spec D-U1/D-U3, plan 2): retired.on and consent.date are full days, quoted in YAML (N3 trail). Shapes are data (R6), the validator reads them.",
+    "retired.on": "day",
+    "consent.date": "day-or-blank"
+  }
+}

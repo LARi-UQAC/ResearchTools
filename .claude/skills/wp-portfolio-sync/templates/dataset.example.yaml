@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-20
+
+# Example dataset file for wp-portfolio-sync's recurring update mode
+# (spec D-U1). One file per type, named dataset/<type>.yaml inside the
+# researcher data folder: financement.yaml, phq.yaml, implications.yaml,
+# services.yaml, distinctions.yaml. Top level is a list of records.
+# Every record carries:
+#   id        - stable slug, chosen at creation, never reused
+#   publish   - true/false (absent: the type's default_publish in
+#               dataset_schema.json; phq defaults to false until the owner
+#               says otherwise - owner decisions 2026-12-20)
+#   private   - map of fields withheld from rendering; true hides the whole
+#               field, a nested map hides selected keys of a mapping/list
+#   retired   - {on: "YYYY-MM-DD"} set by the retire operation (history is
+#               data; deleting a record stays a manual file edit). QUOTE the
+#               date: an unquoted YYYY-MM-DD parses as a YAML 1.1 boolean key
+#               and a withheld date that equals an innocent published date
+#               false-positives the anti-leak scan (fail-closed, but noisy)
+#               (R35 round 2, N3). Same for consent's date (and never put a
+#               withheld free text equal to a likely-published string).
+#   consent   - recorded WHEN PROVIDED (owner decision 1: never blocking,
+#               never invented): {given: true, date: YYYY-MM-DD, source: ...}
+# Unknown top-level keys are a refusal, never a silent drop.
+# Identities below are fictitious (R34).
+
+- id: grant-example-2024
+  titre: Example study of automated feeding
+  debut: "2024-01"
+  fin: "2027-12"
+  role: Chercheur principal
+  statut: "Octroyée"
+  sources:
+    - organisme: Funder Example Inc.
+      programme: Programme fictif
+      montant_total: "450000"
+      portion_recue: "450000"
+      competitif: "Oui"
+  cochercheurs:
+    - nom: Wick, J.
+      role: Co-chercheur
+  private:
+    sources:
+      organisme: true        # the funder's name stays local; the amounts publish
+    # (selective withholding; "organisme: true" at the top level would hide it whole)
+
+- id: student-example-retired
+  # A withheld record: excluded from rendering, from counts and cumuls, and
+  # from every report field except a bare count. publish:false is fail-closed.
+  etudiant: Doe, Jane
+  type_diplome: Doctorat
+  statut: "Terminé"
+  debut: "2020-09"
+  fin: "2024-05"
+  role: Directeur de recherche
+  titre_projet: Example thesis title
+  publish: false

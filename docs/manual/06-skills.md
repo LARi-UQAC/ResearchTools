@@ -64,7 +64,7 @@ registration steps of a new skill.
 [recommendation-letter](#recommendation-letter--support--recommendation--acceptance--dispense-letters) ·
 [narrative-cv](#narrative-cv--frq--tri-agency-narrative-cv) ·
 [professor-expertise-finder](#professor-expertise-finder--university-professor-expertise-matching) ·
-[wp-portfolio-sync](#wp-portfolio-sync--one-shot-cihr-xml-to-wordpress-migration) ·
+[wp-portfolio-sync](#wp-portfolio-sync--cihr-xml-to-wordpress-migration-plus-a-recurring-update-mode) ·
 [paper2talk](#paper2talk--accepted-paper-to-conference-talk) ·
 [the two memories](#the-two-memories---the-vault-and-the-code-graph) ·
 [obsidian-cli](#obsidian-cli---obsidian-vault-operations) ·
@@ -111,7 +111,7 @@ registration steps of a new skill.
 | `opt-local-stt-vram` | Pick the voice panel's speech-to-text model for this GPU: download the named models (faster-whisper sizes or CTranslate2 repo ids; the four measured on 2026-09-26 by default), measure each in a fresh process BESIDE the resident local LLM, and print one scored table - word error against the operator's own reference words, live-caption speed against the panel's refresh budget, dedicated VRAM, and how much of the LLM each pushes out of VRAM (a gate). Stops before adoption: switching `observe-config.json` `voice.stt.*` stays a human edit. | `/opt-local-stt-vram`, `.claude/skills/opt-local-stt-vram/SKILL.md` |
 | `aider-setup` | Set up, tune and run the aider nightly local-coding pipeline — a second, independent local-coding harness that needs no Claude Code: two local Ollama models (a writer that codes and tests, a reviewer that never edits, gated by measured token budgets) run one aider process per plan overnight, driven by `aider-plan.ps1`/`aider-night.ps1`. Owns the packaging pipeline (`scripts/build/`) that assembles the student-facing `aider-kit.zip` from this skill's own canonical sources, with a leak scan and an install-and-dry-run gate. `config/rules.md` is generated at build time from this repository's own `.claude/rules/` (R26 fixes the plan-file shape every harness reads; R27 the function-header convention). See chapter [14](14-aider-pipeline.md) for the full picture. | `.claude/skills/aider-setup/SKILL.md` |
 | `rt-observe` | Report the state of the toolkit as one local page: the mirror matrix of every agent, skill, command and rule against every harness dialect, plus live sessions, services, plan progress and a push-to-talk voice panel. Standard library only, it runs from a bare clone with no harness installed, because it compares files rather than asking a tool. The page is on loopback only, and its actions are a closed whitelist. See chapter [10](10-rt-observe-dashboard.md). | `/rt-dashboard`, `.claude/skills/rt-observe/SKILL.md` |
-| `wp-portfolio-sync` | Migrate a researcher's final CIHR / Canadian Common CV XML export into their WordPress portfolio, once: parse, discover the pages, preview and pause for approval, push, verify. Reads no student data from the XML, and an anti-fabrication check refuses any title that is not in the source. Delegates to the `wp-portfolio-agent` agent. | `/portfolio`, `.claude/skills/wp-portfolio-sync/SKILL.md` |
+| `wp-portfolio-sync` | Migrate a researcher's final CIHR / Canadian Common CV XML export into their WordPress portfolio, once: parse, discover the pages, preview and pause for approval, push, verify. Reads no student data from the XML, and an anti-fabrication check refuses any title that is not in the source. Recurring update mode: one record at a time (`update_entry.py`) in a local dataset with a fail-closed confidentiality gate (projection + anti-leak scan + drift baseline + readable formatted HTML), pushed through the same markers via `source: dataset`, AUTOMATED with an after-the-fact report (owner decision 3) — `/portfolio update`. Delegates to the `wp-portfolio-agent` agent. | `/portfolio`, `/portfolio update`, `.claude/skills/wp-portfolio-sync/SKILL.md` |
 
 <!-- local-coding:begin -->
 **Local coding contract.** The `loop-engineer` skill also carries three small tools. `loop_bounds.py` stores the review-loop bounds (`max_rounds`, `max_tokens`, `plateau`) per branch in the worktree's git directory, and the hook `review-loop-guard.py` refuses a review past them. `plan_contract.py` validates a plan header (`executor`, `tier`, `bounds`) and maps its tier to a resolver role. `token_count.py` counts any file, folder or text and never calls an estimate exact. See [chapter 11](11-local-coding.md).
@@ -406,24 +406,42 @@ code. The skill reuses two sibling skills rather than reimplementing them: `scop
 - `.claude/skills/professor-expertise-finder/scripts/selections.py` — the batch no-reuse / one-university / conflict-of-interest registry
 - `.claude/skills/professor-expertise-finder/scripts/Test/` — offline unit tests (no network, no API key)
 
-### `wp-portfolio-sync` — one-shot CIHR XML to WordPress migration
+### `wp-portfolio-sync` — CIHR XML to WordPress migration, plus a recurring update mode
 
 Migrates a researcher's final CIHR / Canadian Common CV XML export into their WordPress
 portfolio exactly once, through the WordPress REST API, between `<!-- cvsync:MARKER -->`
 comments. After the push, the website is the source of truth for that content; the XML is
-never read again. No student data is parsed from the XML at all (no supervision parser
-exists in `cihr_cv.py`): student data is published from ThesisTracker once its own consent
-flow ships (Phase 2), and a mapping entry naming `renderer: phq` is refused everywhere a
-mapping is validated.
+never read again. Beside it, a recurring update mode keeps every record in a local dataset
+under `<data-dir>/dataset/` and adds one entry at a time
+(`update_entry.py` add/update/retire/publish/unpublish, schema-validated), previewing and
+pushing through the same markers, renderers and gates when a mapping entry declares
+`source: dataset`, with a fail-closed confidentiality gate (public projection plus
+anti-leak scan) and an ageing roll reported by record id (`--today`, taken by BOTH `preview.py` and `push_wp.py` through one shared derivation, so a dry run plans exactly what the preview showed). Its push path is as guarded as the
+migration's: the anti-leak scan runs before any network call in preview, dry run and
+apply alike; a drift baseline (`dataset/state.json`, per-marker block hashes) refuses a
+push over a hand edit inside the markers until `--accept-drift --yes` (with the pre-write
+backup holding the edit); a one-time `seed_dataset.py` builds the dataset from the
+migration's own inputs and proves it renders the currently published blocks. The chain
+then runs automated with an after-the-fact report (owner decision 3, 2026-12-20), stopping
+only on the three anomalies; the migration mode is unchanged by all of it. The `wp-portfolio-agent` agent and
+`/portfolio update` drive that chain; the report's after-the-fact rows carry the page links,
+the record diff, the rolled ids, the withheld-record and private-field COUNTS
+(`confidentiality: {records, fields}`, numbers only), the drift status and the
+consent-signal ids - never a withheld value. No student data is parsed from the XML at all (no supervision parser
+exists in `cihr_cv.py`): a mapping entry naming `renderer: phq` with the CV source stays
+refused everywhere a mapping is validated, and in update mode a `phq` entry exists only
+with `source: dataset` - the owner's own records, `publish` decided per record (owner
+decision 2026-12-20), never an automatic feed from the XML.
 
 | Stage | Script | Job |
 |---|---|---|
 | 1 — parse | `cihr_cv.py` / `parse_cv.py` | CIHR generic-cv XML (or a generic XML export) into a clean JSON document, refusing an XML with zero recognised sections rather than publishing "0 subventions"; recognises both French and English CCV labels (`cihr_labels.json`), and degrades to stdlib `xml.etree.ElementTree` with a stated warning when `defusedxml` is absent, rather than silently |
 | 2 — discover | `discover.py` | Lists WordPress pages (id, slug, title, link), first run only, to fill `mapping.yaml`'s `page_id` values |
-| 3 — render | `render.py` | Pure HTML renderers for financement/implications/services/distinctions, driven entirely by `mapping.yaml`'s `ref_year`/`recent_window`/`recent_label` (no hardcoded year); a multi-funder grant sums every source's amount and names every organisme rather than reading only its first source, with a partially-received source's amount still caveated; every `*_extra.yaml` record is validated against its renderer's required keys before being merged in, refusing by name rather than raising a bare `KeyError` deep inside a renderer; owns `validate_mapping` (mapping.yaml structural validation, shared with push_wp.py/preview.py/verify_titles.py so none of them can touch an unvalidated mapping); `render_phq` is a tested, unwired pure function reserved for Phase 2 |
-| 4 — gate | `verify_titles.py` | The anti-fabrication gate: every `<strong>` title a `split`-mode renderer produced must exist in the parsed CV, the entry's own extras file, or an approved static seed; a `markers`/`replace` entry (which has no per-title check) is instead scanned for a denylisted sensitive key anywhere in its `cv_path` subtree (`sensitive_keys.json`, covering every HQP category — students, postdocs, mentorat, interns) and refused on a hit |
-| 5 — push | `push_wp.py` | Validates the mapping, runs the gate before any network call (in dry run and `--apply`), reads and writes `content.raw` only (never `content.rendered`), re-checks the page's `modified_gmt` right before a real write and refuses rather than overwriting a page someone edited by hand while the push was running, verifies every write with a read-back GET, and snapshots the page's prior `content.raw` to `<data-dir>/backups/` immediately before every PUT so a hand-edit it overwrites can still be restored by hand |
-| — preview | `preview.py` | Offline report of what the push would change; makes no network call at all |
+| 3 — render | `render.py` + `update_entry.py` | Pure HTML renderers for financement/implications/services/distinctions, driven entirely by `mapping.yaml`'s `ref_year`/`recent_window`/`recent_label` (no hardcoded year); a multi-funder grant sums every source's amount and names every organisme rather than reading only its first source, with a partially-received source's amount still caveated; every `*_extra.yaml` record is validated against its renderer's required keys before being merged in, refusing by name rather than raising a bare `KeyError` deep inside a renderer; owns `validate_mapping` (mapping.yaml structural validation, shared with push_wp.py/preview.py/verify_titles.py so none of them can touch an unvalidated mapping); `render_phq` renders from the dataset through the adapter (`dataset_items`, `dataset_age_rolls`) when a mapping entry declares `source: dataset` (`owner_name` required); `update_entry.py` writes single records, validating each against the schema table before it lands |
+| 4 — gate | `verify_titles.py` | The anti-fabrication gate: every `<strong>` title a `split`-mode renderer produced must exist in the parsed CV, the entry's own extras file, the entry's dataset projections (`source: dataset` entries), or an approved static seed; a `markers`/`replace` entry (which has no per-title check) is instead scanned for a denylisted sensitive key anywhere in its `cv_path` subtree (`sensitive_keys.json`, covering every HQP category — students, postdocs, mentorat, interns) and refused on a hit |
+| 5 — push | `push_wp.py` | Validates the mapping, runs the gate and (update mode) the anti-leak scan and the drift check against `dataset/state.json` before any network call (in dry run and `--apply`), reads and writes `content.raw` only (never `content.rendered`), re-checks the page's `modified_gmt` right before a real write and refuses rather than overwriting a page someone edited by hand while the push was running, verifies every write with a read-back GET, and snapshots the page's prior `content.raw` to `<data-dir>/backups/` immediately before every PUT so a hand-edit it overwrites can still be restored by hand |
+| — preview | `preview.py` | Offline report of what the push would change, including the roll listing and the scan; makes no network call at all |
+| — seed | `seed_dataset.py` | One-time: builds `dataset/*.yaml` from `cihr.json` + the extras files with deterministic id slugs and proves the equivalence (render vs render, diff by record id); `--check` re-proves without writing; never pushes |
 
 All researcher data (the XML, `cihr.json`, `config/`) lives under an explicit `--data-dir`
 given on every command, which must resolve outside this repository (the repository is
@@ -440,11 +458,15 @@ every PUT.
 - `.claude/skills/wp-portfolio-sync/scripts/wp_errors.py`, `wp_config.py`, `wp_paths.py`, `wp_common.py` — exceptions, the `{value, provenance}` config reader, data-folder containment, shared helpers and the bounded HTTP client (GET retries on a retryable exception, a 429, or a 5xx, with a configurable backoff; PUT never retried); `make_session` sets `X-WP-Nonce` from `WP_NONCE` for cookie authentication
 - `.claude/skills/wp-portfolio-sync/scripts/cihr_cv.py`, `parse_cv.py` — the two XML parsers; `cihr_labels.json` holds their French/English label synonym table
 - `.claude/skills/wp-portfolio-sync/scripts/render.py` — the HTML renderers, `render_entry`, `split_entry_items`/`_validate_extra_items` (extras-file merge and validation, shared with `push_wp.section_size`), and `validate_mapping` (mapping.yaml structural validation, re-exported unchanged as `push_wp.validate_mapping`); the only module reading `config/`
+- `.claude/skills/wp-portfolio-sync/scripts/html_format.py` — plan 4 (spec D-U8): the deterministic, idempotent formatter applied at `render_entry`'s exit (both modes), moving whitespace only — one entry per line, 2-space nesting, inline kept inline; `is_formatting_only` (parsed-token equality) classifies the drift gate's reformat-vs-hand-edit case and feeds preview's `formatting_only` report rows; profiles `wordpress`/`generic`/`raw`, malformed input and unknown profiles refused by name; standard library only. The reformat rollout on the real site is an operator procedure (SKILL.md, one page at a time, backup + read-back as the dated measurement)
 - `.claude/skills/wp-portfolio-sync/scripts/verify_titles.py` — the anti-fabrication gate; `sensitive_keys.json` holds the denylist its `markers`/`replace` scan reads
 - `.claude/skills/wp-portfolio-sync/scripts/push_wp.py` — page planning, the push (with a pre-write concurrent-edit check), and the pre-PUT backup under `<data-dir>/backups/`
 - `.claude/skills/wp-portfolio-sync/scripts/discover.py`, `preview.py` — page discovery and the offline preview
-- `.claude/skills/wp-portfolio-sync/templates/mapping.example.yaml`, `cookies.json.example` — fictitious starting points
-- `.claude/skills/wp-portfolio-sync/scripts/Test/` — offline unit tests (10 suites; no network, no real data folder, fictitious fixtures only)
+- `.claude/skills/wp-portfolio-sync/scripts/dataset.py`, `dataset_schema.json` — the update-mode dataset loader, whitelist schema table, public projection and anti-leak scan (no network; student consent never gates, owner decision 2026-12-20)
+- `.claude/skills/wp-portfolio-sync/scripts/update_entry.py` — the update CLI: one record of one type per invocation, dataset-file-only writes, `--dry-run`/`--yes`/`--json`
+- `.claude/skills/wp-portfolio-sync/scripts/seed_dataset.py` — the one-time seeding with its equivalence proof (D-U7); `dataset.py` also holds plan 3's push-side primitives (`consent_signal`, `block_hash`, `load_state`/`save_state`)
+- `.claude/skills/wp-portfolio-sync/templates/mapping.example.yaml`, `cookies.json.example`, `dataset.example.yaml` — fictitious starting points
+- `.claude/skills/wp-portfolio-sync/scripts/Test/` — offline unit tests (16 suites, 449 tests; no network, no real data folder, fictitious fixtures only; `test_update_rehearsal.py` is the full-chain LOCAL rehearsal on a mocked WordPress)
 
 ### `paper2talk` — accepted paper to conference talk
 

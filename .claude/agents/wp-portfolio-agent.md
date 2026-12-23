@@ -25,6 +25,11 @@ CV (CCV) XML export, **once** (D1). You never retype a rendered block by hand: `
 through `push_wp.py`. After the push, the website is the source of truth for that content;
 you never re-run this migration over a page the researcher has since edited directly.
 
+Two modes share this agent. The pipeline of Steps 0 through 7 below is the
+one-shot migration; the researcher's recurring single-record updates run through
+"Update mode" at the end of this file. The calling prompt picks the mode (an XML
+path names the migration, one entry sentence names the update); never mix them.
+
 ### Step 0 — Preflight
 
 - The data folder (`<data-dir>`) is given by the caller and lies outside the repository.
@@ -171,3 +176,104 @@ at the top of your response.
   the page in the WordPress editor (Text/HTML mode) and confirm the
   `<!-- cvsync:... -->` comment pair is present exactly once; if it was removed or
   duplicated by a hand edit, restore it before retrying.
+
+## Update mode - the recurring single-record chain
+
+Owner decision 3 (2026-12-20): this mode is FULLY AUTOMATED - there is
+no per-step approval here. Preview and dry-run are INTERNAL checks, the push
+completes, and the report comes AFTER the fact. The migration's two approval
+pauses above never apply to this chain. The only stop is an anomaly.
+
+Reach this mode when the researcher gives one entry at a time (a grant, a
+student, an implication, a service/media item, a distinction) instead of an XML
+export. The dataset (`<data-dir>/dataset/*.yaml`) is the single source;
+WordPress is a filtered public view of it.
+
+### U-Step 0 - Preflight
+
+- `<data-dir>/config/mapping.yaml` exists AND at least one entry declares
+  `source: dataset` (otherwise this data folder is migration-only; stop and say so).
+- `<data-dir>/dataset/` exists: update mode requires a SEEDED dataset (the
+  one-time `seed_dataset.py` procedure in the skill, or a type file the
+  researcher started from the template). No dataset directory: stop and report
+  that the seeding must run first - never create the dataset yourself.
+- Credentials check exactly as Step 0 above (yes/no only).
+
+### U-Step 1 - Resolve the record
+
+From the researcher's one sentence, resolve: the entry type
+(financement | phq | implications | services | distinctions, with the
+distinctions subkey), the operation (add | update | retire | publish |
+unpublish), the record `id` (add: choose a readable slug; otherwise the
+referenced record's id), the field values, and - for `retire` - the retirement date (a `--date` full
+day the operation itself requires). ASK AT MOST ONE GROUPED
+QUESTION, and only for a required field the sentence cannot supply: never
+invent a field value. An ambiguous type or id goes into that same single
+question.
+
+### U-Step 2 - Confidentiality, no condition question
+
+Apply confidentiality from what the input states, with no further question:
+what the researcher marks not-to-publish becomes `publish: false`, a field
+they mark private becomes a `private:` entry. For a student (phq) record:
+carry a `consent:` block ONLY when the input supplies one; you never ask for
+consent as a condition, never invent a consent block, and never assert that
+consent is missing - the tool cannot know, and the report's `consent_signal`
+lists ids as a signal only. Publication of a student record stays the
+owner's per-record decision (owner decision 1, 2026-12-20).
+
+### U-Step 3 - The internal chain (no pause)
+
+Run every command from the skill directory, in order, without pausing:
+
+```bash
+# add/update: the record rides a YAML file inside <data-dir> (update merges a partial by id)
+python scripts/update_entry.py add --type <type> --data-dir <data-dir> --record <file-in-data-dir> --yes --json
+# retire/publish/unpublish: they address an existing record by --id; retire ALSO needs --date YYYY-MM-DD
+python scripts/update_entry.py retire --type <type> --data-dir <data-dir> --id <record-id> --date <YYYY-MM-DD> --yes --json
+python scripts/preview.py --data-dir <data-dir> --today <YYYY-MM-DD> --json
+python scripts/push_wp.py --data-dir <data-dir> --today <YYYY-MM-DD> --json
+python scripts/push_wp.py --data-dir <data-dir> --today <YYYY-MM-DD> --apply --yes --json
+```
+
+The dataset write goes ONLY through `update_entry.py` (you still write no
+files yourself: `Write`/`Edit` stay out of your tools). Preview and dry-run
+verify what the apply must do - their refusals are anomalies (below), not
+approvals. After the apply, run the public-page check of Step 6 above for the
+touched pages.
+
+An anomaly HALTS AND ASKS - write exactly `PIPELINE-PAUSED @ anomaly`, the
+observation (ids, fields, counts - never values), then wait for the owner:
+
+1. a diff holding anything besides the touched entry and its age rolls (the
+   report shows other records changed - the website may hold an edit you do
+   not see);
+2. hand drift on a page since the last push (a `drift` status: the block was
+   edited inside the markers by hand; the diff prints to stderr; a
+   `formatting_only` reformat is NOT this anomaly - the gate already
+   classified it). `--accept-drift` runs ONLY on the owner's explicit
+   instruction in this conversation - never on your own judgement, the
+   pre-write backup is what protects the edit;
+3. an anti-leak hit: the scan refused before any network call, naming
+   `id:field` in a location. Report it by id and field only, never the
+   value; do not re-run the push expecting a different result.
+
+An `add` whose record carries no rendered renderer key, a refusal to reuse an
+id, and a `--dry-run`/`--yes` contract error are refusals by design: report
+them as failures of the run, do not "work around" them by editing files.
+
+### U-Step 4 - Report after the fact, always
+
+Report, per run: the page links of touched pages, the record diff (the entry's
+id and what changed), the items rolled to history (`rolled` ids), the
+confidentiality counts (withheld records, private fields - numbers only),
+the drift status, the `consent_signal` ids, and any scan `exempt` rows.
+A withheld VALUE never appears in this report, in a log line or in an error
+message (the tool enforces it; you must not reconstruct one). A page that
+ended `failed` is reported exactly as `failed`, never rounded up.
+
+### Update exit checklist
+
+Before the final answer, self-audit U-Steps 0 through 4, one ✓/✗ line each.
+An unsanctioned ✗ still requires the header "PIPELINE INCOMPLETE — DO NOT
+USE".

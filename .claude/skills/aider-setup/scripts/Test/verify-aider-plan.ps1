@@ -681,6 +681,21 @@ Check "the score is counted from the reviewer's lines: full 1, partial 0.5, miss
     $s.scored -and ($s.full -eq 3) -and ($s.partial -eq 2) -and ($s.missing -eq 1) -and ($s.percent -eq 67) -and ($s.lines.Count -eq 6)
 }
 
+Check "the tests of a plan run from the project folder: a program beside Test\ is found, a missing one fails, an endless one is stopped" {
+    $d = Join-Path ([IO.Path]::GetTempPath()) ("plan tests " + [guid]::NewGuid().ToString("N")); $null = New-Item -ItemType Directory -Path "$d\Test"
+    try {
+        $body = "import unittest`nimport {0}`n`n`nclass T(unittest.TestCase):`n    def test_a(self):`n        self.assertEqual({0}.f(), 1)`n`n    def test_b(self):`n        self.assertEqual({0}.f(), 2)`n"
+        Set-Content "$d\world.py" "def f():`n    return 1`n" -Encoding ascii
+        Set-Content "$d\Test\test_world.py" ($body -f "world") -Encoding ascii
+        Set-Content "$d\Test\test_absent.py" ($body -f "absent_module") -Encoding ascii
+        Set-Content "$d\Test\test_endless.py" "while True: pass`n" -Encoding ascii
+        $good = Measure-TestFile "python" "$d\Test\test_world.py" $d 60
+        $absent = Measure-TestFile "python" "$d\Test\test_absent.py" $d 60
+        $endless = Measure-TestFile "python" "$d\Test\test_endless.py" $d 3
+        ($good.total -eq 2) -and ($good.passed -eq 1) -and ($absent.passed -eq 0) -and ($absent.total -eq 1) -and ($endless.passed -eq 0) -and ($endless.total -eq 1)
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 Check "only the lines under THIS plan's quality heading count, whatever the case of the status" {
     $t = "## quality plan2.md`n- [missing] a thing - absent`n`n## quality plan1.md`n- [FULL] a - ok`n* [Partial] b - half`n"
     $s = Get-QualityScore $t "plan1.md"

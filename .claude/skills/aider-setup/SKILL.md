@@ -26,6 +26,21 @@ next to it. Run `.\setup.ps1 -InstallAiderPath` once from the ResearchTools clon
 PowerShell scripts that need no Claude Code. Close the other programs first (the
 browser, the editors, Claude Code): a 21 GB writer and a 21 GB reviewer cannot both be resident in 32 GB, so the
 driver loads one model at a time and unloads it before the next stage, and everything else steals that memory.
+On a card that holds both models, `ollama.keep_models_loaded: true` in `context-budget.json` loads the writer and the
+reviewer once and keeps them; the run is refused when they do not both fit entirely in VRAM (`verify-keep-loaded.ps1`).
+
+The section `speed` of `context-budget.json` shortens a run without changing the steps (absent or `false`: off):
+
+- `stable_prompt`: files always in the same order, so a local engine reuses what it has read.
+- `plain_commit`: commit message made of the changed file names, no model asked.
+- `keep_ready`: one Aider waits with its imports done and takes the next step.
+- `keep_edits`: the edits of an answer are applied even when its text names a file outside the chat (Aider drops them).
+- `no_browser`: no web page is opened. With `--yes`, Aider opens its help page when an answer reaches the token limit.
+- `short_tests`: failed test output sent once instead of twice, one cause of failure in full once.
+- `short_audit`: the reviewer gets its report on the current plan; the project keeps the whole `audit.md`.
+- `reuse_tests`: the search of the best attempt uses the test results already known, it runs only versions never tested.
+
+Checks: `scripts/Test/test_aider_fast.py` and `scripts/Test/verify-aider-speed.ps1`.
 
 | Goal | Command (from a DOS shell or PowerShell) |
 |---|---|
@@ -37,7 +52,8 @@ driver loads one model at a time and unloads it before the next stage, and every
   `.\.venv\Scripts\python.exe -m unittest discover -s Test -p "test_*.py"`. `aider-plan.ps1` takes it with
   `-TestCommand`, `aider-night` and `run-detached` with the environment variable `AIDER_TEST_COMMAND`. With none, a
   required test is a refusal, never a silent skip. Go and Rust projects use `go test -C <module> ./...` and
-  `cargo test --manifest-path <crate>/Cargo.toml`.
+  `cargo test --manifest-path <crate>/Cargo.toml`. TypeScript projects use `node --test "web/test/*.test.ts"` (Node 22.18
+  or later, nothing to install); the manual gives the limits.
 - **Always run `-DryRun` first.** It starts no model, writes nothing and catches a missing plan, an over-budget
   file or a missing key in seconds.
 - **Never** pass `-AllowCloud` or a cloud `-Model`, and do not use `-NoAudit` unless you only want the code: the

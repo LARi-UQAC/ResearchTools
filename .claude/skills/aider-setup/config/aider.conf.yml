@@ -16,20 +16,16 @@
 # Written 2026-09-02.
 
 ## Model ------------------------------------------------------------------
-# The main coder. 27.3B Q4_K_M at its native 262144 window, resident for good.
-# The TUNED tag. The base tag stays installed, but running it would use a
-# 262144 window, which measured ZERO layers on a 6 GB card. See
-# CONFIG_OLLAMA.md, and re-run aider-ollama-config.py to retune.
-model: ollama_chat/qwen3.8-aider
+# Copy of the kit for the RTX 8000 (2026-12-26). The coder is Muse Glimmer 1.5 and the reviewer is Swift Qwen4-35B-A3B
+# (context-budget.json, audit.model). Both run on Strata and stay in VRAM together. Names and addresses: ollamafront.py.
+model: ollama_chat/muse-glimmer-1.5:rtx8000
 
-# The REVIEWER tag, untuned, and it bakes the huge window this file warns about
-#   three lines above. It is the auditor, not a safe alternative coder:  aider --model ollama_chat/gemma4:31b-maxctx
 # model-settings.yml sits beside this file; the driver passes it with --model-settings-file.
 
 # The daemon address, exported into aider's own environment, so no shell profile
 # and no registry entry is needed.
 set-env:
-  - OLLAMA_API_BASE=http://127.0.0.1:11434
+  - OLLAMA_API_BASE=http://127.0.0.1:11444
 
 ## Always-on context ------------------------------------------------------
 # conventions.md (the working protocol) and rules.md (the coding rules) are listed in
@@ -74,3 +70,8 @@ attribute-committer: true
 ## Do not act beyond what was asked ---------------------------------------
 auto-lint: false
 auto-test: false
+
+# Above this size Aider asks a model to summarize the conversation. With the default (4096 here) it does so at the end of
+# every plan and throws the summary away: 7 s lost per plan (measured 2026-12-27). It also changes the start of the
+# prompt between two corrections, so the engine reads everything again.
+max-chat-history-tokens: 16384

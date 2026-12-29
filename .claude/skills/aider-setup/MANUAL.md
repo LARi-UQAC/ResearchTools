@@ -566,17 +566,17 @@ The dry run also tells you when a plan is too big: "this plan creates N new file
 Split the plan" means the reply cannot hold them, and a cut reply leaves the files
 empty. Split the plan before the night, not after.
 
-### Writing in Go or Rust instead of Python
+### Writing in Go, Rust or TypeScript instead of Python
 
 The language is chosen in `spec.md`, and the kit needs nothing more than a test
 command, because that command compiles first: a compile error comes back to the
 model exactly like a failing test, inside aider's fix attempts (three per run).
 
-| | Python (default) | Go | Rust |
-|---|---|---|---|
-| Test command | `.\.venv\Scripts\python.exe -m unittest discover -s Test` | `go test -C <module folder> ./...` | `cargo test --manifest-path <crate>/Cargo.toml` |
-| Test file of a source | `Test/test_<name>.py` | `<name>_test.go` beside the source | `<crate>/tests/<name>.rs` |
-| Project file a plan may name | `requirements.txt` | none: `go.mod` is not recognised (extension `.mod`) | `Cargo.toml` |
+| | Python (default) | Go | Rust | TypeScript |
+|---|---|---|---|---|
+| Test command | `.\.venv\Scripts\python.exe -m unittest discover -s Test` | `go test -C <module folder> ./...` | `cargo test --manifest-path <crate>/Cargo.toml` | `node --test "web/test/*.test.ts"` |
+| Test file of a source | `Test/test_<name>.py` | `<name>_test.go` beside the source | `<crate>/tests/<name>.rs` | `<name>.test.ts`, beside the source, in `test/` or in `tests/` |
+| Project file a plan may name | `requirements.txt` | none: `go.mod` is not recognised (extension `.mod`) | `Cargo.toml` | `package.json`, `tsconfig.json`, and the `.html` and `.css` files of a page |
 
 - Give the command with `-TestCommand` (or `AIDER_TEST_COMMAND` for the night). If
   the toolchain is not on `PATH`, write its full path in the command.
@@ -588,6 +588,23 @@ model exactly like a failing test, inside aider's fix attempts (three per run).
   crate's `Cargo.toml` is created by the model when the plan names it, or by you
   with `cargo init` before the run. Prefer the standard library: a first build
   downloads every crate the plan adds.
+- **TypeScript**: Node 22.18 or later runs a `.ts` file and its tests directly, with
+  nothing to install (tested with Node 24.11.1). Node removes the types without
+  checking them. Three consequences to write in `spec.md`: only types that can be
+  erased (no `enum`, no `namespace`), imports with the whole file name
+  (`./map.ts`), and no `.tsx` file, which Node cannot run. A page in a browser
+  needs the types removed first, by a build step of the project.
+- **TypeScript, to check the types too**: install `typescript` in the project
+  yourself, and put both commands in the `test` script of `package.json`, such as
+  `tsc --noEmit && node --test`. The test command is then `npm test`. The quality
+  score then has no test count, because the driver cannot run one file alone. This
+  variant was not tried here.
+- **TypeScript files without a test**: `types.ts` and `*.d.ts` hold types only and
+  are exempt (`tests.exempt_file_patterns` of `context-budget.json`). Put the
+  calculations of a page in functions that return data, and keep the file that
+  touches the page small.
+- A Node test command that finds no file ends with exit code 0. The driver sees it
+  and blocks the plan: nothing was proven.
 - The kit does not install a toolchain. A user-level install needs no
   administrator rights. A compiled language may need more than three attempts to
   reach a clean build, so keep each plan small, a few files.

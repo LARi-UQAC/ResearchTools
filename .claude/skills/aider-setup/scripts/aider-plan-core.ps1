@@ -215,7 +215,8 @@ function Get-ModelWindow([string]$tag, [string]$settingsPath = "") {
     $metadata = Join-Path $HOME ".aider.model.metadata.json"
     $out = & $venvPython -c $py $tag $settings $metadata 2>$null
     if ($LASTEXITCODE -ne 0) { return -1 }
-    return [int]$out
+    # litellm prints lines of its own before the number when the engine does not answer.
+    return [int](@($out)[-1])
 }
 
 function Resolve-SkillStage($stage, $entry, $file) {
@@ -420,8 +421,11 @@ function Repair-AuditPlacement([string]$progressPath, [string]$planName) {
     return $moved.Count
 }
 
-function Test-IsExempt([string]$stem) {
+function Test-IsExempt([string]$stem, [string]$fileName = "") {
+    # Says whether a source file needs no test of its own. Inputs: its name without extension, its whole name.
+    # The whole name is compared with tests.exempt_file_patterns (2026-12-27): types.ts holds only types, types.py does not.
     foreach ($pat in $testExempt) { if ($stem -like $pat) { return $true } }
+    if ($fileName -ne "") { foreach ($pat in $testExemptFiles) { if ($pat -and $fileName -like $pat) { return $true } } }
     return $false
 }
 
@@ -617,8 +621,8 @@ function Get-BlockReport([string]$ledgerText, [string]$logDir, [int]$tailLines =
         }
         if ($testLog.Count -gt 0) {
             $tt = Get-LogText $testLog[0].FullName
-            $names = @([regex]::Matches($tt, '(?m)^(?:FAIL|ERROR): (\S+)|^--- FAIL: (\S+)|^test (\S+) \.\.\. FAILED') |
-                       ForEach-Object { ($_.Groups[1].Value + $_.Groups[2].Value + $_.Groups[3].Value) } | Select-Object -Unique)
+            $names = @([regex]::Matches($tt, '(?m)^(?:FAIL|ERROR): (\S+)|^--- FAIL: (\S+)|^test (\S+) \.\.\. FAILED|^\s*\u2716 (.+?) \([\d.]+ms\)|^\s*not ok \d+ - ([^\r\n]+)') |
+                       ForEach-Object { ($_.Groups[1].Value + $_.Groups[2].Value + $_.Groups[3].Value + $_.Groups[4].Value + $_.Groups[5].Value) } | Select-Object -Unique)
             if ($names.Count -gt 0) { $out.Add("Failing tests: " + ($names -join ", ") + ".") }
             $tail = @(($tt -split "\r?\n") | Where-Object { $_.Trim() -ne "" } | Select-Object -Last $tailLines)
             $out.Add("End of the test output ($($testLog[0].Name)):")
@@ -671,7 +675,7 @@ $QualityTestWeight = 0.2
 $QualityTestTimeoutSeconds = 300
 
 # The interpreter the test command starts with, or $null when it does not start with one. The quality stage
-# runs one test file at a time and needs a command that takes a file; only a Python interpreter is known to.
+# runs one test file at a time and needs a command that takes a file: a Python interpreter, or Node for TypeScript and JavaScript.
 # Input: the whole test command. Output: the interpreter path as written, or $null.
 function Get-TestInterpreter([string]$testCommand) {
     $c = $testCommand.Trim()
@@ -683,15 +687,37 @@ function Get-TestInterpreter([string]$testCommand) {
     } else {
         $first = ($c -split '\s+', 2)[0]
     }
-    if ((Split-Path $first -Leaf) -match '^python[\d.]*(\.exe)?$') { return $first }
+    if ((Split-Path $first -Leaf) -match '^(python[\d.]*|node)(\.exe)?$') { return $first }
     return $null
+}
+
+# Runs the tests of ONE file from the project folder, as the test command of the kit does. Until 2026-12-27 the file itself was
+# started (python Test\test_x.py): Python then searched the program in Test\ and not in the project, the import failed, and good
+# code counted as one failed test. Inputs: interpreter, test file, project folder, time limit in seconds. Output: the counts of
+# Get-TestCounts. At the limit the whole process tree is killed.
+function Measure-TestFile([string]$interp, [string]$file, [string]$projectRoot, [int]$seconds) {
+    $tmp = [System.IO.Path]::GetTempFileName()
+    try {
+        $isNode = (Split-Path $interp -Leaf) -match '^node(\.exe)?$'
+        $line = if ($isNode) { '/c ""{0}" --test "{1}" > "{2}" 2>&1"' -f $interp, $file.Replace('\', '/'), $tmp } else { '/c ""{0}" -m unittest discover -s "{1}" -p "{2}" > "{3}" 2>&1"' -f $interp, (Split-Path $file -Parent), (Split-Path $file -Leaf), $tmp }
+        $p = Start-Process -FilePath "cmd.exe" -ArgumentList $line -WorkingDirectory $projectRoot -PassThru -WindowStyle Hidden
+        if (-not $p.WaitForExit($seconds * 1000)) { & taskkill /T /F /PID $p.Id 2>&1 | Out-Null; $null = $p.WaitForExit(5000) }
+        return Get-TestCounts ([string](Get-Content -LiteralPath $tmp -Raw -Encoding UTF8))
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
 # Reads the end of a unittest run. Input: the output text. Output: total tests run and how many passed
 # (failures and errors are subtracted). Output that holds no "Ran N tests" line means the file never ran
 # (an import error, a syntax error), which counts as one test failed so the plan is not rewarded for it;
 # "Ran 0 tests" means the file holds no test and adds nothing.
+# The end of a Node run ("tests N", "fail N", "cancelled N", with a sign in front) is read in the same way: a file that
+# cannot be loaded is counted by Node itself as one failed test.
 function Get-TestCounts([string]$output) {
+    $node = [regex]::Matches($output, '(?m)^\S+ tests (\d+)\s*?\r?\n(?:\S+ \w+ \d+\s*?\r?\n)*?\S+ fail (\d+)\s*?\r?\n\S+ cancelled (\d+)')
+    if ($node.Count -gt 0) {
+        $g = $node[$node.Count - 1].Groups
+        return @{ total = [int]$g[1].Value; passed = [Math]::Max([int]$g[1].Value - [int]$g[2].Value - [int]$g[3].Value, 0) }
+    }
     $ran = [regex]::Matches($output, 'Ran (\d+) tests?')
     if ($ran.Count -eq 0) { return @{ total = 1; passed = 0 } }
     $total = [int]$ran[$ran.Count - 1].Groups[1].Value
@@ -704,6 +730,12 @@ function Get-TestCounts([string]$output) {
         }
     }
     return @{ total = $total; passed = [Math]::Max($total - $bad, 0) }
+}
+
+# Says whether the test command ran no test at all, which proves nothing even with exit code 0. Input: the output text.
+# Only the messages of unittest, pytest and Node are known; anything else is left alone rather than guessed at.
+function Test-RanNothing([string]$output) {
+    return ($output -match 'Ran 0 tests' -or $output -match 'no tests ran' -or $output -match '(?m)^\S+ tests 0\s*$')
 }
 
 # The message that makes the reviewer list and judge the requirements of one plan. Inputs: the plan file, the

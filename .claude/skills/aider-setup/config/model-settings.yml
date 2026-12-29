@@ -175,3 +175,29 @@
     think: false
     top_p: 0.95
     keep_alive: -1
+
+# RTX 8000 profile, 2026-12-26.
+# Local Strata engines (see ollamafront.py). Commit messages go to the reviewer engine, so the coder keeps its stored prompt.
+- name: ollama_chat/muse-glimmer-1.5:rtx8000
+  weak_model_name: ollama_chat/swift-qwen4:rtx8000
+  edit_format: diff
+  use_repo_map: true
+  use_temperature: 0.6
+  editor_edit_format: editor-diff
+  extra_params:
+    num_ctx: 65536
+    num_predict: 14336
+    think: false
+    top_p: 0.95
+    keep_alive: -1
+- name: ollama_chat/swift-qwen4:rtx8000
+  edit_format: diff
+  use_repo_map: true
+  use_temperature: 0.6
+  editor_edit_format: editor-diff
+  extra_params:
+    num_ctx: 49152   # window of the auditor role of the kit
+    num_predict: 14336
+    think: false
+    top_p: 0.95
+    keep_alive: -1

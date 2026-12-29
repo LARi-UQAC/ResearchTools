@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Run a Python program written by a model without giving it the computer. Windows only, no administrator right.
@@ -14,6 +14,7 @@ Usage: python sandbox.py --install                    once: private copy of Pyth
        python sandbox.py [--seconds N] [--source DIR] -- ARGUMENTS OF PYTHON     runs in a new copy of DIR (default: current folder)
 Exit: code of the program; 124 too long; 2 refused (not installed); 1 failure. References: CreateProcessW, SECURITY_CAPABILITIES, JOBOBJECT_EXTENDED_LIMIT_INFORMATION (Microsoft Learn)."""
 import argparse, ctypes as C, json, os, shutil, subprocess, sys, time, uuid
+import home
 from ctypes import wintypes as W
 
 HERE = os.path.dirname(os.path.abspath(__file__)); CONFIG = os.path.join(os.path.dirname(HERE), 'config', 'sandbox.json')
@@ -48,7 +49,7 @@ def must(ok):
 
 def settings(path=CONFIG):
     """Output: content of config\\sandbox.json."""
-    with open(path, encoding='utf-8-sig') as f: return json.load(f)
+    return home.load(path)
 
 
 def identity(name):

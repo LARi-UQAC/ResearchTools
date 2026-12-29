@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Full level of the bench: a model alone writes a whole program with Aider, seven plans, then hidden checks give the score. No cloud model, no reviewer.
@@ -11,7 +11,7 @@ Aider starts with the options of the kit (folder "fast" of task.json): files in 
 Two forms of task.json. One language: "plans" is a list of Python modules, tested by unittest. Several languages: each plan names its files, its tests and its suite ("suites": program of the
 closed box, arguments, expression that counts the tests), "given" files are copied and protected, "hidden" says in which folder each hidden file goes, "box" changes the limits of the box."""
 import argparse, csv, json, os, re, shutil, subprocess, sys, time
-import sandbox
+import home, sandbox
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 FIRST = ("Execute {0}. Follow the working protocol you were given. A file that appears empty in the chat is a NEW file this plan asks you to create: write its whole content now with an edit block, "
          "and never ask to see it first. Every source file you create or change must have a matching test file of its own in a test folder (never test code inside the source file), written in the same "
@@ -151,7 +151,7 @@ def main():
     a = argparse.ArgumentParser(); a.add_argument('label', nargs='?'); a.add_argument('--port', type=int, default=8090); a.add_argument('--effort', default='off'); a.add_argument('--seeds', default='1,2,3'); a.add_argument('--task', default='robot'); a.add_argument('--plans', type=int); a.add_argument('--minutes', type=float); a.add_argument('--tests', action='store_true'); a = a.parse_args()
     if a.tests and os.environ.get('PROJECT_TESTED'): open(os.environ['PROJECT_TESTED'], 'a').close()   # proof that the model received the result of its tests
     if a.tests: s = json.loads(os.environ.get('PROJECT_SUITE') or 'null'); limit = int(os.environ.get('SANDBOX_SECONDS', '120')); ok, text, _ = suite_tests('.', limit, s, boxed(s)) if s else unit_tests('.', limit); sys.stdout.reconfigure(encoding='utf-8', errors='replace'); print(text); return 0 if ok else 1
-    out = os.environ.get('LLMSERVE_OUT') or os.path.join(ROOT, 'results', 'gateway'); where = os.path.join(ROOT, 'bench', a.task); task = sandbox.settings(os.path.join(where, 'task.json')); lines = []; f = os.path.join(out, a.label + '-requests.csv')
+    out = os.environ.get('LLMSERVE_OUT') or home.data('results', 'gateway'); where = os.path.join(ROOT, 'bench', a.task); task = sandbox.settings(os.path.join(where, 'task.json')); lines = []; f = os.path.join(out, a.label + '-requests.csv')
     for seed in map(int, a.seeds.split(',')):
         skip, t = len(requests_of(f, 0)), time.time(); p = Project(os.path.join(out, f'{a.label}-run-{seed}'), task, where, a.port, a.effort, seed, a.minutes); plans = p.build(a.plans or len(task['plans'])); wall = (time.time() - t) * 1000
         checks = hidden_checks(p.p, task, where); m = total(requests_of(f, skip), wall)

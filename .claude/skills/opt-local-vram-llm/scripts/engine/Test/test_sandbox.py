@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Proof that a program written by a model cannot leave gateway\\sandbox.py. Each hostile program must also succeed WITHOUT the protection, else the test proves nothing.
@@ -8,8 +8,8 @@ Needs: python gateway\\sandbox.py --install. Usage: python Test\\test_sandbox.py
 import os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'gateway'))
-import sandbox
-C = sandbox.settings()
+import enginefixture, sandbox
+enginefixture.real(); C = sandbox.settings()
 
 
 def inside(code, seconds=30, source=None, **k):
@@ -24,7 +24,7 @@ def outside(code):
 
 @unittest.skipUnless(os.path.exists(os.path.join(C['folder'], 'python', 'python.exe')), 'NOT RUN: python gateway\\sandbox.py --install')
 class SandboxTest(unittest.TestCase):
-    def setUp(self): self.t = pathlib.Path(tempfile.mkdtemp(prefix='sandbox-test-', dir=ROOT / 'results')); self.addCleanup(lambda: self.assertTrue(sandbox.remove(self.t)))
+    def setUp(self): self.t = pathlib.Path(tempfile.mkdtemp(prefix='sandbox-test-')); self.addCleanup(lambda: self.assertTrue(sandbox.remove(self.t)))
 
     def refused(self, code, word='PermissionError'):
         self.assertEqual(outside(code), 0, 'the program is wrong'); back, text = inside(code); self.assertNotEqual(back, 0, text); self.assertIn(word, text)
@@ -82,7 +82,7 @@ class SandboxTest(unittest.TestCase):
 class LanguagesTest(unittest.TestCase):
     """The programs of the other languages obey the same rules as Python."""
 
-    def setUp(self): self.t = pathlib.Path(tempfile.mkdtemp(prefix='sandbox-test-', dir=ROOT / 'results')); self.addCleanup(lambda: self.assertTrue(sandbox.remove(self.t)))
+    def setUp(self): self.t = pathlib.Path(tempfile.mkdtemp(prefix='sandbox-test-')); self.addCleanup(lambda: self.assertTrue(sandbox.remove(self.t)))
 
     def test_go_runs_and_cannot_leave(self):
         (self.t / 'p').mkdir(); (self.t / 'secret.txt').write_text('s'); box = dict(C, memoryMiB=4096, processes=16)

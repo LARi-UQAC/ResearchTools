@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Ten coding tasks with hidden tests, through llmserve.py.
 Usage: python codetest.py LABEL [--port 8090] [--effort off|xhigh] [--seeds 0,1,2] [--tasks a,b] [--file coding-hard.json]   seed 0 = temperature 0, others = --temperature (0.6, the setting of Aider), top_p 0.95.
 Output: one line per answer, a summary, and LABEL-coding.csv in LLMSERVE_OUT (default results\\gateway) with every measure. Answers are run by lib/code_check.py, which refuses any access to the computer."""
 import argparse, concurrent.futures, csv, json, os, re, subprocess, sys, tempfile, time, urllib.request
-HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); OUT = os.environ.get('LLMSERVE_OUT') or os.path.join(ROOT, 'results', 'gateway')
+import home
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); OUT = os.environ.get('LLMSERVE_OUT') or home.data('results', 'gateway')
 a = argparse.ArgumentParser(); a.add_argument('label'); a.add_argument('--file', default='coding.json', help='list of tasks in config'); a.add_argument('--port', type=int, default=8090); a.add_argument('--effort', default='off'); a.add_argument('--seeds', default='0,1,2'); a.add_argument('--tasks', default=''); a.add_argument('--temperature', type=float, default=0.6); a.add_argument('--jobs', type=int, default=1, help='requests sent at once'); a.add_argument('--maxtok', type=int, default=0); a.add_argument('--prefix', type=int, default=0, help='characters of real source code (--source) placed before each task'); a.add_argument('--source', help='text file used by --prefix'); a = a.parse_args()
 C = json.load(open(os.path.join(ROOT, 'config', os.path.basename(a.file)), encoding='utf-8-sig')); os.makedirs(OUT + '/answers', exist_ok=True); rows = []; t0 = time.time()
 before = ('Reference file, not related to the task:\n```\n' + open(a.source, encoding='utf-8').read()[90000:90000 + a.prefix] + '\n```\n\n') if a.prefix else ''

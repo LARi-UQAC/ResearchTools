@@ -28,7 +28,7 @@
   "topP": 0.95,
   "mapTokens": 4096,
   "aiderPython": "%APPDATA%\\uv\\tools\\aider-chat\\Scripts\\python.exe",
-  "kit": "aider-setup\\config",
-  "fast": "aider-setup\\scripts\\aider-fast",
+  "kit": "..\\..\\..\\aider-setup\\config",
+  "fast": "..\\..\\..\\aider-setup\\scripts\\aider-fast",
   "provenance": "Plans, specification and checks written on 2026-12-27 and accepted by the owner the same day: each language is used where it helps. The reference solution (solution\\) passes 31 checks in 46 s in the box; acceptSeconds leaves room for slow programs of a model. box: the Rust compiler and the linker need more memory and processes than Python; chosen, not measured. fixes, tokens, sampling, minutesPerPlan: those of bench\\robot\\task.json."
 }

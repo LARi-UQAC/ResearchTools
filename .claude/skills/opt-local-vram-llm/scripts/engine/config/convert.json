@@ -1,7 +1,7 @@
 {
-  "sources": "C:\\LLM\\sources\\strata-glimmer-rtx8000\\terminal",
-  "converted": "C:\\LLM\\converted",
-  "draftVocabulary": "C:\\LLM\\converted\\qwen4-q4km\\mtp\\draft_vocab.bin",
+  "sources": "%RT_ENGINE_HOME%\\sources\\strata-glimmer-rtx8000\\terminal",
+  "converted": "%RT_ENGINE_HOME%\\converted",
+  "draftVocabulary": "%RT_ENGINE_HOME%\\converted\\qwen4-q4km\\mtp\\draft_vocab.bin",
   "spaceFactor": 1.2,
   "architectures": {
     "qwen4exp": {

@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Speed and quality of prompt reading: exact values hidden in long real code, asked back at temperature 0.
 Usage: python readtest.py LABEL [--port 8090] [--prompts 4] [--chars 60000] [--effort off] --source FILE
 Each prompt holds 10 constants at regular depths: 8 direct questions and 2 sums of two constants. Writes LABEL-reading.csv in LLMSERVE_OUT (default results\\gateway) and prints one line."""
 import argparse, csv, json, os, pathlib, random, re, urllib.request
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = os.environ.get('LLMSERVE_OUT') or os.path.join(ROOT, 'results', 'gateway'); os.makedirs(OUT + '/answers', exist_ok=True)
+import home
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = os.environ.get('LLMSERVE_OUT') or home.data('results', 'gateway'); os.makedirs(OUT + '/answers', exist_ok=True)
 a = argparse.ArgumentParser(); a.add_argument('label'); a.add_argument('--port', default='8090'); a.add_argument('--prompts', type=int, default=4); a.add_argument('--chars', type=int, default=60000); a.add_argument('--effort', default='off'); a.add_argument('--source', required=True, help='long text file, one constant is hidden at each tenth'); a = a.parse_args()
 SRC = pathlib.Path(a.source).read_text(encoding='utf-8').splitlines()
 WORDS = 'Amber Birch Cedar Delta Ember Flint Grove Heron Ivory Jade Kelp Lotus Maple Nickel Onyx Pearl Quartz Raven Slate Topaz Umber Violet Willow Zinc'.split()

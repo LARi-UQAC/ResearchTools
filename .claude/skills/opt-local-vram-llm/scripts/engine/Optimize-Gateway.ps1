@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -39,7 +39,7 @@ try {
     $machine = Get-LlmMachine   # first: an unknown card is refused before anything else
     $settings = Read-LlmJson (Join-Path $PSScriptRoot 'config\tuning.json')
     $known = @($settings.models.PSObject.Properties.Name)
-    $added = Join-Path $PSScriptRoot 'config\converted.json'
+    $added = Get-LlmPath 'config\converted.json'
     if (Test-Path -LiteralPath $added) { $known += @((Read-LlmJson $added).PSObject.Properties.Name) }
     $sets = @((Read-LlmJson (Join-Path $PSScriptRoot 'config\settune.json')).sets.PSObject.Properties.Name)
     if ($Set) {
@@ -48,7 +48,7 @@ try {
     } elseif (-not $Model -or $known -notcontains $Model) { Write-Host "Models: $($known -join ', ')`nSets (-Set): $($sets -join ', ')"; exit 2 }
     if ($Campaign -match '[\\/:"&|<>^%\s]') { Write-Host 'REFUSED: a campaign name holds letters, digits, dots and dashes only.'; exit 2 }
     if ($Bench -and -not $Apply) { Write-Host 'REFUSED: -Bench needs -Apply, else the bench would not use the new settings.'; exit 2 }
-    $python = (Get-Command (Read-LlmJson (Join-Path $PSScriptRoot 'config\gateway.json')).python -ErrorAction Stop).Source
+    $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
     $budget = Get-LlmBudget
     $step = $budget.workloads | Where-Object { $_.id -eq $settings.workload }
     if (-not $step) { throw "Workload '$($settings.workload)' of config\tuning.json is not in config\budget.json." }
@@ -58,10 +58,10 @@ try {
         $null = Assert-LlmReady $machine $settings.maxUsedVramMiB
     }
     if ($Detach -and -not $DryRun) {
-        $logs = Join-Path $PSScriptRoot 'results\tuning'; $null = New-Item -ItemType Directory -Force -Path $logs
+        $logs = Get-LlmPath 'results\tuning'; $null = New-Item -ItemType Directory -Force -Path $logs
         $log = Join-Path $logs "$Campaign.txt"
         $line = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" {1} -Campaign {2}{3}' -f $PSCommandPath, $(if ($Set) { "-Set $Set" } else { "-Model $Model -Start $Start" }), $Campaign, $(if ($Apply) { ' -Apply' }) + $(if ($Bench) { ' -Bench' }) + $(if ($SkipEngines) { ' -SkipEngines' })
-        $p = Start-LlmDetached -Line $line -Log $log -StateFile (Join-Path $PSScriptRoot 'state\tuning.json') -Folder $PSScriptRoot
+        $p = Start-LlmDetached -Line $line -Log $log -StateFile (Get-LlmPath 'state\tuning.json') -Folder $PSScriptRoot
         Write-Host "Started: process $($p.Id), campaign $Campaign. Progress: state\tuning.json. Text: $log"; exit 0
     }
     $file = Join-Path ([IO.Path]::GetTempPath()) "tuning-budget-$PID.json"

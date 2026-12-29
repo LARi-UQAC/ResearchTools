@@ -224,7 +224,7 @@
   "cudaKit": {
     "manifest": "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.1.2.json",
     "base": "https://developer.download.nvidia.com/compute/cuda/redist/",
-    "folder": "C:\\LLM\\outils\\cuda13.1",
+    "folder": "%RT_ENGINE_HOME%\\outils\\cuda13.1",
     "components": [
       "cuda_crt",
       "cuda_cudart",

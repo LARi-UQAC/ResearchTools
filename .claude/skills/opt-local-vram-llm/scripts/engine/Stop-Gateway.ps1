@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
 .SYNOPSIS
     Stops what Start-Gateway.ps1 started, and nothing else.
 .NOTES
-    Exit: 0 stopped or nothing to stop, 1 when a program is still running.
+    Exit: 0 stopped or nothing to stop, 1 when a program is still running, 2 refused (no data folder).
 #>
 [CmdletBinding()]
 param([int]$TimeoutS = 40)
 $ErrorActionPreference = 'Stop'
-$state = Join-Path $PSScriptRoot 'state\gateway.json'
+. (Join-Path $PSScriptRoot 'lib\EngineHome.ps1')
+try { $state = Get-LlmPath 'state\gateway.json' } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow; exit 2 }
 if (-not (Test-Path -LiteralPath $state)) { Write-Host 'Nothing started by Start-Gateway.ps1.'; exit 0 }
 $left = @()
 foreach ($x in @(Get-Content -Raw -LiteralPath $state | ConvertFrom-Json | ForEach-Object { $_ })) {

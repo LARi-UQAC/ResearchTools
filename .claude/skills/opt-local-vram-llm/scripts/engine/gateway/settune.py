@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Finds the best options of a gateway set: the models of one skill, measured while they are all on the card. No language model takes a decision.
@@ -11,10 +11,11 @@ Usage: python settune.py SET [--context 65536] [--budget FILE] [--campaign NAME]
 Results: results\\tuning\\CAMPAIGN\\ trials.jsonl, trials.csv, report.json, report.md. Progress: state\\tuning.json. --apply writes the options in config\\gateway.json.
 Exit: 0 finished, 2 refused (nothing measured, or the best options failed the final test), 1 failure."""
 import argparse, contextlib, csv, datetime as dt, json, os, socket, subprocess, sys
+import home
 from runner import ROOT, Refused, Served, add_line, load, read, save
 from tune import STATUS, step_seconds, summary
 
-GATEWAY = os.path.join(ROOT, 'config', 'gateway.json')
+GATEWAY = home.config('gateway.json')
 FIGURE = dict(coding='writing_tok_s', reading='reading_tok_s', together='together_tok_s', asking='together_tok_s', picture='pictures_per_min')
 PROGRAM = dict(coding=('codetest.py', 'coding'), together=('codetest.py', 'coding'), reading=('readtest.py', 'reading'), asking=('asktest.py', 'asking'))   # program of each kind of test, end of the name of its result file
 ROWS = [('Writing (tok/s)', 'writing_tok_s'), ('Several requests at once, total (tok/s)', 'together_tok_s'), ('Reading (tok/s)', 'reading_tok_s'), ('Standard step (s)', 'step_s'), ('First token (ms)', 'first_token_ms'), ('Time between passes, p99 (ms)', 'pass_ms_p99'),
@@ -83,7 +84,7 @@ class SetTuner:
         if self.budget['inputTokens'] + self.budget['outputTokens'] > self.context: raise Refused(f"a standard step does not fit in the context of the set {a.set}, {self.context} tokens")
         for k, x in self.axes.items():
             if x['model'] not in self.models: raise Refused(f"axis {k}: {x['model']} is not in the set {a.set}")
-        self.folder = os.path.join(ROOT, 'results', 'tuning', a.campaign); self.trials, self.faults, self.t0 = [], 0, dt.datetime.now().isoformat(timespec='seconds')
+        self.folder = home.data('results', 'tuning', a.campaign); self.trials, self.faults, self.t0 = [], 0, dt.datetime.now().isoformat(timespec='seconds')
         if os.path.exists(os.path.join(self.folder, 'trials.jsonl')): raise Refused(f'campaign {a.campaign} exists: choose another name')
 
     def status(self, state, **more):

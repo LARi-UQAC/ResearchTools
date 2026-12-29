@@ -19,7 +19,7 @@
     "final-together": { "kind": "together", "options": ["--seeds", "1,2,3", "--jobs", "8", "--temperature", "0.2"] }
   },
   "pictures": {
-    "grading": { "image": "ugs-kit/.claude/skills/work-ugs-audit/assets/vision_probe_fixture.png", "words": "ugs-kit/.claude/skills/work-ugs-audit/assets/vision_probe_fixture.json" }
+    "grading": { "image": "../../../work-ugs-audit/assets/vision_probe_fixture.png", "words": "../../../work-ugs-audit/assets/vision_probe_fixture.json" }
   },
   "sets": {
     "coding": {

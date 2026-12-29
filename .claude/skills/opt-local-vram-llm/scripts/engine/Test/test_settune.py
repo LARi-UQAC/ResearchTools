@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Offline tests of gateway\\settune.py: two fake engines at the same time, the real coding and reading tests. No card, no model.
@@ -9,7 +9,7 @@ a faster but wrong value is refused, bad requests are refused, nothing stays run
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'gateway'), str(ROOT / 'Test')]
-import settune
+import enginefixture, settune
 from test_tune import FAKE
 
 # The two engines must be up together: each one answers only when the other port does. `big` fills the card, `slots` serves several requests.
@@ -27,7 +27,8 @@ class SetTest(unittest.TestCase):
     def setUp(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix='settune-test-')); self.addCleanup(shutil.rmtree, self.t, True)
         for d in ('gateway', 'config/corpus', 'lib', 'solutions'): (self.t / d).mkdir(parents=True)
-        for f in ('gateway/settune.py', 'gateway/bench.py', 'gateway/profiles.py', 'gateway/switches.json', 'config/engines.json', 'config/machine.json', 'config/bench.json', 'gateway/tune.py', 'gateway/runner.py', 'gateway/codetest.py', 'gateway/readtest.py', 'gateway/asktest.py', 'gateway/picturetest.py', 'config/coding.json', 'config/corpus/code-cpp.txt', 'lib/code_check.py'): shutil.copy(ROOT / f, self.t / f)
+        enginefixture.project(self, self.t)
+        for f in ('gateway/settune.py', 'gateway/bench.py', 'gateway/profiles.py', 'gateway/switches.json', 'config/engines.json', 'config/bench.json', 'gateway/tune.py', 'gateway/runner.py', 'gateway/codetest.py', 'gateway/readtest.py', 'gateway/asktest.py', 'gateway/picturetest.py', 'config/coding.json', 'config/corpus/code-cpp.txt', 'lib/code_check.py'): shutil.copy(ROOT / f, self.t / f)
         for f in (ROOT / 'Test/coding').glob('*.py'): shutil.copy(f, self.t / 'solutions' / f.name)
         (self.t / 'gateway/llmserve.py').write_text(PAIR, encoding='utf-8'); self.ports = []
         socks = [socket.socket() for _ in range(2)]

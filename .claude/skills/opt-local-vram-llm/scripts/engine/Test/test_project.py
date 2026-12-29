@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Full level of the bench from end to end, offline: real Aider, real protection, real programs, a fake model on a small task of two plans. No card.
@@ -10,7 +10,9 @@ Needs Aider and python gateway\\sandbox.py --install. Usage: python Test\\test_p
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'gateway'))
+import enginefixture; enginefixture.real()
 import aiderbox, auditproject, projecttest, sandbox
+KIT = ROOT.parents[2] / 'aider-setup'
 
 FAKE = r'''
 import csv, http.server, json, os, re, sys, threading
@@ -91,12 +93,13 @@ class FullLevelTest(unittest.TestCase):
     def setUp(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix='project-test-')); self.addCleanup(sandbox.remove, self.t)
         shutil.copytree(ROOT / 'gateway', self.t / 'gateway', ignore=shutil.ignore_patterns('__pycache__')); (self.t / 'gateway/llmserve.py').write_text(FAKE); (self.t / 'config').mkdir()
-        for f in ('tuning.json', 'sandbox.json', 'machine.json', 'engines.json'): shutil.copy(ROOT / 'config' / f, self.t / 'config')
-        for f in ('conventions.md', 'rules.md', 'aider.conf.yml'): (self.t / 'aider-setup/config').mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / 'aider-setup/config' / f, self.t / 'aider-setup/config')
-        shutil.copytree(ROOT / 'aider-setup/scripts/aider-fast', self.t / 'aider-setup/scripts/aider-fast', ignore=shutil.ignore_patterns('__pycache__'))
+        c = json.loads((ROOT / 'config/sandbox.json').read_text(encoding='utf-8').replace('%RT_ENGINE_HOME%', json.dumps(os.environ['RT_ENGINE_HOME'])[1:-1])); (self.t / 'config/sandbox.json').write_text(json.dumps(c)); enginefixture.project(self, self.t)   # the installed protection, results in the copy
+        for f in ('tuning.json', 'engines.json'): shutil.copy(ROOT / 'config' / f, self.t / 'config')
+        for f in ('conventions.md', 'rules.md', 'aider.conf.yml'): (self.t / 'aider-setup/config').mkdir(parents=True, exist_ok=True); shutil.copy(KIT / 'config' / f, self.t / 'aider-setup/config')
+        shutil.copytree(KIT / 'scripts/aider-fast', self.t / 'aider-setup/scripts/aider-fast', ignore=shutil.ignore_patterns('__pycache__'))
         b = self.t / 'bench/robot'; (b / 'plans').mkdir(parents=True); shutil.copy(ROOT / 'bench/robot/start.py', b); (b / 'accept.py').write_text(CHECKS)
         for n in ('spec', 'progress', 'plan1', 'plan2'): (b / f'plans/{n}.md').write_text(f'# {n}\n\n## plan1.md\n- [ ] x\n')
-        k = json.loads((ROOT / 'bench/robot/task.json').read_text()); k.update(plans=['alpha', 'app'], checks=3, fixes=1); (b / 'task.json').write_text(json.dumps(k)); (b / 'requirements.json').write_text(json.dumps(dict(caps=dict(doesNotStart=10, ownTestsFail=80), requirements=[dict(id='double', weight=3, text='x'), dict(id='window', weight=1, text='y')])))
+        k = json.loads((ROOT / 'bench/robot/task.json').read_text()); k.update(plans=['alpha', 'app'], checks=3, fixes=1, kit='aider-setup/config', fast='aider-setup/scripts/aider-fast'); (b / 'task.json').write_text(json.dumps(k)); (b / 'requirements.json').write_text(json.dumps(dict(caps=dict(doesNotStart=10, ownTestsFail=80), requirements=[dict(id='double', weight=3, text='x'), dict(id='window', weight=1, text='y')])))
         with socket.socket() as s: s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]
         c = json.loads((ROOT / 'config/bench-coding.json').read_text()); c.update(port=port, loadTimeoutS=20, stopTimeoutS=10); q = c['levels']['full']; q.update(seeds=[1], checks=3, minSpread=self.least); q['options'], q['audit']['options'] = ['--effort', 'off'], ['--readings', '1']; (self.t / 'config/bench-coding.json').write_text(json.dumps(c))
 

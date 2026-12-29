@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -18,19 +18,20 @@
 param([string]$Set)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$cfg = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'config\gateway.json') | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'lib\EngineHome.ps1')
+try { $settings = Get-LlmPath 'config\gateway.json'; $state = Get-LlmPath 'state\gateway.json'; $logs = Get-LlmPath 'results\gateway'; $cfg = Read-LlmJson $settings }
+catch { Write-Host $_.Exception.Message -ForegroundColor Yellow; exit 2 }
+Write-Host "Settings: $settings"
 if (-not $Set -or -not $cfg.sets.$Set) {
     foreach ($s in $cfg.sets.PSObject.Properties) { Write-Host ('{0,-10} {1}' -f $s.Name, $s.Value.description) }
     exit 2
 }
-$state = Join-Path $PSScriptRoot 'state\gateway.json'
 foreach ($m in $cfg.sets.$Set.models) {   # no engine named: Strata
     if ($m.engine -and $m.engine -ne 'strata' -and -not $cfg.engines.$($m.engine)) { Write-Host "$($m.name): unknown engine '$($m.engine)'. Known: strata, $($cfg.engines.PSObject.Properties.Name -join ', ')" -ForegroundColor Yellow; exit 2 }
 }
 if (Test-Path -LiteralPath $state) { Write-Host 'Already started. Run .\Stop-Gateway.ps1 first.' -ForegroundColor Yellow; exit 2 }
 $python = (Get-Command $cfg.python -ErrorAction Stop).Source
 $folder = Join-Path $PSScriptRoot 'gateway'
-$logs = Join-Path $PSScriptRoot 'results\gateway'
 New-Item -ItemType Directory -Force -Path $logs, (Split-Path $state) | Out-Null
 $started = @()
 

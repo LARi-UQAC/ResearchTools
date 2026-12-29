@@ -1,6 +1,6 @@
 ﻿# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -15,7 +15,7 @@
 .EXAMPLE
     .\Optimize-Model.ps1 -Model muse-glimmer-1.5
 .EXAMPLE
-    .\Optimize-Model.ps1 -Model C:\LLM\models\swift\Q6_K_XL\model-00001-of-00002.gguf -DryRun
+    .\Optimize-Model.ps1 -Model D:\engines\models\swift\Q6_K_XL\model-00001-of-00002.gguf -DryRun
 .NOTES
     -Gpu names another card of config\machine.json ('otherGpus'), for example a1000. Without it: the first card. A model that does not fit is refused, never moved.
     Exit codes: 0 valid profile, 2 refusal (validation failed), 1 error.
@@ -128,7 +128,7 @@ try {
         Write-Host "`n  Base command:`n  $(Split-Path -Leaf $exe) $((New-LlmArguments $mod $base $mach) -join ' ')"
         exit 0
     }
-    $script:report = Join-Path $PSScriptRoot "results\$($mod.name)\$($started.ToString('yyyy-MM-dd-HHmmss')).json"
+    $script:report = Get-LlmPath "results\$($mod.name)\$($started.ToString('yyyy-MM-dd-HHmmss')).json"
 
     Write-Step "Speed (context $ctx, temperature 0, $($bench.repetitions) passes per text)"
     Write-Host '  Power and temperature: min/mean/max during generation'
@@ -197,7 +197,7 @@ try {
     Write-Host "  Tokens used: $($k.readTokens) read, $($k.generatedTokens) generated, $($k.total) in total, in $($k.requests) requests"
     Write-Host "  Report : $report"
     if ($valid) {
-        $modelProfile = Join-Path $PSScriptRoot "config\models\$($mod.name).json"
+        $modelProfile = Get-LlmPath "config\models\$($mod.name).json"
         Write-LlmJson $modelProfile ([ordered]@{ model = $mod; settings = $final; engine = $cfg.Engines.default
             budget = $budget; engineVersion = $cfg.Engines.($cfg.Engines.default).version; driver = $card.driver; gpuUuid = $card.uuid
             measure = [ordered]@{ date = (Get-Date).ToString('s'); genTokS = $real.genTokS; quality = $val.quality.rate; report = $report } })

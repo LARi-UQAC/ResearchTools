@@ -1,6 +1,6 @@
 ﻿# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -22,14 +22,14 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
 if ($Gpu) { $env:LLM_GPU = $Gpu }
 try {
-    $profiles = @(Get-ChildItem (Join-Path $PSScriptRoot 'config\models') -Filter *.json -ErrorAction SilentlyContinue)
+    $profiles = @(Get-ChildItem (Get-LlmPath 'config\models') -Filter *.json -ErrorAction SilentlyContinue)
     if (-not $Model) {
         if (-not $profiles.Count) { Write-Host 'No profile. Run: .\Optimize-Model.ps1 -Model <name>'; exit 2 }
         foreach ($f in $profiles) { $p = Read-LlmJson $f.FullName; Write-Host ('{0,-32} {1,7:N1} tok/s   context {2}   quality {3:P0}' -f $f.BaseName, $p.measure.genTokS, $p.settings.context, $p.measure.quality) }
         exit 0
     }
     $name = $Model -replace '[^\w.-]+', '-'
-    $filePath = Join-Path $PSScriptRoot "config\models\$name.json"
+    $filePath = Get-LlmPath "config\models\$name.json"
     if (-not (Test-Path -LiteralPath $filePath)) { throw "No profile for '$name'. Run: .\Optimize-Model.ps1 -Model $Model" }
     $cfg = Get-LlmConfig; $mach = $cfg.Machine; $p = Read-LlmJson $filePath
     $card = Get-LlmGpu $mach.gpuUuid

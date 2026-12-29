@@ -13,7 +13,7 @@
   "topP": 0.95,
   "mapTokens": 4096,
   "aiderPython": "%APPDATA%\\uv\\tools\\aider-chat\\Scripts\\python.exe",
-  "kit": "aider-setup\\config",
-  "fast": "aider-setup\\scripts\\aider-fast",
+  "kit": "..\\..\\..\\aider-setup\\config",
+  "fast": "..\\..\\..\\aider-setup\\scripts\\aider-fast",
   "provenance": "Specification and plans: example of the skill aider-setup, unchanged. Checks: written from the specification on 2026-12-26, never shown to a model. fixes, tokens, sampling: writer pass of aider-plan.ps1. minutesPerPlan: the slowest plan of the runs of 2026-12-27 took about 5 minutes."
 }

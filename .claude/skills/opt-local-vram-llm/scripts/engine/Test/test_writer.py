@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Offline tests of gateway\\draftlayer.py and gateway\\writer.py with very small files: no language model, no card, no Ollama.
@@ -9,8 +9,9 @@ Usage: python Test\\test_writer.py"""
 import json, os, pathlib, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT / 'gateway'))
-import draftlayer, writer
-LIBRARY = json.loads((ROOT / 'config/writer.json').read_text(encoding='utf-8'))['ggufLibrary']; sys.path.insert(0, LIBRARY)
+import enginefixture; enginefixture.real()
+import draftlayer, home, writer
+LIBRARY = home.load(home.config('writer.json'))['ggufLibrary']; sys.path.insert(0, LIBRARY)
 SHOW = 'FROM C:\\old\\blob\nTEMPLATE {{ .Prompt }}\nPARAMETER num_ctx 16384\nPARAMETER top_k 20\n'
 
 
@@ -65,12 +66,12 @@ class WriterTest(unittest.TestCase):
             n = pathlib.Path(t, 'manifests-v2/ollama.com/library/a'); n.mkdir(parents=True); (n / 'b').write_text('{}'); self.assertEqual(writer.manifest(t, 'a:b'), str(n / 'b'))   # the layout of today first
 
     def test_the_settings_are_those_of_model_server(self):
-        sys.path.insert(0, str(ROOT / 'writer-kit/.claude/skills/loop-engineer/scripts')); import model_server
-        c = json.loads((ROOT / 'config/writer.json').read_text(encoding='utf-8')); s = writer.settings(c, 'GPU-test'); self.assertEqual([k for k in model_server.REQUIRED_KEYS if k not in s], [])
+        sys.path.insert(0, str(ROOT.parents[2] / 'loop-engineer/scripts')); import model_server
+        c = home.load(home.config('writer.json')); s = writer.settings(c, 'GPU-test'); self.assertEqual([k for k in model_server.REQUIRED_KEYS if k not in s], [])
         self.assertEqual((s['environment']['CUDA_VISIBLE_DEVICES'], s['environment']['OLLAMA_HOST']), ('GPU-test', '127.0.0.1:11435')); self.assertNotIn('num_ctx', c['parameters'])
 
     def test_a_missing_engine_is_refused_before_any_step(self):
-        c = json.loads((ROOT / 'config/writer.json').read_text(encoding='utf-8'))
+        c = home.load(home.config('writer.json'))
         with tempfile.TemporaryDirectory() as t:
             f = pathlib.Path(t, 'manifests/registry.ollama.ai/library/m'); f.mkdir(parents=True); (f / '1').write_text(json.dumps(dict(layers=[dict(mediaType='application/vnd.ollama.image.model', digest='sha256:1')])))
             c.update(tag='m:1', base='m:1', installedModels=t, engine=t, files=os.path.join(t, 'files'))

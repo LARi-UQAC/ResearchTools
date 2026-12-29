@@ -1,6 +1,6 @@
 ﻿# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 # ==============================================================================
@@ -9,7 +9,7 @@
 # Rule: a missing value or an effect that is not observed stops the script (throw).
 # ==============================================================================
 Set-StrictMode -Version 2.0
-$script:Root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'EngineHome.ps1')   # Get-LlmHome, Get-LlmPath, Read-LlmJson
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Net.Http
 
@@ -46,15 +46,6 @@ public static class LlmGguf {
 if (-not ('LlmTalk' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'LlmStream.cs') }
 
 # ------------------------------------------------------------------------ Files ---
-
-function Get-LlmPath([string]$Relative) { Join-Path $script:Root $Relative }
-
-function Read-LlmJson {
-    <# Purpose: read a JSON file. Input: path. Output: object. Error: missing file. #>
-    param([Parameter(Mandatory)][string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { throw "Missing configuration file: $Path" }
-    [IO.File]::ReadAllText($Path, $script:Utf8) | ConvertFrom-Json
-}
 
 function Write-LlmJson {
     <# Purpose: write an object as UTF-8 JSON. Inputs: path, object. Output: file written. #>
@@ -174,7 +165,7 @@ function Assert-LlmPower {
 function Get-LlmMeasurement {
     <# Purpose: the measurement that runs now, optimizer or bench. Input: folder of the progress files. Output: its progress with the property 'file', nothing when none runs.
        A process number can be reused by Windows: a process born after the last progress line is not ours. #>
-    param([string]$StateFolder = (Join-Path (Split-Path $PSScriptRoot) 'state'))
+    param([string]$StateFolder = (Get-LlmPath 'state'))
     foreach ($n in 'tuning.json', 'bench.json') {
         $f = Join-Path $StateFolder $n
         if (-not (Test-Path -LiteralPath $f)) { continue }

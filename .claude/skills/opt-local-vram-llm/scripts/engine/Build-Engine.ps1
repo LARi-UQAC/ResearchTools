@@ -1,6 +1,6 @@
 ﻿# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -18,7 +18,7 @@
     Exit codes: 0 engine installed, 1 error. The full log is state\build-<name>.log.
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Name, [string]$Root = 'C:\LLM', [int]$Tasks, [ValidateSet('Normal', 'BelowNormal', 'High')][string]$Priority, [switch]$DryRun)
+param([Parameter(Mandatory)][string]$Name, [string]$Root, [int]$Tasks, [ValidateSet('Normal', 'BelowNormal', 'High')][string]$Priority, [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
@@ -36,6 +36,7 @@ function Get-File([string]$Url, [string]$FilePath, [string]$Sha) {
 }
 
 try {
+    if (-not $Root) { $Root = Get-LlmHome }
     $cfg = Get-LlmConfig; $d = Get-LlmProp $cfg.Engines $Name
     if (-not $d) { throw "Engine '$Name' is missing from config\engines.json." }
     $c = Get-LlmProp $d 'build'; if (-not $c) { throw "$Name is not built here: it is downloaded or already installed." }

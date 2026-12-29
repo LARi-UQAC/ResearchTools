@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Offline tests of gateway\\convert.py with small fake conversion programs: no model, no card.
 Proves: steps run once and in order, a failed step leaves no false result, the model is recorded and known by the optimizer, wrong inputs are refused.
 Usage: python Test\\test_convert.py"""
 import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import enginefixture
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOOL = "import os, sys\no = sys.argv[sys.argv.index('--out') + 1]\nopen(o, 'w').write('half')\nif os.path.exists('fail'): print('no room'); sys.exit(3)\nopen('calls', 'a').write(os.path.basename(o) + '\\n')\n"
@@ -18,8 +19,9 @@ class ConvertTest(unittest.TestCase):
     def setUp(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix='convert-test-')); self.addCleanup(shutil.rmtree, self.t, True)
         for d in ('gateway', 'config', 'src/tools', 'draft'): (self.t / d).mkdir(parents=True)
+        enginefixture.project(self, self.t)
         for f in ('convert.py', 'tune.py', 'bench.py', 'profiles.py', 'switches.json', 'runner.py'): shutil.copy(ROOT / 'gateway' / f, self.t / 'gateway' / f)
-        for f in ('engines.json', 'machine.json', 'bench-coding.json'): shutil.copy(ROOT / 'config' / f, self.t / 'config' / f)
+        for f in ('engines.json', 'bench-coding.json'): shutil.copy(ROOT / 'config' / f, self.t / 'config' / f)
         (self.t / 'gateway/gguftok.py').write_text("def metadata(f): return {'general.architecture': open(f).read()}\n"); (self.t / 'src/tools/a.py').write_text(TOOL)
         (self.t / 'src/tools/dflash2_pack.py').write_text("import sys\nopen(sys.argv[3], 'w').write('pack')\n")
         s = lambda n: dict(name=n, makes=n + '.bin', arguments=['tools/a.py', '--gguf', '{gguf}', '--out', '{out}\\' + n + '.bin'])

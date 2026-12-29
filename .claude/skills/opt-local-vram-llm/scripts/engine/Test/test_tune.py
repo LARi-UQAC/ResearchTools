@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Offline tests of gateway\\tune.py: a fake engine with known speeds, the real coding and reading tests. No card, no model.
@@ -8,6 +8,7 @@ Proves: the best settings are found, a faster but less correct setting is refuse
 the best engine is named and one that fails or answers badly is not,
 a busy port, a changed campaign, a missing file and an unknown model are refused, nothing stays running. Usage: python Test\\test_tune.py (73 s, or one test by name: TuneTest.test_...)"""
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest
+import enginefixture
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAKE = r'''
@@ -55,7 +56,8 @@ class TuneTest(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp(prefix='tune-test-'); self.addCleanup(shutil.rmtree, self.t, True)
         for d in ('gateway', 'config/corpus', 'lib', 'solutions'): os.makedirs(f'{self.t}/{d}')
-        for f in ('gateway/tune.py', 'gateway/profiles.py', 'gateway/switches.json', 'config/engines.json', 'config/machine.json', 'config/bench.json', 'gateway/bench.py', 'gateway/runner.py', 'gateway/codetest.py', 'gateway/readtest.py', 'config/coding.json', 'config/corpus/code-cpp.txt', 'lib/code_check.py'): shutil.copy(f'{ROOT}/{f}', f'{self.t}/{f}')
+        enginefixture.project(self, self.t)
+        for f in ('gateway/tune.py', 'gateway/profiles.py', 'gateway/switches.json', 'config/engines.json', 'config/bench.json', 'gateway/bench.py', 'gateway/runner.py', 'gateway/codetest.py', 'gateway/readtest.py', 'config/coding.json', 'config/corpus/code-cpp.txt', 'lib/code_check.py'): shutil.copy(f'{ROOT}/{f}', f'{self.t}/{f}')
         for f in os.listdir(f'{ROOT}/Test/coding'):
             if f.endswith('.py'): shutil.copy(f'{ROOT}/Test/coding/{f}', f'{self.t}/solutions/{f}')
         pathlib.Path(f'{self.t}/gateway/llmserve.py').write_text(FAKE, encoding='utf-8'); pathlib.Path(f'{self.t}/gateway/llamaserve.py').write_text(OTHER, encoding='utf-8'); self.engines = {}
@@ -119,7 +121,7 @@ class TuneTest(unittest.TestCase):
         self.assertFalse(os.path.exists(f'{self.t}/results/tuning/c'))
 
     def test_profiles_take_measured_and_converted_models(self):
-        shutil.copy(f'{ROOT}/gateway/profiles.py', f'{self.t}/gateway/profiles.py'); shutil.copy(f'{ROOT}/gateway/switches.json', f'{self.t}/gateway/switches.json'); [shutil.copy(f'{ROOT}/config/{n}.json', f'{self.t}/config/{n}.json') for n in ('engines', 'machine')]
+        shutil.copy(f'{ROOT}/gateway/profiles.py', f'{self.t}/gateway/profiles.py'); shutil.copy(f'{ROOT}/gateway/switches.json', f'{self.t}/gateway/switches.json'); shutil.copy(f'{ROOT}/config/engines.json', f'{self.t}/config/engines.json')
         put(f'{self.t}/config/tuned.json', dict(glimmer=dict(args=['--draft-k', '9'], env=dict(X='1')))); put(f'{self.t}/config/converted.json', dict(new=dict(family='qwen4', folder='C:\\n', table='C:\\t.gguf')))
         ask = "import json, sys; sys.path.insert(0, sys.argv[1]); import profiles as p; g = p.PROFILES['glimmer'](); print(json.dumps([g['args'](1)[-2:], g['env'].get('X'), p.PROFILES['new']()['args'](1)[2]]))"
         go = lambda **e: json.loads(subprocess.run([sys.executable, '-B', '-c', ask, f'{self.t}/gateway'], capture_output=True, text=True, check=True, env=dict(os.environ, **e)).stdout)

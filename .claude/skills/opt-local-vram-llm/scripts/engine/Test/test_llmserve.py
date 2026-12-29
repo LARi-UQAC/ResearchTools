@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Measures and live file of llmserve.py, without a card, an engine or a model."""
 import csv, datetime as dt, os, sys, tempfile, threading, time, unittest, unittest.mock
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'gateway'))
-import live, llmserve, profiles, runner
+import enginefixture, live, llmserve, profiles, runner
 
 
 class ServerTest(unittest.TestCase):

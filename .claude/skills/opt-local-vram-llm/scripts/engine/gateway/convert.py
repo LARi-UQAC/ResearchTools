@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Prepares a model file for the Strata engines and records it, without any language model.
@@ -11,10 +11,10 @@ Usage: python convert.py NAME MODEL.gguf [--draft FILE.gguf] [--draft-folder FOL
   --draft         draft model of a Glimmer (GGUF).      --draft-folder  DFlash2 draft model of a Qwen4 (model.safetensors and config.json).
 Exit: 0 ready, 2 refused (unknown kind of model, missing file, wrong checksum, no space), 1 a step failed."""
 import argparse, glob, hashlib, os, re, shutil, subprocess, sys
-import gguftok
+import gguftok, home
 from runner import ROOT, Refused, load, save
 
-RECORD = os.path.join(ROOT, 'config', 'converted.json')
+RECORD = home.config('converted.json')
 
 
 def parts(path):

@@ -1,5 +1,5 @@
 {
-  "source": "..\\ResearchTools\\.claude\\local-model-config.json",
+  "source": "..\\..\\..\\..\\local-model-config.json",
   "rungs": [
     16384,
     24576,

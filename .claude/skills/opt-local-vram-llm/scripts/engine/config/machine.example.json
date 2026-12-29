@@ -1,0 +1,41 @@
+{
+  "comment": "Example. Copy it as config\\machine.json in the folder named by RT_ENGINE_HOME, then write the identifiers and limits of your own cards (nvidia-smi -L).",
+  "gpuUuid": "GPU-00000000-0000-0000-0000-000000000000",
+  "gpuName": "Quadro RTX 8000",
+  "vramMiB": 49152,
+ "powerLimitW": 250,
+ "vramMarginMiB": 2048,
+  "maxTemperatureC": 65,
+  "pauseTemperatureC": 60,
+  "restartTemperatureC": 45,
+  "vendorMaxTemperatureC": 82,
+  "temperaturePeriodMs": 500,
+  "sensorSilentS": 10,
+  "priority": "High",
+  "minFreeRamGB": 4,
+  "maxServerRamMiB": 1536,
+  "maxSharedMemoryMiB": 400,
+  "cacheRamMiB": 0,
+  "checkpoints": 4,
+  "host": "127.0.0.1",
+  "port": 8090,
+  "enginesFolder": "%RT_ENGINE_HOME%\\engines",
+  "downloadsFolder": "%RT_ENGINE_HOME%\\downloads",
+  "ollamaFolder": "%USERPROFILE%\\.ollama\\models",
+  "provenance": "UUID read by nvidia-smi on 2026-12-26. vendorMaxTemperatureC: 'GPU Max Operating Temp' of nvidia-smi -q (slowdown 84 C, shutdown 87 C). maxTemperatureC: engine stop, chosen 11 C above the maximum measured under load (54 C at 250 W). priority: requested by the user. Other margins are chosen, to be adjusted.",
+  "otherGpus": {
+    "a1000": {
+      "gpuUuid": "GPU-11111111-1111-1111-1111-111111111111",
+      "gpuName": "NVIDIA RTX A1000 6GB Laptop GPU",
+      "vramMiB": 6144,
+      "powerLimitW": 50,
+      "vramMarginMiB": 300,
+      "maxTemperatureC": 85,
+      "pauseTemperatureC": 75,
+      "restartTemperatureC": 65,
+      "vendorMaxTemperatureC": 87,
+      "provenance": "UUID, memory and 'GPU Target Temperature' (87 C) read by nvidia-smi on 2026-12-28. vramMarginMiB: the 300 MiB kept free by opt-local-vram-llm of ResearchTools. Temperatures chosen for a laptop, which is at 55 C at rest. A key that is absent here has the value of the first card."
+    }
+  },
+  "convertedModels": {}
+}

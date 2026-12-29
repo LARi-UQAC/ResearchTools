@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -33,7 +33,7 @@ Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
 if ($Gpu) { $env:LLM_GPU = $Gpu }   # read by Get-LlmMachine and by gateway\profiles.py
 try {
     $machine = Get-LlmMachine   # first: an unknown card is refused before anything else
-    $python = (Get-Command (Read-LlmJson (Join-Path $PSScriptRoot 'config\gateway.json')).python -ErrorAction Stop).Source
+    $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
     $program = Join-Path $PSScriptRoot 'gateway\bench.py'
     foreach ($x in $Model, $Engine, $Level) { if ($x -match '[^\w.-]') { Write-Host "REFUSED: '$x' is not a name."; exit 2 } }   # these names go into a command line
     if ($Audit -and ($DryRun -or $Model)) { Write-Host 'REFUSED: -Audit takes no model and no -DryRun.'; exit 2 }
@@ -46,10 +46,10 @@ try {
     $budget = Get-LlmBudget
     $card = Assert-LlmReady $machine (Read-LlmJson (Join-Path $PSScriptRoot 'config\bench-coding.json')).maxUsedVramMiB
     if ($Detach) {
-        $logs = Join-Path $PSScriptRoot 'results\bench'; $null = New-Item -ItemType Directory -Force -Path $logs
+        $logs = Get-LlmPath 'results\bench'; $null = New-Item -ItemType Directory -Force -Path $logs
         $log = Join-Path $logs ('{0:yyyyMMdd-HHmmss}-{1}-{2}.txt' -f (Get-Date), $(if ($Audit) { 'audit' } else { $Model }), $Engine)
         $line = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" {1} -Level {2}' -f $PSCommandPath, $(if ($Audit) { '-Audit' } else { "-Model $Model -Engine $Engine" }), $Level
-        $p = Start-LlmDetached -Line $line -Log $log -StateFile (Join-Path $PSScriptRoot 'state\bench.json') -Folder $PSScriptRoot
+        $p = Start-LlmDetached -Line $line -Log $log -StateFile (Get-LlmPath 'state\bench.json') -Folder $PSScriptRoot
         Write-Host "Started: process $($p.Id). Progress: state\bench.json. Text: $log"; exit 0
     }
     $file = Join-Path ([IO.Path]::GetTempPath()) "bench-budget-$PID.json"

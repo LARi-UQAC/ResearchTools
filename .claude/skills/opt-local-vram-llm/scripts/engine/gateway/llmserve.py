@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """OpenAI-compatible address for the Strata engines, on 127.0.0.1 only.
@@ -17,13 +17,18 @@ import argparse, base64, contextlib, ctypes, csv, datetime as dt, json, os, queu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tokenizers.decoders import DecodeStream
 import jinja2, jinja2.sandbox
-import gguftok, live, profiles
+import gguftok, home, live, profiles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ['time', 'label', 'effort', 'temperature', 'prompt_tokens', 'reused_tokens', 'prompt_ms', 'prompt_tok_s', 'first_token_ms', 'thinking_tokens', 'thinking_ms',
           'thinking_tok_s', 'answer_tokens', 'answer_ms', 'answer_tok_s', 'output_tokens', 'decode_ms', 'decode_tok_s', 'total_ms', 'passes', 'pass_ms_mean', 'pass_ms_p50',
           'pass_ms_p95', 'pass_ms_p99', 'pass_ms_max', 'jitter_ms', 'accepted', 'offered', 'finish', 'power_min_w', 'power_mean_w', 'power_max_w', 'temp_min_c', 'temp_mean_c',
           'temp_max_c', 'clock_min_mhz', 'clock_mean_mhz', 'gpu_mean_pct', 'mem_mean_pct', 'vram_max_mib', 'ram_max_mib', 'shared_max_mib', 'joules_per_token', 'slots_busy']
+
+
+def pictures_folder():
+    """Purpose: folder of the pictures of a request. Inputs: None (LLMSERVE_TMP). Output: path (str), tests\\ of the data folder by default, created when absent."""
+    d = os.environ.get('LLMSERVE_TMP') or home.data('tests'); os.makedirs(d, exist_ok=True); return d
 
 
 class Engine:
@@ -36,7 +41,7 @@ class Engine:
         p = profiles.PROFILES[profile](); large = profiles.too_large(p)
         if large: raise RuntimeError(large)
         self.profile, self.name, self.label, self.ctx = p, profile, label, ctx
-        OUT = os.environ.get('LLMSERVE_OUT') or os.path.join(os.path.dirname(HERE), 'results', 'gateway'); os.makedirs(OUT, exist_ok=True); L = self.path = f'{OUT}/{label}'
+        OUT = os.environ.get('LLMSERVE_OUT') or home.data('results', 'gateway'); os.makedirs(OUT, exist_ok=True); L = self.path = f'{OUT}/{label}'
         meta = gguftok.metadata(p['gguf']); self.tok = gguftok.tokenizer(meta); self.sampling = {k: meta.get('general.sampling.' + k) for k in ('temp', 'top_p', 'top_k')}
         j = jinja2.sandbox.ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True, extensions=['jinja2.ext.loopcontrols'])
         def fail(m): raise ValueError(m)
@@ -341,7 +346,7 @@ def handler(engine, token_limit, time_limit, default_effort):
                     try: chunk({'reasoning_content' if kind == 'thinking' else 'content': text})
                     except OSError: return False
             pics = any(isinstance(m.get('content'), list) and any(x.get('type') == 'image_url' for x in m['content']) for m in q['messages'])
-            with engine.seat(pics) as slot, tempfile.TemporaryDirectory(prefix='llmserve-', dir=os.environ.get('LLMSERVE_TMP', r'C:\LLM\tests')) as folder:
+            with engine.seat(pics) as slot, tempfile.TemporaryDirectory(prefix='llmserve-', dir=pictures_folder()) as folder:
                 try:
                     ids, more, rows = engine.pictures(q['messages'], ids, folder)
                     if stream: self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.send_header('Connection', 'close'); self.end_headers(); self.close_connection = True

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Requests and models of llamaserve.py (llama.cpp behind the gateway), without a card, an engine or a model."""
 import json, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'gateway'))
-import llamarequest, profiles
+import enginefixture, llamarequest, profiles
 
 
 class RequestTest(unittest.TestCase):

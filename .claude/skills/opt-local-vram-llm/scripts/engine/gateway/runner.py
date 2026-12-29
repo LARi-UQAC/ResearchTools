@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Start, watch and stop one model for a measuring program (tune.py, bench.py), with files written safely. No model name, no setting here."""
 import json, os, subprocess, sys, time, urllib.error, urllib.request
+import home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -20,9 +21,9 @@ def read(path):
 
 
 def load(path):
-    """Input: JSON file. Output: its content. Raises Refused when it is missing."""
+    """Input: JSON file. Output: its content, with the data folder in place of %RT_ENGINE_HOME%. Raises Refused when it is missing."""
     if not os.path.exists(path): raise Refused(f'missing file: {path}')
-    return json.loads(read(path))
+    return json.loads(home.fill(read(path)))
 
 
 def save(path, content):

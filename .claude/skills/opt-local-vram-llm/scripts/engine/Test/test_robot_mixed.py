@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Tests of bench\\robot-mixed in the closed box, no model and no card. Proves: the reference solution passes every hidden check, and each small mistake of
@@ -8,6 +8,7 @@ robot_mixed_mistakes.json is refused by the check that covers it. Needs: gateway
 Usage: python Test\\test_robot_mixed.py [--part 1/3]     about one minute for each mistake; the parts can run side by side."""
 import json, os, pathlib, re, shutil, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT / 'gateway'))
+import enginefixture; enginefixture.real()
 import projecttest, sandbox
 WHERE = ROOT / 'bench/robot-mixed'; TASK = json.loads((WHERE / 'task.json').read_text(encoding='utf-8')); MISTAKES = json.loads((ROOT / 'Test/robot_mixed_mistakes.json').read_text(encoding='utf-8'))['mistakes']
 PART, OF = 1, 1

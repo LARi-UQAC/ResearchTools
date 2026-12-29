@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -16,9 +16,10 @@
 [CmdletBinding()]
 param([switch]$DryRun)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib\EngineHome.ps1')
 try {
-    $python = (Get-Command (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'config\gateway.json') | ConvertFrom-Json).python -ErrorAction Stop).Source
+    $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
     $more = @(); if ($DryRun) { $more += '--dry-run' }
     & $python -B (Join-Path $PSScriptRoot 'gateway\writer.py') @more | Out-Host
     exit $LASTEXITCODE
-} catch { Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+} catch { Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; if ($_.Exception.Message -like 'REFUSED:*') { exit 2 }; exit 1 }

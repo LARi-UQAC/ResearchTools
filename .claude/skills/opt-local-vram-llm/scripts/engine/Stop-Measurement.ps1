@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 <#
@@ -13,9 +13,9 @@
 #>
 [CmdletBinding()]
 param([string]$StateFolder)
-if (-not $StateFolder) { $StateFolder = Join-Path $PSScriptRoot 'state' }   # not in param(): Windows PowerShell 5.1 gives an empty $PSScriptRoot there with -File
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
+if (-not $StateFolder) { try { $StateFolder = Get-LlmPath 'state' } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow; exit 2 } }
 $m = Get-LlmMeasurement $StateFolder
 if (-not $m) { Write-Host 'No measurement is running.'; exit 0 }
 $p = Get-Process -Id $m.pid

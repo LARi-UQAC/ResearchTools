@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Many short independent questions, as a grading skill asks them: speed of the whole pack, with answers that a script can check.
@@ -10,6 +10,7 @@ Each question gives numbered lines of source code with three hidden marks. The a
 Usage: python asktest.py LABEL --source FILE [--port 8090] [--questions 48] [--jobs 1] [--temperature 0.2] [--effort off] [--chars 3600] [--maxtok 700]
 Output: a summary and LABEL-asking.csv in LLMSERVE_OUT (default results\\gateway) with every measure, one line per question."""
 import argparse, concurrent.futures, csv, json, os, random, re, time, urllib.request
+import home
 
 LENGTHS = (15, 50, 80, 110, 170, 300)   # words asked, in turn: the spread of the real answers
 RULES = 'You check an extract of source code. Answer with one JSON object only, no other text, with these keys: "description" (string), "marks" (list of the integers written after the word MARK, in order), "line" (string, exact copy of the line asked, without its number).\n'
@@ -38,7 +39,7 @@ def main():
     """Purpose: ask every question, --jobs at once. Output: None. Raises OSError when the engine does not answer."""
     p = argparse.ArgumentParser(); p.add_argument('label'); p.add_argument('--source', required=True); p.add_argument('--port', type=int, default=8090); p.add_argument('--questions', type=int, default=48); p.add_argument('--jobs', type=int, default=1)
     p.add_argument('--temperature', type=float, default=0.2); p.add_argument('--effort', default='off'); p.add_argument('--chars', type=int, default=3600); p.add_argument('--maxtok', type=int, default=700); a = p.parse_args()
-    out = os.environ.get('LLMSERVE_OUT') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'results', 'gateway'); os.makedirs(out, exist_ok=True)
+    out = os.environ.get('LLMSERVE_OUT') or home.data('results', 'gateway'); os.makedirs(out, exist_ok=True)
     with open(a.source, encoding='utf-8') as f: source = f.read()
 
     def one(n):

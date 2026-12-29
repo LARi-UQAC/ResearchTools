@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Finds the fastest settings of one local model on the Strata engines, by fixed rules. No language model takes a decision.
@@ -13,7 +13,7 @@ A campaign started again with the same name goes on after the last measure.
 Results: results\\tuning\\CAMPAIGN\\ trials.jsonl (one line per measure), trials.csv, report.json, report.md. Progress: state\\tuning.json.
 Exit: 0 finished, 2 refused (nothing measured, or the best settings failed the final test), 1 failure."""
 import argparse, csv, datetime as dt, hashlib, json, os, socket, subprocess, sys
-import bench, profiles
+import bench, home, profiles
 from runner import ROOT, Refused, Served, add_line, load, read, save
 
 
@@ -88,7 +88,7 @@ class Tuner:
             if active(self.axes[k], self.start) and missing(self.axes[k]['values'][v]): raise Refused(f"{k}={v} needs {missing(self.axes[k]['values'][v])}")
         self.bench = load(os.path.join(ROOT, 'config', 'bench-coding.json')); known = bench.known_models(self.bench).get(a.model)
         self.engines = {} if a.skip_engines or not known else {k: v for k, v in known[2].items() if k != OURS}
-        self.folder = os.path.join(ROOT, 'results', 'tuning', a.campaign); self.log = os.path.join(self.folder, 'trials.jsonl'); self.done = {}
+        self.folder = home.data('results', 'tuning', a.campaign); self.log = os.path.join(self.folder, 'trials.jsonl'); self.done = {}
         self.print = hashlib.sha256(json.dumps([self.axes, self.model, conf['tests'], a.context, self.budget], sort_keys=True).encode()).hexdigest()
         self.t0 = dt.datetime.now().isoformat(timespec='seconds'); self.faults = 0; self.trials = []
 
@@ -200,8 +200,8 @@ class Tuner:
 
 OURS = 'strata'   # the engines whose settings this program tunes; Start-Gateway.ps1 starts no other
 SHOWN = ('label', 'writing_tok_s', 'reading_tok_s', 'step_s', 'passed', 'direct', 'power_mean_w', 'temp_max_c', 'vram_max_mib', 'shared_max_mib')
-STATUS = os.path.join(ROOT, 'state', 'tuning.json')
-TUNED = os.path.join(ROOT, 'config', 'tuned.json')
+STATUS = home.data('state', 'tuning.json')
+TUNED = home.config('tuned.json')
 
 
 def main(argv=None):
@@ -211,7 +211,7 @@ def main(argv=None):
     a.campaign = a.campaign or f'{dt.datetime.now():%Y%m%d-%H%M%S}-{a.model}'; t = None
     try:
         if any(c in a.campaign for c in '\\/:') or a.campaign.startswith('.'): raise Refused('a campaign name holds no path')
-        conf = load(a.config); extra = os.path.join(ROOT, 'config', 'converted.json')   # models added by Convert-Model.ps1
+        conf = load(a.config); extra = home.config('converted.json')   # models added by Convert-Model.ps1
         if os.path.exists(extra): conf['models'] = dict({k: dict(family=v['family'], profile=k, ramMiB=conf['ramMiB'], draftPack=v.get('draftPack', '')) for k, v in load(extra).items()}, **conf['models'])
         t = Tuner(a, conf)
         if a.dry_run:

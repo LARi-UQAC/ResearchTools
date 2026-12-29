@@ -1,5 +1,5 @@
 {
-  "source": "..\\ResearchTools\\.claude\\skills\\aider-setup\\config\\context-budget.json",
+  "source": "..\\..\\..\\aider-setup\\config\\context-budget.json",
   "workloads": {
     "plan-step": {
       "inputTokens": [

@@ -1,5 +1,5 @@
 {
-  "folder": "C:\\LLM\\sandbox",
+  "folder": "%RT_ENGINE_HOME%\\sandbox",
   "container": "calculcanada.bench",
   "memoryMiB": 2048,
   "processes": 8,
@@ -19,7 +19,7 @@
   ],
   "tools": {
     "go": {
-      "from": "C:\\LLM\\tools\\go-1.27.5\\go",
+      "from": "%RT_ENGINE_HOME%\\tools\\go-1.27.5\\go",
       "proof": "bin\\go.exe",
       "leaveOut": [
         "test",
@@ -68,7 +68,7 @@
       }
     },
     "crates": {
-      "from": "C:\\LLM\\tools\\crates\\vendor",
+      "from": "%RT_ENGINE_HOME%\\tools\\crates\\vendor",
       "proof": "serde_json\\Cargo.toml"
     },
     "node": {

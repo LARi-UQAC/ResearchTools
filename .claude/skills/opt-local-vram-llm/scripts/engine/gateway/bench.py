@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Coding bench: a score for a local model, given by programs. No language model takes a decision, no cloud model is called.
@@ -12,10 +12,10 @@ Roles: the tested model is the coder. The auditor is the best other model of the
 Files: config\\bench-coding.json (engines, options, limits), history in results\\bench\\benchmark-history.jsonl and audits.jsonl, progress in state\\bench.json.
 Exit: 0 finished, 2 refused (nothing measured), 1 failure."""
 import argparse, csv, datetime as dt, json, os, socket, statistics, subprocess, sys
-import profiles
+import home, profiles
 from runner import ROOT, Refused, Served, add_line, load, read, save
 
-STATUS = os.path.join(ROOT, 'state', 'bench.json')
+STATUS = home.data('state', 'bench.json')
 
 
 def history(path):
@@ -65,7 +65,7 @@ def memory(path):
 
 def known_models(c):
     """Purpose: the models that can be tested and their engines. Input: settings of the bench. Output: {name: (profile, RAM cap, {engine: options})}. Strata comes from tuning.json and converted.json."""
-    t = load(os.path.join(ROOT, 'config', 'tuning.json')); f = os.path.join(ROOT, 'config', 'converted.json')
+    t = load(os.path.join(ROOT, 'config', 'tuning.json')); f = home.config('converted.json')
     m = {k: (v['profile'], v['ramMiB']) for k, v in t['models'].items()} | ({k: (k, t['ramMiB']) for k in load(f)} if os.path.exists(f) else {})
     return {k: (p, ram, dict(c['models'].get(k, {}), strata=[])) for k, (p, ram) in m.items()}
 
@@ -106,7 +106,7 @@ def second_opinions(a, c):
         except Refused: continue   # one model only: judged when a second one has a score
         if last.get(r['id']) != who['model']: todo.setdefault((who['model'], who['engine']), []).append(r)
     for (name, engine), runs in todo.items():
-        profile, ram, engines = models[name]; folder = os.path.join(ROOT, 'results', 'bench', f'{dt.datetime.now():%Y%m%d-%H%M%S}-audit-{name}'); where = {r['id']: [os.path.join(ROOT, 'results', 'bench', r['id'], f"{a.level}-run-{s}") for s in level['seeds']] for r in runs}
+        profile, ram, engines = models[name]; folder = home.data('results', 'bench', f'{dt.datetime.now():%Y%m%d-%H%M%S}-audit-{name}'); where = {r['id']: [home.data('results', 'bench', r['id'], f"{a.level}-run-{s}") for s in level['seeds']] for r in runs}
         progress(a, 'auditing', auditor=name, runs=[r['id'] for r in runs])
         judge = server(c, engine, profile, ram, engines[engine], 'audit', a.context, folder)
         with judge: judge.test('auditproject.py', [*level['audit']['options'], '--projects', *(p for x in where.values() for p in x)], level['audit']['testTimeoutS'] * len(runs))
@@ -117,7 +117,7 @@ def second_opinions(a, c):
 
 def run(a, c):
     """Purpose: one bench. Inputs: command line, settings. Output: the line added to the history. Raises Refused or RuntimeError."""
-    profile, ram, options = check(a, c); level = c['levels'][a.level]; stamp = dt.datetime.now(); name = f'{stamp:%Y%m%d-%H%M%S}-{a.model}-{a.engine}'; folder = os.path.join(ROOT, 'results', 'bench', name)
+    profile, ram, options = check(a, c); level = c['levels'][a.level]; stamp = dt.datetime.now(); name = f'{stamp:%Y%m%d-%H%M%S}-{a.model}-{a.engine}'; folder = home.data('results', 'bench', name)
     model = server(c, a.engine, profile, ram, options, a.level, a.context, folder); info = dict(started=stamp.isoformat(timespec='seconds'), folder=folder); progress(a, 'running', **info)
     try:
         with model as h: model.test(level['test'], level['options'] + ['--seeds', ','.join(map(str, level['seeds']))], level['testTimeoutS'])

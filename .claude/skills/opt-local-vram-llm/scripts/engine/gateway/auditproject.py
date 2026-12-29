@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Second opinion on finished programs: the best local model reads the code and judges a fixed list of requirements. It never changes the main score (hidden checks).
@@ -9,7 +9,7 @@ Rules: same list for every model; the auditor gets the result of a real start an
 checks that they exist, else the requirement is not counted; each requirement keeps the median of the readings; a program that does not start cannot pass the cap of requirements.json.
 Output: LABEL-audit.json in LLMSERVE_OUT. Exit: 0 finished, 1 failure (no answer that can be read)."""
 import argparse, json, os, re, statistics, sys, time, urllib.request
-import projecttest, sandbox
+import home, projecttest, sandbox
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); VALUE = {'met': 1.0, 'partial': 0.5, 'missing': 0.0}
 ASK = """You are the auditor of a program written by another model. Judge each requirement from the code itself. Do not trust comments, names or tests: follow the calculation.
 Look first for errors that make the program fail: a call with missing arguments, a key that is not in config.json, a wrong formula, a module that is not used.
@@ -98,7 +98,7 @@ def main():
     where = os.path.join(ROOT, 'bench', a.task); task, listed = sandbox.settings(os.path.join(where, 'task.json')), sandbox.settings(os.path.join(where, 'requirements.json')); out = []
     for p in a.projects:
         out.append(audit(os.path.abspath(p), a, task, where, listed)); r = out[-1]; print(f"{os.path.basename(p)}: audit {r['score']} % (readings {r['readings']}), {'starts' if r['starts'] else 'DOES NOT START'}, {r['seconds']} s", flush=True)
-        with open(os.path.join(os.environ.get('LLMSERVE_OUT') or os.path.join(ROOT, 'results', 'gateway'), a.label + '-audit.json'), 'w', encoding='utf-8') as f: json.dump(out, f, indent=1)
+        with open(os.path.join(os.environ.get('LLMSERVE_OUT') or home.data('results', 'gateway'), a.label + '-audit.json'), 'w', encoding='utf-8') as f: json.dump(out, f, indent=1)
     return 0
 
 

@@ -19,8 +19,8 @@
   },
   "models": {
     "muse-glimmer-1.5": { "family": "glimmer", "profile": "glimmer", "ramMiB": 2400 },
-    "swift-qwen4": { "family": "qwen4", "profile": "swift-q4", "ramMiB": 2400, "draftPack": "C:/LLM/converted/swift-dflash2.pack" },
-    "qwen4": { "family": "qwen4", "profile": "qwen4", "ramMiB": 2400, "draftPack": "C:/LLM/converted/qwen4-dflash2.pack" }
+    "swift-qwen4": { "family": "qwen4", "profile": "swift-q4", "ramMiB": 2400, "draftPack": "%RT_ENGINE_HOME%/converted/swift-dflash2.pack" },
+    "qwen4": { "family": "qwen4", "profile": "qwen4", "ramMiB": 2400, "draftPack": "%RT_ENGINE_HOME%/converted/qwen4-dflash2.pack" }
   },
   "families": {
     "glimmer": {
@@ -47,8 +47,8 @@
         "values": {
           "mtp": {},
           "dflash2": {
-            "args": ["--draft", "dflash2", "--draft-model", "{draftPack}", "--mtp-draft-vocab", "C:/LLM/converted/qwen4-q4km/mtp/draft_vocab.bin", "--draft-tap", "block-input"],
-            "files": ["{draftPack}", "C:/LLM/converted/qwen4-q4km/mtp/draft_vocab.bin"],
+            "args": ["--draft", "dflash2", "--draft-model", "{draftPack}", "--mtp-draft-vocab", "%RT_ENGINE_HOME%/converted/qwen4-q4km/mtp/draft_vocab.bin", "--draft-tap", "block-input"],
+            "files": ["{draftPack}", "%RT_ENGINE_HOME%/converted/qwen4-q4km/mtp/draft_vocab.bin"],
             "with": { "drafts": "6" }
           }
         }
@@ -63,7 +63,7 @@
       },
       "mtp-words": {
         "role": "words that mtp may propose: all, or a short list of the frequent ones (less work at each pass)", "measure": "coding", "start": "model", "plain": "model", "when": { "method": ["mtp"] },
-        "values": { "model": {}, "short": { "args": ["--mtp-draft-vocab", "C:/LLM/converted/qwen4-q4km/mtp/draft_vocab.bin"], "files": ["C:/LLM/converted/qwen4-q4km/mtp/draft_vocab.bin"] } }
+        "values": { "model": {}, "short": { "args": ["--mtp-draft-vocab", "%RT_ENGINE_HOME%/converted/qwen4-q4km/mtp/draft_vocab.bin"], "files": ["%RT_ENGINE_HOME%/converted/qwen4-q4km/mtp/draft_vocab.bin"] } }
       },
       "dflash2-threshold": {
         "role": "confidence under which dflash2 stops proposing", "measure": "coding", "start": "0.35", "plain": "0", "when": { "method": ["dflash2"] },

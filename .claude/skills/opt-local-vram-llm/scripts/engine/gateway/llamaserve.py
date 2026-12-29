@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """llama.cpp, ik_llama.cpp or Ollama behind the same address and the same measures as llmserve.py, so codetest.py and quality8.py compare engines on identical prompts.
@@ -9,13 +9,13 @@ Ollama takes text, not numbers, and starts as a separate instance on our own por
 Usage: python llamaserve.py PROFILE LABEL [--engine llama|ik|ollama] [--tag NAME_IN_OLLAMA] [--drafts N, 0 for none] [--ram MiB] [--port 8090] [--args "..."]     Stop: POST /shutdown.   RTX 8000 only, model read straight from the disk, RAM and shared memory guard (mem.ps1), 65 C guard."""
 import argparse, atexit, csv, ctypes, datetime as dt, json, os, re, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import jinja2, jinja2.sandbox, jinja2.ext, gguftok, live, llamarequest, profiles
+import jinja2, jinja2.sandbox, jinja2.ext, gguftok, home, live, llamarequest, profiles
 HERE = os.path.dirname(os.path.abspath(__file__)); 
 EXES = dict(llama=profiles.engine('llama.cpp'), ik=profiles.engine('ik_llama.cpp'), ollama=profiles.engine('ollama'))
 a = argparse.ArgumentParser(); a.add_argument('model', choices=sorted(profiles.PROFILES)); a.add_argument('--tag', help='name of the model in Ollama'); a.add_argument('--engine', choices=list(EXES), default='llama'); a.add_argument('--drafts', type=int, default=None); a.add_argument('--ram', type=int, default=3000); a.add_argument('label'); a.add_argument('--port', type=int, default=8090); a.add_argument('--ctx', type=int, default=65536); a.add_argument('--args', default=''); a.add_argument('--back', type=int, default=8099, help='port of the engine itself; one for each engine started'); a.add_argument('--max-tokens', type=int, default=14336); a = a.parse_args(); BACK = a.back
 p = profiles.PROFILES[a.model]()
 if profiles.too_large(p): sys.exit('ERROR: ' + profiles.too_large(p))
-meta = gguftok.metadata(p['gguf']); tok = gguftok.tokenizer(meta); OUT = os.environ.get('LLMSERVE_OUT') or os.path.join(os.path.dirname(HERE), 'results', 'gateway'); os.makedirs(OUT, exist_ok=True); L = f'{OUT}/{a.label}'
+meta = gguftok.metadata(p['gguf']); tok = gguftok.tokenizer(meta); OUT = os.environ.get('LLMSERVE_OUT') or home.data('results', 'gateway'); os.makedirs(OUT, exist_ok=True); L = f'{OUT}/{a.label}'
 j = jinja2.sandbox.ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True, extensions=['jinja2.ext.loopcontrols']); j.globals.update(strftime_now=profiles.today)
 template = j.from_string(re.sub(r'\{%-?\s*(?:end)?generation\s*-?%\}', '', meta['tokenizer.chat_template']))
 G = 'draft' in p; n = a.drafts if a.drafts is not None else p.get('drafts', 2 if G else 1); EXE = EXES[a.engine]

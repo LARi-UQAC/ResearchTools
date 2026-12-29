@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Offline tests of gateway\\bench.py: a fake engine, the real coding test. No card, no model.
@@ -9,7 +9,7 @@ refusals before anything starts, a failed run adds nothing. Usage: python Test\\
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'gateway'), str(ROOT / 'Test')]
-import bench
+import enginefixture, bench
 from runner import Refused
 from test_tune import FAKE
 
@@ -35,7 +35,8 @@ class RunTest(unittest.TestCase):
     def setUp(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix='bench-test-')); self.addCleanup(shutil.rmtree, self.t, True)
         for d in ('gateway', 'config', 'lib', 'solutions'): (self.t / d).mkdir()
-        for f in ('gateway/bench.py', 'gateway/profiles.py', 'gateway/switches.json', 'config/engines.json', 'config/machine.json', 'config/bench.json', 'gateway/runner.py', 'gateway/codetest.py', 'config/coding.json', 'config/tuning.json', 'config/sandbox.json', 'lib/code_check.py'): shutil.copy(ROOT / f, self.t / f)
+        enginefixture.project(self, self.t)
+        for f in ('gateway/bench.py', 'gateway/profiles.py', 'gateway/switches.json', 'config/engines.json', 'config/bench.json', 'gateway/runner.py', 'gateway/codetest.py', 'config/coding.json', 'config/tuning.json', 'config/sandbox.json', 'lib/code_check.py'): shutil.copy(ROOT / f, self.t / f)
         for f in (ROOT / 'Test/coding').glob('*.py'): shutil.copy(f, self.t / 'solutions' / f.name)
         (self.t / 'gateway/llmserve.py').write_text(FAKE.replace("args = [x for x in a if x.startswith('--args=')][0][7:].split()", "args = ['sloppy'] if 'qwen4' in a else []"))
         (self.t / 'gateway/llamaserve.py').write_text("import sys; print('start failed:', *sys.argv[1:]); sys.exit(1)")

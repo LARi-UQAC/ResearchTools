@@ -1,0 +1,74 @@
+{
+ "swift-q4": {
+  "model": "swift-qwen4",
+  "settings": {
+   "method": "dflash2",
+   "drafts": "8",
+   "mtp-threshold": "0.3",
+   "mtp-words": "model",
+   "dflash2-threshold": "0.5",
+   "reading-kernel": "on",
+   "block": "8192"
+  },
+  "args": [
+   "--draft",
+   "dflash2",
+   "--draft-model",
+   "%RT_ENGINE_HOME%/converted/swift-dflash2.pack",
+   "--mtp-draft-vocab",
+   "%RT_ENGINE_HOME%/converted/qwen4-q4km/mtp/draft_vocab.bin",
+   "--draft-tap",
+   "block-input",
+   "--spec",
+   "8",
+   "--draft-conf",
+   "0.5",
+   "--prefill",
+   "8192"
+  ],
+  "env": {
+   "STRATA_PF_FUSED_SM75_Q4KD": "1"
+  },
+  "campaign": "auto-swift-qwen4",
+  "finished": "2026-12-27T18:29:18",
+  "context": 65536,
+  "writing_tok_s": 210.1,
+  "reading_tok_s": 3562.3
+ },
+ "qwen4": {
+  "model": "qwen4",
+  "settings": {
+   "method": "dflash2",
+   "drafts": "6",
+   "mtp-threshold": "0.3",
+   "mtp-words": "model",
+   "dflash2-threshold": "0.35",
+   "reading-kernel": "on",
+   "block": "8192"
+  },
+  "args": [
+   "--draft",
+   "dflash2",
+   "--draft-model",
+   "%RT_ENGINE_HOME%/converted/qwen4-dflash2.pack",
+   "--mtp-draft-vocab",
+   "%RT_ENGINE_HOME%/converted/qwen4-q4km/mtp/draft_vocab.bin",
+   "--draft-tap",
+   "block-input",
+   "--spec",
+   "6",
+   "--draft-conf",
+   "0.35",
+   "--prefill",
+   "8192"
+  ],
+  "env": {
+   "STRATA_PF_FUSED_SM75_Q4KD": "1"
+  },
+  "campaign": "auto-qwen4",
+  "finished": "2026-12-27T18:29:38",
+  "context": 65536,
+  "writing_tok_s": 201.1,
+  "reading_tok_s": 3858.2
+ }
+}

@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Equation reader of the grading skill (MinerU2.5, 1.2B) on the RTX 8000 only, with our llama.cpp build for CUDA.
 Why: the program supplied with MinerU uses Vulkan, which does not see the RTX 8000 on this machine: it would run on the laptop card.
 The skill uses a server that already answers on its port and leaves it alone, so nothing changes in the skill.
-Usage: python eqserver.py KIT_SKILLS_FOLDER PDF2MD_PYTHON LABEL      Stop: create the file sq/LABEL.stop"""
+Usage: python eqserver.py KIT_SKILLS_FOLDER PDF2MD_PYTHON LABEL      Stop: create the file results\\equations\\LABEL.stop in the data folder (home.py)"""
 import json, os, subprocess, sys, time, urllib.request
-import profiles
-HERE = os.path.dirname(os.path.abspath(__file__)); EXE = r'C:\LLM\engines\llama.cpp\b13723\llama-server.exe'; skills, python, label = sys.argv[1:4]; L = f'{HERE}/sq/{label}'
+import home, profiles
+HERE = os.path.dirname(os.path.abspath(__file__)); EXE = profiles.engine('llama.cpp'); skills, python, label = sys.argv[1:4]; L = home.data('results', 'equations', label); os.makedirs(os.path.dirname(L), exist_ok=True)
 code = "import sys,json; sys.path.insert(0,sys.argv[1]); import pdf2md_models as m, pdf2md_server as s; print(json.dumps([s.DEFAULT_PORT, s.build_llama_server_args(m.resolve_vlm_paths(), n_parallel=1)]))"
 port, cmd = json.loads(subprocess.run([python, '-B', '-c', code, os.path.join(skills, 'pdf2md', 'scripts')], capture_output=True, text=True, timeout=120, check=True).stdout.strip().splitlines()[-1])
 for x in ('.stop', '-mem.csv', '-mem.csv.stop'):

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Engine profiles for llmserve.py: file paths, arguments and switches of each model. Data only."""
-import datetime as dt, json, os
+import datetime as dt, json, os, sys
+import home
 HERE = os.path.dirname(os.path.abspath(__file__))
 BLOBS = os.path.expanduser(r'~\.ollama\models\blobs')
 LIVE_S = 0.2   # seconds between two lines of the live file while a model writes: 7 lines in the 1.5 s that rt-dashboard uses for `now`
@@ -15,12 +16,12 @@ QWEN = BLOBS + r'\sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef66399172
 GLIMMER_EYE = BLOBS + r'\sha256-7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827'
 QWEN_EYE = BLOBS + r'\sha256-fa3362663e3f003bf4b5af85b263beab3f9ca2deb1375b4237445cba3e159b2e'
 
-SWIFT = 'C:\\LLM\\downloads\\swift-qwen4-35b-a3b\\Swift-Qwen4-35B-A3B-'   # the first file holds the weights, the second the n-gram table
+CONVERTED = home.data('converted'); SWIFT = home.data() + '\\downloads\\swift-qwen4-35b-a3b\\Swift-Qwen4-35B-A3B-'   # the first file holds the weights, the second the n-gram table
 
 
 def machine(gpu=None, root=os.path.dirname(HERE)):
     """Purpose: settings of the card to use. Inputs: name of a card of 'otherGpus' in config\\machine.json (default: variable LLM_GPU, set by -Gpu of the scripts; empty for the first card), project folder. Output: dict. Raises ValueError for an unknown card."""
-    with open(os.path.join(root, 'config', 'machine.json'), encoding='utf-8-sig') as f: m = json.load(f)
+    m = home.load(home.config('machine.json', root))
     gpu = os.environ.get('LLM_GPU', '') if gpu is None else gpu
     if gpu and gpu not in m.get('otherGpus', {}): raise ValueError(f"unknown card {gpu}. Known: {', '.join(m.get('otherGpus', {}))}")
     return dict(m, **m['otherGpus'][gpu]) if gpu else m
@@ -43,7 +44,7 @@ def too_large(profile, card=None):
 
 def engine(name, program=None, root=os.path.dirname(HERE)):
     """Purpose: path of an engine installed by Build-Engine.ps1. Inputs: name in config\\engines.json, other program of the same folder. Output: full path. Raises KeyError for an unknown engine."""
-    read = lambda f: json.load(open(os.path.join(root, 'config', f), encoding='utf-8-sig')); e = read('engines.json')[name]
+    read = lambda f: home.load(home.config(f, root)); e = read('engines.json')[name]
     if 'filePath' in e: return os.path.expandvars(e['filePath'])   # installed by its own program
     return os.path.join(read('machine.json')['enginesFolder'], e.get('folder', name), e['version'], program or e['executable'])
 
@@ -92,21 +93,23 @@ def plain(m):
 PROFILES = {
     'glimmer': lambda: glimmer(15, True), 'glimmer-k7': lambda: glimmer(7, True),
     'glimmer-notiles': lambda: glimmer(15, False), 'glimmer-notiles-k7': lambda: glimmer(7, False),
-    'qwen4-plain': lambda: dict(qwen(r'C:\LLM\converted\qwen4-q4km', QWEN), env=dict(STRATA_STAGER_RING='4', STRATA_STAGER_THREADS='2', STRATA_STAGER_SSD='0', STRATA_PREFILL_CPU_SHARE='0')),   # control: no speed switch
-    'qwen4': lambda: qwen(r'C:\LLM\converted\qwen4-q4km', QWEN), 'qwen4-cache': lambda: qwen(r'C:\LLM\converted\qwen4-q4km', QWEN, cache=2),
-    'swift-q6': lambda: qwen(r'C:\LLM\converted\swift-q6kxl', SWIFT + r'Q6_K_XL-00002-of-00002.gguf', meta=SWIFT + r'Q6_K_XL-00001-of-00002.gguf', more=dict(STRATA_PF_FUSED_Q6K='1')),
-    'swift-q4t8': lambda: qwen(r'C:\LLM\converted\swift-q4km', SWIFT + r'Q6_K_XL-00002-of-00002.gguf', meta=SWIFT + r'Q4_K_M-00001-of-00002.gguf'),   # n-gram table of the Q6_K_XL file (more precise, read from disk to the card)
-    'swift-q4': lambda: qwen(r'C:\LLM\converted\swift-q4km', SWIFT + r'Q4_K_M-00002-of-00002.gguf', meta=SWIFT + r'Q4_K_M-00001-of-00002.gguf'),
+    'qwen4-plain': lambda: dict(qwen(CONVERTED + r'\qwen4-q4km', QWEN), env=dict(STRATA_STAGER_RING='4', STRATA_STAGER_THREADS='2', STRATA_STAGER_SSD='0', STRATA_PREFILL_CPU_SHARE='0')),   # control: no speed switch
+    'qwen4': lambda: qwen(CONVERTED + r'\qwen4-q4km', QWEN), 'qwen4-cache': lambda: qwen(CONVERTED + r'\qwen4-q4km', QWEN, cache=2),
+    'swift-q6': lambda: qwen(CONVERTED + r'\swift-q6kxl', SWIFT + r'Q6_K_XL-00002-of-00002.gguf', meta=SWIFT + r'Q6_K_XL-00001-of-00002.gguf', more=dict(STRATA_PF_FUSED_Q6K='1')),
+    'swift-q4t8': lambda: qwen(CONVERTED + r'\swift-q4km', SWIFT + r'Q6_K_XL-00002-of-00002.gguf', meta=SWIFT + r'Q4_K_M-00001-of-00002.gguf'),   # n-gram table of the Q6_K_XL file (more precise, read from disk to the card)
+    'swift-q4': lambda: qwen(CONVERTED + r'\swift-q4km', SWIFT + r'Q4_K_M-00002-of-00002.gguf', meta=SWIFT + r'Q4_K_M-00001-of-00002.gguf'),
 }
 
 
-def merge(profiles, root=os.path.dirname(HERE)):
+def merge(profiles, root=None):
     """Purpose: add the models written by Convert-Model.ps1 (config\\converted.json), then the settings measured by Optimize-Gateway.ps1 (config\\tuned.json).
-    Inputs: table of profiles, project folder. Output: the same table. LLMSERVE_UNTUNED=1 leaves the measured settings out: the optimizer needs the plain profile.
+    Inputs: table of profiles, folder that holds config (None: the data folder, home.py). Output: the same table. LLMSERVE_UNTUNED=1 leaves the measured settings out: the optimizer needs the plain profile.
     Raises: KeyError for a family without a profile function."""
     def read(name):
-        f = os.path.join(root, 'config', name)
-        return json.load(open(f, encoding='utf-8-sig')) if os.path.exists(f) else {}
+        f = os.path.join(root, 'config', name) if root else home.config(name)
+        if os.path.exists(f): return home.load(f)
+        if not root and name == 'tuned.json': print(f'note: no {f}, the models run without the settings measured by Optimize-Gateway.ps1', file=sys.stderr)
+        return {}
     families = {'qwen4': lambda m: qwen(m['folder'], m['table'], meta=m.get('meta'), eye=m.get('eye') or QWEN_EYE, more=m.get('env')), 'glimmer': lambda m: glimmer(15, True, m['gguf'], m['draft'], m.get('eye') or GLIMMER_EYE), 'gguf': plain}
     for name, m in read('converted.json').items(): profiles[name] = lambda m=m, make=families[m['family']]: make(m)
     for name, t in ({} if os.environ.get('LLMSERVE_UNTUNED') == '1' else read('tuned.json')).items():

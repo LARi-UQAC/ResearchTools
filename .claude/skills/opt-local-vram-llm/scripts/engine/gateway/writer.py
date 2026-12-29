@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
-# SPDX-FileContributor: Martin Otis
+# SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
 """Prepares the fast server of the writer role (local-writer) from files already on the disk. Downloads nothing, changes nothing in the installed Ollama.
@@ -11,7 +11,7 @@ Usage: python writer.py [--dry-run] [--config FILE]
 Exit: 0 ready, 2 refused (missing file, changed window), 1 a step failed.
 Author: Martin Otis, with Claude. Date: 2026-12-28."""
 import argparse, glob, json, os, re, shutil, socket, subprocess, sys, time, urllib.request
-import draftlayer
+import draftlayer, home
 from runner import ROOT, Refused, load, save
 
 LIBRARIES = ('ggml-cuda.dll', 'cublas64_13.dll', 'cublasLt64_13.dll', 'cudart64_13.dll')   # Ollama looks for them in cuda_v13, the engine beside itself
@@ -83,7 +83,7 @@ def prepare(c, dry):
     x = os.path.expandvars; store = x(c['installedModels']); ollama = x(c['ollama']); model, base = model_file(store, c['tag']), model_file(store, c['base'])
     for f in (ollama, c['quantizer'], os.path.join(c['engine'], 'llama-server.exe'), c['ggufLibrary']):
         if not os.path.exists(f): raise Refused(f'missing: {f}. Run Build-Engine.ps1 -Name llama.cpp-rtx first')
-    card = load(os.path.join(ROOT, 'config', 'machine.json'))['otherGpus'][c['card']]['gpuUuid']; joined, final = (os.path.join(c['files'], f'{n}.gguf') for n in ('joined', 'writer-' + c['outputTable']))
+    card = load(home.config('machine.json'))['otherGpus'][c['card']]['gpuUuid']; joined, final = (os.path.join(c['files'], f'{n}.gguf') for n in ('joined', 'writer-' + c['outputTable']))
     program = os.path.join(c['program'], 'ollama.exe'); made = manifest(c['store'], c['tag'])
     todo = [n for n, done in (('draft layer', made or os.path.exists(joined) or os.path.exists(final)), ('output table', made or os.path.exists(final)), ('engine', os.path.exists(program)), ('model', made), ('settings', False)) if not done]
     print('Steps to run: ' + ', '.join(todo), flush=True)

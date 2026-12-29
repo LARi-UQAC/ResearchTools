@@ -1,0 +1,245 @@
+{
+  "default": "llama.cpp",
+  "llama.cpp": {
+    "version": "b13723",
+    "executable": "llama-server.exe",
+    "archives": [
+      {
+        "name": "llama-b13723-bin-win-cuda-12.4-x64.zip",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13723/llama-b13723-bin-win-cuda-12.4-x64.zip",
+        "sha256": "326a25197fef186d8bd1fe875dddba719326ab26da501a35f3860a746b0b5862"
+      },
+      {
+        "name": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13723/cudart-llama-bin-win-cuda-12.4-x64.zip",
+        "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"
+      }
+    ],
+    "type": "llama"
+  },
+  "llama.cpp-rtx": {
+    "type": "llama",
+    "version": "b13723-rtx1",
+    "executable": "llama-server.exe",
+    "build": {
+      "repository": "https://github.com/ggml-org/llama.cpp.git",
+      "commit": "a08d6ab729313aececdd998b2c803edce9600b87",
+      "subfolder": "",
+      "target": "llama-server",
+      "products": "bin",
+      "architecture": "\"75;86\"",
+      "options": [
+        "-DGGML_CUDA=ON",
+        "-DGGML_NATIVE=ON",
+        "-DLLAMA_BUILD_TESTS=OFF",
+        "-DLLAMA_BUILD_EXAMPLES=OFF",
+        "-DLLAMA_BUILD_APP=OFF",
+        "-DLLAMA_BUILD_UI=OFF",
+        "-DLLAMA_USE_PREBUILT_UI=OFF",
+        "-DLLAMA_OPENSSL=OFF"
+      ],
+      "patches": [
+        {
+          "name": "llama-short-draft-head.diff",
+          "file": "config\\patches\\llama-short-draft-head.diff",
+          "sha256": "1c7738b918f599dc5fe4f25cb6e85978cfb2b8138240123602e2e6b5e578cc4f",
+          "role": "Option LLAMA_MTP_DRAFT_VOCAB: the draft layer of a model scores the first N ids of the vocabulary only."
+        }
+      ]
+    }
+  },
+  "ik_llama.cpp": {
+    "type": "ik",
+    "version": "fa3ca5b6-q4krows",
+    "executable": "llama-server.exe",
+    "build": {
+      "repository": "https://github.com/ikawrakow/ik_llama.cpp.git",
+      "commit": "fa3ca5b621458ef41a038d2454e2024a81cb89e4",
+      "subfolder": "",
+      "target": "llama-server",
+      "products": "bin",
+      "options": [
+        "-DGGML_CUDA=ON",
+        "-DGGML_NATIVE=ON",
+        "-DLLAMA_BUILD_TESTS=OFF",
+        "-DLLAMA_CURL=OFF"
+      ],
+      "patches": [
+        {
+          "name": "ik-q4k-rows.diff",
+          "file": "config\\patches\\ik-q4k-rows.diff",
+          "sha256": "2c9ac45b4715cf79591a93bb9c58409966759792fdbad0a2b1f715a48dc8bdc0",
+          "role": "Reads Q4_K embedding rows on the card. Without it the table is copied to host memory for every token."
+        }
+      ]
+    }
+  },
+  "strata": {
+    "type": "strata",
+    "version": "0.1.94",
+    "folder": "strata-glimmer",
+    "executable": "strata-glimmer.exe",
+    "architectures": [
+      "muse-glimmer"
+    ],
+    "archives": [
+      {
+        "name": "strata-glimmer-0.1.94-windows-x86_64-cuda-cuda13.tar.gz",
+        "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.42/strata-glimmer-0.1.94-windows-x86_64-cuda-cuda13.tar.gz",
+        "sha256": "7bb2a564c2ba1fd1b2973d1aca43bb03900064c67617abf02049cd5e2d24eee8"
+      }
+    ]
+  },
+  "strata-turing": {
+    "type": "strata",
+    "version": "0.2.42-pr10883-stream",
+    "executable": "strata-glimmer.exe",
+    "architectures": [
+      "muse-glimmer"
+    ],
+    "build": {
+      "repository": "https://github.com/Niko1221/Strata.git",
+      "commit": "64056e7d70b1a39ab2a69bb5bb33896e881a7bfd",
+      "patches": [
+        {
+          "name": "strata-pr10883.diff",
+          "url": "https://github.com/Niko1221/Strata/pull/10883.diff",
+          "sha256": "ba24de5a9135bf7864c7754c13eedf409bcd79125dabc299dff74154907b50ef"
+        },
+        {
+          "name": "strata-memory.diff",
+          "file": "config\\patches\\strata-memory.diff",
+          "sha256": "cb26d73fd824190153adbfa3338b75b077f91cfb7cede834820501e0d39c3d08",
+          "role": "Embedding table in VRAM instead of shared memory, and weights streamed from disk to VRAM through 64 MiB of transfer buffers instead of a full copy of each tensor in RAM."
+        }
+      ],
+      "subfolder": "engine/src/glimmer",
+      "target": "strata-glimmer",
+      "products": ".",
+      "options": [
+        "-DSTRATA_BUILD_TESTS=OFF"
+      ]
+    }
+  },
+  "strata-glimmer-rtx8000": {
+    "type": "strata",
+    "version": "0.2.42-rtx8000-b3",
+    "executable": "strata-glimmer.exe",
+    "architectures": [ "muse-glimmer" ],
+    "role": "Engine of the best configuration of Muse Glimmer 1.5 (gateway). Replaces strata-turing, kept for the published comparison.",
+    "build": {
+      "repository": "https://github.com/Niko1221/Strata.git",
+      "commit": "64056e7d70b1a39ab2a69bb5bb33896e881a7bfd",
+      "patches": [
+        { "name": "glimmer-rtx8000.diff", "file": "config\\patches\\glimmer-rtx8000.diff", "sha256": "492929fc530d5c8559981440141f5fe65bb86668861b4f40300035144d9e9e23", "role": "Everything that differs from the public commit: Strata PR 10883, loading straight to the card, weight tiles, INT8 prompt reading, prompt reuse, picture part on the card. Each part is an option." }
+      ],
+      "subfolder": "engine/src/glimmer",
+      "target": "strata-glimmer",
+      "products": ".",
+      "options": [ "-DSTRATA_BUILD_TESTS=OFF" ]
+    }
+  },
+  "strata-qwen4-rtx8000": {
+    "type": "strata-moe",
+    "version": "464a7bde-rtx8000",
+    "executable": "strata.exe",
+    "architectures": [ "qwen4exp" ],
+    "role": "Engine of the best configuration of Qwen4 and Swift Qwen4 (gateway).",
+    "build": {
+      "repository": "https://github.com/Niko1221/Strata.git",
+      "commit": "464a7bde8c67caf98a65a971fa8bc9856720941c",
+      "patches": [
+        { "name": "strata-qwen4-rtx8000.diff", "file": "config\\patches\\strata-qwen4-rtx8000.diff", "sha256": "b2900553e986bf34e03e6cdd9350285cb9acb9414e19e2d15decfe311c8773fc", "role": "Embedding table on the card and fused prompt reading of Q4_K experts on RTX 20 and Quadro RTX. Options." }
+      ],
+      "subfolder": "engine",
+      "target": "strata",
+      "products": ".",
+      "options": [ "-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_NATIVE_EXPERTS=ON", "-DSTRATA_PORTABLE=ON", "-DSTRATA_GEOMETRY=q4_lite", "-DSTRATA_WINDOW_MAX_T=128" ]
+    }
+  },
+  "strata-moe": {
+    "type": "strata-moe",
+    "version": "0.1.94",
+    "folder": "strata-q4-lite",
+    "executable": "strata.exe",
+    "architectures": [
+      "qwen4exp"
+    ],
+    "ramCapMiB": 1400,
+    "environment": {
+        "STRATA_B6_MMVQ_ROWS": "1",
+        "STRATA_TSUM": "1",
+        "STRATA_SMALL_UNR": "3",
+        "STRATA_GR_NORM_FAST": "1",
+        "STRATA_SIDE_MIXER": "2",
+        "STRATA_ARGMAX_ROWS_SM70": "1",
+        "STRATA_LFUSE": "1",
+        "STRATA_SH_STREAM": "1",
+        "STRATA_Q80_ROWS1": "1",
+        "STRATA_NO_MMVQ_ROWS2": "1",
+        "STRATA_SCORES_THREAD": "1",
+        "STRATA_TOPK_SAMPLE": "1",
+        "STRATA_EXP_MODE": "8",
+        "STRATA_EMBED_VRAM": "1",
+        "STRATA_PLE_COMPACT": "1",
+        "STRATA_PLE_COPY_STREAM": "1",
+        "STRATA_SM70_TABLE": "1",
+        "STRATA_GDN_SPLIT": "1",
+        "STRATA_GR_Q8_DOWN_MODE": "2",
+        "STRATA_GR_Q8_UP_COLS": "16",
+        "STRATA_GR_Q8_UP_MODE": "2",
+        "STRATA_SCORES_HALVE": "1",
+        "STRATA_SELECT_LONG": "1",
+        "STRATA_BATCH_SELF_COMMIT": "1",
+        "STRATA_BATCH_SIDE_MIXER": "1",
+        "STRATA_BATCH_SLOT_RUNS": "1",
+        "STRATA_BATCH_QSA_STREAM_OPT": "1",
+        "STRATA_BATCH_ATTN_ROWS": "1",
+        "STRATA_BATCH_GDN_GROUPS": "1",
+        "STRATA_GU_SWIGLU": "1",
+        "STRATA_ATTN_DAILY": "1",
+        "STRATA_QSA_ROWS": "1",
+        "STRATA_DEQUANT_SIDE": "1",
+        "STRATA_GR_UP75": "1",
+        "STRATA_GR_DOWN_TG": "1",
+        "STRATA_STAGER_RING": "4",
+        "STRATA_STAGER_THREADS": "2",
+        "STRATA_STAGER_SSD": "0",
+        "STRATA_PREFILL_CPU_SHARE": "0"
+      },
+    "provenance": "environment: 35 speed switches (229 to 302 tok/s with 8 requests, same text) and 4 loading settings, measured on this card on 2026-12-26 (memory.md). ramCapMiB: the engine maps the experts from the disk, without a cap Windows keeps them in RAM.",
+    "archives": [
+      {
+        "name": "strata-q4-lite-0.1.94-windows-x86_64-cuda-cuda13.tar.gz",
+        "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.42/strata-q4-lite-0.1.94-windows-x86_64-cuda-cuda13.tar.gz",
+        "sha256": "1ddfdc56695495cb02139b012265db36c18d21075e40e9cc6b4ca95b60034451"
+      }
+    ]
+  },
+  "ollama": {
+    "type": "ollama",
+    "version": "0.40.25",
+    "filePath": "%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe"
+  },
+  "cudaKit": {
+    "manifest": "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.1.2.json",
+    "base": "https://developer.download.nvidia.com/compute/cuda/redist/",
+    "folder": "C:\\LLM\\outils\\cuda13.1",
+    "components": [
+      "cuda_crt",
+      "cuda_cudart",
+      "cuda_nvcc",
+      "libnvvm",
+      "cuda_cccl",
+      "cuda_profiler_api",
+      "cuda_nvml_dev",
+      "cuda_nvtx",
+      "libcublas",
+      "visual_studio_integration"
+    ],
+    "vcvars": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat",
+    "vcvarsVersion": "14.44",
+    "architecture": "75",
+    "tasks": 12
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "cardMiB": 49152,
+  "minFreeVramMiB": 700,
+  "stopTimeoutS": 60,
+  "testTimeoutS": 1800,
+  "readingSource": "config/corpus/code-cpp.txt",
+  "charsPerToken": 3.7,
+  "budget": { "inputTokens": 16000, "outputTokens": 4000 },
+  "rules": { "minGainPct": 1.0, "maxLossPct": 2.0, "programsTolerance": 3, "maxFailuresInARow": 4 },
+  "tests": {
+    "screen-coding": { "kind": "coding", "options": ["--seeds", "1"] },
+    "screen-reading": { "kind": "reading", "options": ["--prompts", "2"] },
+    "screen-together": { "kind": "together", "options": ["--seeds", "1,2", "--jobs", "8", "--temperature", "0.2"] },
+    "screen-asking": { "kind": "asking", "options": ["--questions", "48", "--jobs", "16"] },
+    "final-asking": { "kind": "asking", "options": ["--questions", "96", "--jobs", "16"] },
+    "screen-picture": { "kind": "picture", "options": [] },
+    "final-coding": { "kind": "coding", "options": ["--seeds", "1,2"] },
+    "final-reading": { "kind": "reading", "options": ["--prompts", "4"] },
+    "final-together": { "kind": "together", "options": ["--seeds", "1,2,3", "--jobs", "8", "--temperature", "0.2"] }
+  },
+  "pictures": {
+    "grading": { "image": "ugs-kit/.claude/skills/work-ugs-audit/assets/vision_probe_fixture.png", "words": "ugs-kit/.claude/skills/work-ugs-audit/assets/vision_probe_fixture.json" }
+  },
+  "sets": {
+    "coding": {
+      "audit-block": {
+        "model": "swift-qwen4:rtx8000", "measure": "reading", "role": "tokens of the prompt read at once by the auditor, beside the coder",
+        "values": { "2048": { "args": "--prefill 2048" }, "4096": { "args": "--prefill 4096" }, "8192": { "args": "--prefill 8192" } }
+      }
+    },
+    "grading": {
+      "audit-block": {
+        "model": "swift-qwen4:rtx8000", "measure": "reading", "role": "tokens of the prompt read at once by the auditor, beside the corrector",
+        "values": { "1024": { "args": "--prefill 1024" }, "4096": { "args": "--prefill 4096" }, "mtp-2048": { "args": "--draft mtp --spec 4 --spec-min-p 0.3 --prefill 2048", "fallback": true } }
+      },
+      "picture-encoder": {
+        "model": "muse-glimmer-1.5:rtx8000", "measure": "picture", "role": "pictures encoded with 16-bit products on the Tensor Cores of the card, 32-bit sums (cards of the Turing family)",
+        "values": { "fp16": { "env": { "GLIMMER_VISION_FP16": "1" } } }
+      },
+      "picture-memory": {
+        "model": "muse-glimmer-1.5:rtx8000", "measure": "picture", "role": "pictures already read, kept in the RAM of the engine and never on disk (a second question on the same picture)",
+        "values": { "256": { "args": "--image-cache-mib 256" } }
+      },
+      "questions": {
+        "model": "muse-glimmer-1.5:rtx8000", "measure": "asking", "role": "questions served at once by the corrector, words picked on the card",
+        "values": {
+          "4": { "flags": { "--slots": 4 }, "env": { "GLIMMER_BATCH_GPU_SAMPLE": "1" } },
+          "8": { "flags": { "--slots": 8 }, "env": { "GLIMMER_BATCH_GPU_SAMPLE": "1" } },
+          "16": { "flags": { "--slots": 16 }, "env": { "GLIMMER_BATCH_GPU_SAMPLE": "1" } }
+        }
+      }
+    }
+  },
+  "provenance": "2026-12-27. cardMiB: nvidia-smi. minFreeVramMiB: chosen, Windows moves memory to the RAM of the computer when the card is full. asking: many short questions with the shape of the 1,230 real ones of 2026-12-27; the coding programs hide the gain because one long answer ends alone. pictures: the fictitious picture of the grading skill, asked twice to each model at every measure. Temperature 0.2: the one of the grading skill (ollama_bridge.py). maxLossPct: a model may lose this much when the other one gains. Budget: replaced by the ResearchTools token budget (Optimize-Gateway.ps1)."
+}

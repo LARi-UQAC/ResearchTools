@@ -1,0 +1,383 @@
+diff --git a/engine/src/glimmer/glimmer_engine.cu b/engine/src/glimmer/glimmer_engine.cu
+index e402db2..bb8dd9e 100644
+--- a/engine/src/glimmer/glimmer_engine.cu
++++ b/engine/src/glimmer/glimmer_engine.cu
+@@ -1322,7 +1322,7 @@ int32_t sample_from_logits(const float* logits, int vocab, const SampleOptions&
+ void prescan_gguf_for_planner(const std::string& target_gguf, const std::string& draft_gguf,
+                               GlimmerPlacementRequest& req, bool& out_selector_bf16_ok) {
+     out_selector_bf16_ok = false;
+-    auto gm = GgufReader::open(target_gguf);
++    auto gm = GgufReader::open(target_gguf, /*use_mmap=*/false);
+     const int n_layers = gm.get_i32("muse-glimmer.block_count", kGlimmerLayers);
+     const int lim = std::min(n_layers, kGlimmerLayers);
+     uint64_t total_active = 0;
+@@ -1357,7 +1357,7 @@ void prescan_gguf_for_planner(const std::string& target_gguf, const std::string&
+     req.total_active_bytes = total_active + req.head_and_norms_bytes;
+ 
+     if (!draft_gguf.empty()) {
+-        auto dm = GgufReader::open(draft_gguf);
++        auto dm = GgufReader::open(draft_gguf, /*use_mmap=*/false);
+         const auto* tp = dm.find_tensor("selector_predecessor.weight");
+         const auto* ts = dm.find_tensor("selector_successor.weight");
+         out_selector_bf16_ok = (tp != nullptr && ts != nullptr);
+@@ -1507,7 +1507,7 @@ struct GlimmerEngine::Impl {
+ 
+     // Zero-copy host-mapped token_embd table for GPU batched embedding gather
+     void* d_emb_table = nullptr;
+-    bool emb_table_registered = false;
++    bool emb_table_on_device = false;
+     PinnedBuf<int32_t> h_tok_ids;
+     bool h_tok_busy = false;
+ 
+@@ -2781,29 +2781,14 @@ struct GlimmerEngine::Impl {
+         h_out_acc.alloc(static_cast<size_t>(kMaxSoloVerify));
+         {
+             if (embed_qtype_gpu_supported(model.tok_embd.qtype, cfg.n_embd) && !model.tok_embd.data.empty()) {
+-                int can_map = 0;
+-                if (cudaDeviceGetAttribute(&can_map, cudaDevAttrCanMapHostMemory, 0) == cudaSuccess && can_map) {
+-                    void* host_ptr = const_cast<uint8_t*>(model.tok_embd.data.data());
+-                    const size_t host_bytes = model.tok_embd.data.size();
+-                    cudaError_t reg_err = cudaHostRegister(
+-                        host_ptr, host_bytes, cudaHostRegisterMapped | cudaHostRegisterReadOnly);
+-                    if (reg_err != cudaSuccess) {
+-                        (void)cudaGetLastError();
+-                        reg_err = cudaHostRegister(host_ptr, host_bytes, cudaHostRegisterMapped);
+-                    }
+-                    if (reg_err == cudaSuccess) {
+-                        void* dev_ptr = nullptr;
+-                        if (cudaHostGetDevicePointer(&dev_ptr, host_ptr, 0) == cudaSuccess && dev_ptr != nullptr) {
+-                            d_emb_table = dev_ptr;
+-                            emb_table_registered = true;
+-                        } else {
+-                            (void)cudaGetLastError();
+-                            (void)cudaHostUnregister(host_ptr);
+-                        }
+-                    } else {
+-                        (void)cudaGetLastError();
+-                    }
+-                }
++                // Local patch: keep the table in VRAM. The host-mapped version pinned it as shared GPU memory
++                // and made every embedding read cross the external (Thunderbolt) link.
++                const size_t emb_bytes = model.tok_embd.data.size();
++                GLIMMER_CUDA_CHECK(cudaMalloc(&d_emb_table, emb_bytes));
++                GLIMMER_CUDA_CHECK(cudaMemcpy(d_emb_table, model.tok_embd.data.data(), emb_bytes,
++                                              cudaMemcpyHostToDevice));
++                emb_table_on_device = true;
++                ws[0].alloc_bytes += emb_bytes;
+             }
+         }
+         if (paged_batch_active) {
+@@ -2821,6 +2806,10 @@ struct GlimmerEngine::Impl {
+             GLIMMER_CUDA_CHECK(cudaMemcpy(ws[model.draft_device].df_mask_emb, h_emb.get(),
+                                           static_cast<size_t>(H) * sizeof(float), cudaMemcpyHostToDevice));
+         }
++        // Local patch: the host copy is no longer read once the table is in VRAM (single GPU path).
++        if (emb_table_on_device && model.num_gpus == 1 && !paged_batch_active) {
++            std::vector<uint8_t>().swap(model.tok_embd.data);
++        }
+         h_logits.resize(static_cast<size_t>(cfg.vocab_size));
+         h_ids.resize(static_cast<size_t>(kMaxSoloVerify));
+         if (prof_ops && model.num_gpus == 1) {
+@@ -3044,9 +3033,10 @@ struct GlimmerEngine::Impl {
+         ev_stage_h2d[1].reset();
+         stage_h2d_dev = -1;
+         stage_h2d_pending = false;
+-        if (emb_table_registered && !model.tok_embd.data.empty()) {
+-            cudaHostUnregister(const_cast<uint8_t*>(model.tok_embd.data.data()));
+-            emb_table_registered = false;
++        if (emb_table_on_device) {
++            (void)cudaSetDevice(0);
++            (void)cudaFree(d_emb_table);
++            emb_table_on_device = false;
+             d_emb_table = nullptr;
+         }
+         h_tok_ids.reset();
+diff --git a/engine/src/glimmer/glimmer_gguf.hpp b/engine/src/glimmer/glimmer_gguf.hpp
+index ace7d47..172be44 100644
+--- a/engine/src/glimmer/glimmer_gguf.hpp
++++ b/engine/src/glimmer/glimmer_gguf.hpp
+@@ -211,6 +211,7 @@ public:
+ #ifdef _WIN32
+         std::swap(file_, o.file_);
+         std::swap(mapping_, o.mapping_);
++        std::swap(direct_, o.direct_);
+ #else
+         std::swap(fd_, o.fd_);
+ #endif
+@@ -234,6 +235,11 @@ public:
+             return false;
+         }
+         size_ = static_cast<uint64_t>(fsz.QuadPart);
++        // Local patch: second handle that bypasses the Windows file cache, used to stream weights to the GPU.
++        if (!try_mmap) {
++            direct_ = CreateFileW(wp.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
++                                  OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, nullptr);
++        }
+         if (try_mmap && size_ > 0) {
+             mapping_ = CreateFileMappingW(file_, nullptr, PAGE_READONLY, 0, 0, nullptr);
+             if (mapping_ != nullptr) {
+@@ -277,6 +283,8 @@ public:
+         if (mapped_ && data_) UnmapViewOfFile(data_);
+         if (mapping_) CloseHandle(mapping_);
+         if (file_ != INVALID_HANDLE_VALUE) CloseHandle(file_);
++        if (direct_ != INVALID_HANDLE_VALUE) CloseHandle(direct_);
++        direct_ = INVALID_HANDLE_VALUE;
+         file_ = INVALID_HANDLE_VALUE;
+         mapping_ = nullptr;
+ #else
+@@ -326,6 +334,32 @@ public:
+ #endif
+     }
+ 
++    // Local patch: reads up to nbytes at offset into a page-aligned buffer, without the file cache when possible.
++    // The useful bytes start at buf + skew. Returns their count, 0 on failure.
++    size_t pread_direct(uint64_t offset, uint8_t* buf, size_t cap, size_t nbytes, size_t& skew) const {
++        skew = 0;
++        if (offset >= size_ || nbytes == 0) return 0;
++        nbytes = static_cast<size_t>(std::min<uint64_t>(nbytes, size_ - offset));
++#ifdef _WIN32
++        if (direct_ != INVALID_HANDLE_VALUE) {
++            constexpr uint64_t kAlign = 4096;
++            const uint64_t start = offset & ~(kAlign - 1);
++            const size_t lead = static_cast<size_t>(offset - start);
++            const uint64_t want = std::min<uint64_t>(cap, (lead + nbytes + kAlign - 1) & ~(kAlign - 1));
++            OVERLAPPED ov{};
++            ov.Offset = static_cast<DWORD>(start & 0xFFFFFFFFull);
++            ov.OffsetHigh = static_cast<DWORD>(start >> 32);
++            DWORD got = 0;
++            if (ReadFile(direct_, buf, static_cast<DWORD>(want), &got, &ov) && got > lead) {
++                skew = lead;
++                return std::min(nbytes, static_cast<size_t>(got) - lead);
++            }
++        }
++#endif
++        const size_t n = std::min(cap, nbytes);
++        return pread(offset, buf, n) ? n : 0;
++    }
++
+     const uint8_t* data() const noexcept { return data_; }
+     uint64_t size() const noexcept { return size_; }
+     bool is_mapped() const noexcept { return mapped_; }
+@@ -337,6 +371,7 @@ private:
+ #ifdef _WIN32
+     HANDLE file_ = INVALID_HANDLE_VALUE;
+     HANDLE mapping_ = nullptr;
++    HANDLE direct_ = INVALID_HANDLE_VALUE;
+ #else
+     int fd_ = -1;
+ #endif
+@@ -538,6 +573,10 @@ public:
+         return file_.pread(data_start_ + rel_offset, dst, nbytes);
+     }
+ 
++    size_t read_direct(uint64_t rel_offset, uint8_t* buf, size_t cap, size_t nbytes, size_t& skew) const {
++        return file_.pread_direct(data_start_ + rel_offset, buf, cap, nbytes, skew);
++    }
++
+ private:
+     std::string path_;
+     detail::MappedFile file_;
+@@ -551,11 +590,23 @@ private:
+     struct Cursor {
+         const detail::MappedFile& file;
+         uint64_t pos = 0;
++        std::vector<uint8_t> buf{};
++        uint64_t buf_pos = 0;
+ 
++        // Local patch: the header holds several hundred thousand short strings; one system call per string took seconds.
+         void read_raw(void* dst, size_t n) {
+-            if (!file.pread(pos, dst, n)) {
+-                throw std::runtime_error("Truncated GGUF header/metadata");
++            constexpr size_t kBuf = 1u << 22;
++            if (n > kBuf || pos > file.size() || n > file.size() - pos) {
++                if (!file.pread(pos, dst, n)) throw std::runtime_error("Truncated GGUF header/metadata");
++                pos += n;
++                return;
++            }
++            if (pos < buf_pos || pos + n > buf_pos + buf.size()) {
++                buf.resize(static_cast<size_t>(std::min<uint64_t>(kBuf, file.size() - pos)));
++                buf_pos = pos;
++                if (!file.pread(buf_pos, buf.data(), buf.size())) throw std::runtime_error("Truncated GGUF header/metadata");
+             }
++            std::memcpy(dst, buf.data() + static_cast<size_t>(pos - buf_pos), n);
+             pos += n;
+         }
+ 
+diff --git a/engine/src/glimmer/glimmer_model.hpp b/engine/src/glimmer/glimmer_model.hpp
+index 0a81496..728309c 100644
+--- a/engine/src/glimmer/glimmer_model.hpp
++++ b/engine/src/glimmer/glimmer_model.hpp
+@@ -214,6 +214,7 @@ public:
+     ~GlimmerModelData() { free_all(); }
+ 
+     void free_all() {
++        release_stager();
+         for (void* p : allocs_dev0_) { cudaSetDevice(0); cudaFree(p); }
+         for (void* p : allocs_dev1_) { cudaSetDevice(1); cudaFree(p); }
+         allocs_dev0_.clear();
+@@ -228,6 +229,11 @@ public:
+     }
+ 
+     void* gpu_alloc_upload(int dev, const void* host_ptr, size_t bytes) {
++        return gpu_alloc_upload(dev, host_ptr, bytes, bytes);
++    }
++
++    // copy_bytes = 0 only allocates: the caller fills the block.
++    void* gpu_alloc_upload(int dev, const void* host_ptr, size_t copy_bytes, size_t bytes) {
+         auto& vec = (dev == 0) ? allocs_dev0_ : allocs_dev1_;
+         vec.reserve(vec.size() + 1);
+         GLIMMER_CUDA_CHECK(cudaSetDevice(dev));
+@@ -235,8 +241,62 @@ public:
+         GLIMMER_CUDA_CHECK(cudaMalloc(&d, bytes));
+         vec.push_back(d);
+         vram_bytes[dev] += bytes;
+-        if (bytes > 0) {
+-            GLIMMER_CUDA_CHECK(cudaMemcpy(d, host_ptr, bytes, cudaMemcpyHostToDevice));
++        if (copy_bytes > 0) {
++            GLIMMER_CUDA_CHECK(cudaMemcpy(d, host_ptr, copy_bytes, cudaMemcpyHostToDevice));
++        }
++        return d;
++    }
++
++    // Local patch: disk -> small pinned buffers -> VRAM, with reads and uploads overlapping. No tensor is held in RAM.
++    struct Stager {
++        static constexpr int kSlots = 4;
++        static constexpr size_t kSlotBytes = 16u << 20;
++        int dev = -1;
++        cudaStream_t stream = nullptr;
++        void* buf[kSlots] = {};
++        cudaEvent_t ev[kSlots] = {};
++        int next = 0;
++    };
++
++    void release_stager() {
++        if (stager_.dev < 0) return;
++        cudaSetDevice(stager_.dev);
++        const cudaError_t err = stager_.stream ? cudaStreamSynchronize(stager_.stream) : cudaSuccess;
++        for (int i = 0; i < Stager::kSlots; ++i) {
++            if (stager_.ev[i]) cudaEventDestroy(stager_.ev[i]);
++            if (stager_.buf[i]) cudaFreeHost(stager_.buf[i]);
++        }
++        if (stager_.stream) cudaStreamDestroy(stager_.stream);
++        stager_ = Stager{};
++        stager_error_ = err;
++    }
++
++    void* gpu_alloc_stream(int dev, const GgufReader& gm, size_t shard, const GgufTensorInfo& ti, size_t bytes) {
++        void* d = gpu_alloc_upload(dev, nullptr, 0, bytes);
++        if (stager_.dev != dev) {
++            release_stager();
++            GLIMMER_CUDA_CHECK(stager_error_);
++            GLIMMER_CUDA_CHECK(cudaSetDevice(dev));
++            stager_.dev = dev;
++            GLIMMER_CUDA_CHECK(cudaStreamCreate(&stager_.stream));
++            for (int i = 0; i < Stager::kSlots; ++i) {
++                GLIMMER_CUDA_CHECK(cudaHostAlloc(&stager_.buf[i], Stager::kSlotBytes, cudaHostAllocDefault));
++                GLIMMER_CUDA_CHECK(cudaEventCreate(&stager_.ev[i]));
++            }
++        }
++        size_t done = 0;
++        while (done < bytes) {
++            const int i = stager_.next;
++            stager_.next = (i + 1) % Stager::kSlots;
++            GLIMMER_CUDA_CHECK(cudaEventSynchronize(stager_.ev[i])); // returns at once when never recorded
++            size_t skew = 0;
++            uint8_t* b = static_cast<uint8_t*>(stager_.buf[i]);
++            const size_t got = gm.shard(shard).read_direct(ti.offset + done, b, Stager::kSlotBytes, bytes - done, skew);
++            if (got == 0) throw std::runtime_error("Failed to read GGUF tensor payload: " + ti.name);
++            GLIMMER_CUDA_CHECK(cudaMemcpyAsync(static_cast<uint8_t*>(d) + done, b + skew, got,
++                                               cudaMemcpyHostToDevice, stager_.stream));
++            GLIMMER_CUDA_CHECK(cudaEventRecord(stager_.ev[i], stager_.stream));
++            done += got;
+         }
+         return d;
+     }
+@@ -313,8 +373,10 @@ public:
+                        bool allow_volta_pack = true, size_t max_pack_elems = 0,
+                        bool pack_q4k_on = true, bool tiles70_on = true) {
+         std::vector<uint8_t> raw;
+-        const GgufTensorInfo* ti = nullptr;
+-        read_gguf_tensor_bytes(gm, name, raw, &ti);
++        size_t shard_idx = 0;
++        const GgufTensorInfo* ti = gm.find_tensor(name, &shard_idx);
++        if (!ti) throw std::runtime_error("Missing GGUF tensor: " + name);
++        if (!gm.tensor_in_bounds(*ti, shard_idx)) throw std::runtime_error("Out-of-bounds GGUF tensor: " + name);
+         if (ti->dims.size() < 2) throw std::runtime_error("Expected 2D matrix: " + name);
+         const int n_in = static_cast<int>(ti->dims[0]);
+         const int n_out = static_cast<int>(ti->dims[1]);
+@@ -334,6 +396,14 @@ public:
+         m.owns_mem = true;
+         if (qt == 40) m.nvfp4_scale = probe_nvfp4_scale(gm, name);
+ #if !defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_GLIMMER_HIP) && !defined(STRATA_GLIMMER_METAL) && !defined(STRATA_GLIMMER_SYCL)
++        const bool may_pack = allow_volta_pack && (v70::pack_supported(dev, qt, n_in, n_out, pack_q4k_on) ||
++                                                   tiles70::kind_of(dev, qt, n_in, n_out, tiles70_on) != tiles70::kNone);
++        if (!may_pack) {
++            m.bytes = static_cast<size_t>(tensor_payload_bytes(ti->qtype, ti->dims));
++            m.d_ptr = gpu_alloc_stream(dev, gm, shard_idx, *ti, m.bytes);
++            return m;
++        }
++        read_gguf_tensor_bytes(gm, name, raw);
+         const bool within_pack_cap =
+             allow_volta_pack &&
+             (max_pack_elems == 0 ||
+@@ -361,6 +431,7 @@ public:
+             }
+         }
+ #else
++        read_gguf_tensor_bytes(gm, name, raw);
+         (void)allow_volta_pack;
+         (void)max_pack_elems;
+         (void)pack_q4k_on;
+@@ -699,7 +770,7 @@ public:
+         if (gpus != 1 && gpus != 2) throw std::runtime_error("Supported --gpus: 1 or 2");
+         num_gpus = gpus;
+ 
+-        auto gm = GgufReader::open(target_gguf);
++        auto gm = GgufReader::open(target_gguf, /*use_mmap=*/false);
+         const std::string arch = gm.get_str("general.architecture");
+         if (arch != "muse-glimmer") {
+             throw std::runtime_error("Expected GGUF general.architecture='muse-glimmer'");
+@@ -826,6 +897,8 @@ public:
+             load_draft(draft_gguf, chosen_draft_dev, opts.host_selector, max_pack_elems,
+                        opts.pack_q4k_sm70, opts.tiles70_sm70);
+         }
++        release_stager();
++        GLIMMER_CUDA_CHECK(stager_error_);
+     }
+ 
+     int pick_draft_device(const std::string& draft_gguf, const GgufReader& gm, int tail_dev,
+@@ -840,7 +913,7 @@ public:
+         cudaDeviceGetAttribute(&clk0, cudaDevAttrClockRate, 0);
+         cudaDeviceGetAttribute(&clk1, cudaDevAttrClockRate, tail_dev);
+         if (static_cast<double>(sm0) * clk0 <= static_cast<double>(sm1) * clk1) return tail_dev;
+-        auto dm = GgufReader::open(draft_gguf);
++        auto dm = GgufReader::open(draft_gguf, /*use_mmap=*/false);
+         size_t draft_bytes = dm.total_tensor_bytes();
+         if (host_selector) {
+             for (const char* sn : {"selector_predecessor.weight", "selector_successor.weight"}) {
+@@ -864,7 +937,7 @@ public:
+ 
+     void load_draft(const std::string& path, int dev, bool host_selector = false,
+                     size_t max_pack_elems = 0, bool pack_q4k_on = true, bool tiles70_on = true) {
+-        auto dm = GgufReader::open(path);
++        auto dm = GgufReader::open(path, /*use_mmap=*/false);
+         const std::string arch = dm.get_str("general.architecture");
+         if (arch != "dflash") {
+             throw std::runtime_error("Expected draft GGUF general.architecture='dflash'");
+@@ -945,6 +1018,7 @@ public:
+     }
+ 
+     void dequant_embeddings_to_f32(const int32_t* ids, int count, float* dst_host, bool rms_norm = true) const {
++        if (tok_embd.data.empty()) throw std::runtime_error("Host token_embd table was released: embedding must run on the GPU");
+         for (int t = 0; t < count; ++t) {
+             int id = ids[t];
+             if (id < 0 || id >= tok_embd.vocab_size) id = 0;
+@@ -961,6 +1035,8 @@ public:
+     }
+ 
+ private:
++    Stager stager_;
++    cudaError_t stager_error_ = cudaSuccess;
+     std::vector<void*> allocs_dev0_;
+     std::vector<void*> allocs_dev1_;
+ };

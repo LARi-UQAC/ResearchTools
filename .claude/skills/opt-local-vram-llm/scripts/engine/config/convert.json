@@ -1,0 +1,19 @@
+{
+  "sources": "C:\\LLM\\sources\\strata-glimmer-rtx8000\\terminal",
+  "converted": "C:\\LLM\\converted",
+  "draftVocabulary": "C:\\LLM\\converted\\qwen4-q4km\\mtp\\draft_vocab.bin",
+  "spaceFactor": 1.2,
+  "architectures": {
+    "qwen4exp": {
+      "family": "qwen4",
+      "steps": [
+        { "name": "split", "makes": "trunk40.gguf", "arguments": ["tools/qwen4_split_gguf.py", "--gguf", "{gguf}", "--out", "{out}\\trunk40.gguf"] },
+        { "name": "pack", "makes": "pack", "arguments": ["tools/iq_pack.py", "--gguf", "{out}\\trunk40.gguf", "--out", "{out}\\pack", "--compat-bf16"] },
+        { "name": "mtp", "makes": "mtp", "arguments": ["tools/qwen4_mtp_rt.py", "--gguf", "{gguf}", "--out", "{out}\\mtp"] },
+        { "name": "profile", "makes": "expert-profile.bin", "arguments": ["tools/make_profile.py", "--no-base", "--n-layer", "40", "--n-expert", "256", "--out", "{out}\\expert-profile.bin"] }
+      ]
+    },
+    "muse-glimmer": { "family": "glimmer", "steps": [] }
+  },
+  "provenance": "Steps used on 2026-12-26 and 2026-12-27 for qwen4-q4km and swift-q4km. sources: folder made by Build-Engine.ps1 -Name strata-glimmer-rtx8000. spaceFactor: the four parts of swift-q4km take 23.3 GB for a file of 23 GB, plus a margin."
+}

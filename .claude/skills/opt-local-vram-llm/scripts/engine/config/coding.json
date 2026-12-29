@@ -1,0 +1,82 @@
+{
+  "program": "python",
+  "timeoutS": 20,
+  "maxTokens": {
+    "off": 4000,
+    "xhigh": 32000
+  },
+  "provenance": "Ten tasks written for this bench on 2026-12-26, with hidden tests: they are not in any public test set. maxTokens off: output budget of one plan step in ResearchTools (code_file_output); xhigh: chosen, half of the 65536 context. timeoutS: chosen, the reference solutions take less than 1 s.",
+  "thinkingOff": {
+    "qwen4*": {
+      "effort": "off",
+      "start": "</think>"
+    },
+    "qwen35": { "effort": "off", "start": "\n</think>\n\n" },
+    "muse-glimmer*": {
+      "effort": "low",
+      "start": " to=user<|message|>"
+    }
+  },
+  "tasks": [
+    {
+      "id": "cube",
+      "type": "python",
+      "prompt": "Write apply_moves(state, moves) that turns a 3x3x3 Rubik's cube.\nstate: 54 characters, faces in the order U, R, F, D, L, B, nine stickers each, row by row, in the standard facelet layout (Kociemba notation): each face is read from left to right and top to bottom as seen from outside the cube, with U seen with F at the bottom, D seen with F at the top, and the side faces seen with U at the top.\nmoves: moves separated by spaces, letters U R F D L B, optionally followed by ' (counterclockwise) or 2 (half turn). An empty string changes nothing.\nReturn the new state as a string.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "S = ''.join(f * 9 for f in 'URFDLB')\nL = ''.join(chr(48 + i) for i in range(54))\ndef order(m):\n    s, n = apply_moves(L, m), 1\n    while s != L: s = apply_moves(s, m); n += 1\n    return n\nassert apply_moves(L, '') == L\nassert apply_moves(S, 'R') == 'UUFUUFUUFRRRRRRRRRFFDFFDFFDDDBDDBDDBLLLLLLLLLUBBUBBUBB', 'R'\nassert apply_moves(S, 'U')[9:12] == 'BBB' and apply_moves(S, 'U')[18:21] == 'RRR', 'U'\nassert apply_moves(S, 'F')[6:9] == 'LLL' and apply_moves(S, 'F')[27:30] == 'RRR', 'F'\nfor f in 'URFDLB':\n    assert order(f) == 4 and apply_moves(L, f + \" \" + f + \"'\") == L and apply_moves(L, f + '2') == apply_moves(L, f + ' ' + f), f\nassert order(\"R U R' U'\") == 6 and order('R U') == 105 and order(\"R U'\") == 63, 'orders'\nassert apply_moves(S, \"R U R' U R U2 R' L B2 D' F\") != S\n"
+    },
+    {
+      "id": "calc",
+      "type": "python",
+      "prompt": "Write evaluate(text) that computes an arithmetic expression given as a string and returns a float.\nOperators: + - * / % and ^ (power). Parentheses, spaces, decimal numbers such as 3, 3.5 and .5. Priority from low to high: + and -, then * / %, then unary + and -, then ^. Power is right associative and accepts a signed exponent: 2^-1 is 0.5. Unary minus is weaker than power: -2^2 is -4.\nRaise ValueError for any invalid expression and for a division or a remainder by zero. Do not use eval.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "def bad(x):\n    try: evaluate(x)\n    except ValueError: return True\n    return False\nfor x, y in [('1+2*3', 7), ('-2^2', -4), ('2^3^2', 512), ('2^-1', .5), ('(1+2)*3', 9), ('10-4-3', 3), ('100/10/5', 2), ('--3', 3), ('2*-3', -6), (' .5 + 1. ', 1.5), ('7%4*2', 6), ('-(2+3)^2', -25), ('2^(1+1)', 4), ('3', 3)]:\n    assert abs(evaluate(x) - y) < 1e-9, x\nfor x in ['', '1+', '(1', '1)', '1 2', '1/0', '5%0', 'a', '*3', '()', '1..2', '2**3']: assert bad(x), x\n"
+    },
+    {
+      "id": "patch",
+      "type": "python",
+      "prompt": "Write apply_patch(source, patch) that applies a unified diff to a text and returns the new text.\nLines are separated by \\n in both strings. The patch may start with header lines (---, +++), which are ignored. Each hunk starts with a line such as @@ -a,b +c,d @@, where b and d are 1 when missing, possibly followed by text after the second @@. In a hunk, a line starts with a space (context), - (removed) or + (added); an empty line is an empty context line; a line starting with a backslash is ignored. The counts b and d decide where a hunk ends, so a removed line that starts with -- is still a removed line. When b is 0, the hunk inserts after line a of the source.\nRaise ValueError when a context or removed line does not match the source, or when a hunk is truncated. Line numbers must be respected exactly.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "A = 'a\\nb\\nc\\nd\\ne\\nf'\ndef bad(s, p):\n    try: apply_patch(s, p)\n    except ValueError: return True\n    return False\nassert apply_patch(A, '') == A\nassert apply_patch(A, '--- x\\n+++ y\\n@@ -2,3 +2,3 @@ def f\\n b\\n-c\\n+C\\n d') == 'a\\nb\\nC\\nd\\ne\\nf'\nassert apply_patch(A, '@@ -1,2 +1 @@\\n-a\\n b\\n@@ -5,2 +4,3 @@\\n e\\n+x\\n f') == 'b\\nc\\nd\\ne\\nx\\nf'\nassert apply_patch(A, '@@ -0,0 +1,2 @@\\n+x\\n+y') == 'x\\ny\\n' + A\nassert apply_patch(A, '@@ -3,0 +4 @@\\n+x') == 'a\\nb\\nc\\nx\\nd\\ne\\nf'\nassert apply_patch('p\\n-- q\\nr', '@@ -1,3 +1,3 @@\\n p\\n--- q\\n+++ q\\n r') == 'p\\n++ q\\nr'\nassert apply_patch('a\\n\\nb', '@@ -1,3 +1,3 @@\\n a\\n\\n-b\\n+c\\n\\\\ No newline at end of file') == 'a\\n\\nc'\nassert bad(A, '@@ -2 +2 @@\\n-x\\n+y') and bad(A, '@@ -1,3 +1,3 @@\\n a\\n b') and bad(A, '@@ -6,2 +6,2 @@\\n f\\n g')\n"
+    },
+    {
+      "id": "schedule",
+      "type": "python",
+      "prompt": "Write critical_path(tasks) for project planning.\ntasks: dictionary name -> (duration, list of names that must finish before). Durations are integers, zero allowed. A task starts as soon as all its predecessors are finished.\nReturn (total duration, sorted list of the critical tasks): a task is critical when delaying its end delays the project. An empty dictionary gives (0, []).\nRaise ValueError when a predecessor does not exist or when there is a cycle.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "def bad(x):\n    try: critical_path(x)\n    except ValueError: return True\n    return False\nr = critical_path({'a': (3, []), 'b': (2, ['a']), 'c': (4, ['a']), 'd': (1, ['b', 'c'])})\nassert r[0] == 8 and list(r[1]) == ['a', 'c', 'd'], r\nr = critical_path({}); assert r[0] == 0 and list(r[1]) == []\nr = critical_path({'x': (5, []), 'y': (5, []), 'z': (4, [])}); assert r[0] == 5 and list(r[1]) == ['x', 'y'], r\nr = critical_path({'d': (1, ['c']), 'c': (0, ['b']), 'b': (2, ['a']), 'a': (1, []), 'e': (3, ['a'])}); assert r[0] == 4 and list(r[1]) == ['a', 'b', 'c', 'd', 'e'], r\nassert bad({'a': (1, ['b'])}) and bad({'a': (1, ['b']), 'b': (1, ['a'])}) and bad({'a': (1, ['a'])})\nr = critical_path({str(i): (1, [str(i - 1)] if i else []) for i in range(400)}); assert r[0] == 400\n"
+    },
+    {
+      "id": "cache",
+      "type": "python",
+      "prompt": "Write a class Cache(capacity, ttl) that keeps the most recently used entries for a limited time. The time is given by the caller, never read from a clock, and never goes backwards.\nget(key, now): value, or None when the key is missing or expired. A successful get makes the entry the most recently used but does not extend its life.\nput(key, value, now): adds or replaces an entry, which becomes the most recently used and expires at now + ttl (at that exact time it is already expired). When the cache is full, expired entries leave first, then the least recently used one. Replacing an existing key never evicts another entry. A capacity of 0 stores nothing.\nsize(now): number of entries that are not expired.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "c = Cache(2, 10); c.put('a', 1, 0); c.put('b', 2, 1)\nassert c.get('a', 2) == 1; c.put('c', 3, 3)\nassert c.get('b', 3) is None and c.get('a', 9) == 1 and c.get('a', 10) is None and c.size(10) == 1\nc = Cache(2, 10); c.put('a', 1, 0); c.put('b', 2, 5); c.get('a', 6); c.put('c', 3, 10)\nassert c.get('b', 10) == 2 and c.get('c', 10) == 3, 'expired entry leaves first'\nc = Cache(2, 10); c.put('a', 1, 0); c.put('b', 2, 0); c.put('a', 9, 1)\nassert c.size(1) == 2 and c.get('b', 1) == 2 and c.get('a', 10) == 9\nc = Cache(0, 5); c.put('a', 1, 0); assert c.get('a', 0) is None and c.size(0) == 0\nc = Cache(1, 5); c.put('a', 0, 0); assert c.get('a', 1) == 0\n"
+    },
+    {
+      "id": "route",
+      "type": "python",
+      "prompt": "Write cheapest_route(grid, start, goal, turn_cost) for a robot on a grid.\ngrid: list of rows; each cell is the cost to enter it (integer, zero allowed) or None for a wall. start and goal are (row, column) and are not walls. The robot moves up, down, left or right. Entering a cell costs its value; the starting cell costs nothing. Every change of direction between two consecutive moves costs turn_cost more. The first move is never a turn.\nReturn the lowest total cost, 0 when start equals goal, None when the goal cannot be reached.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "g = [[1, 1, 1], [1, 9, 1], [1, 1, 1]]\nassert cheapest_route(g, (0, 0), (2, 2), 0) == 4 and cheapest_route(g, (0, 0), (2, 2), 5) == 9\nassert cheapest_route(g, (0, 0), (0, 0), 5) == 0\nassert cheapest_route([[1, None, 1]], (0, 0), (0, 2), 1) is None\ns = [[0, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1]]\nassert cheapest_route(s, (0, 0), (2, 4), 3) == 9\nz = [[0, 0, 5, 0], [None, 0, 0, 0], [0, 0, None, 0]]\nassert cheapest_route(z, (0, 0), (0, 3), 0) == 0 and cheapest_route(z, (0, 0), (0, 3), 1) == 3 and cheapest_route(z, (0, 0), (0, 3), 9) == 5\nt = [[0, 1, 1], [0, None, 1], [0, 0, 1]]\nassert cheapest_route(t, (0, 0), (2, 2), 10) == 11\n"
+    },
+    {
+      "id": "pid",
+      "type": "python",
+      "prompt": "Write a class PID(kp, ki, kd, dt, low, high) for a discrete controller.\nstep(setpoint, measure) returns the command, limited to [low, high]. With e = setpoint - measure:\n- the proportional term is kp * e;\n- the integral is the sum of ki * e * dt, the present sample included;\n- the derivative acts on the measure, not on the error: -kd * (measure - previous measure) / dt, and it is 0 at the first call;\n- anti-windup by conditional integration: compute the command before limitation with the present sample in the integral. When this command is above high and e is positive, or below low and e is negative, the present sample is not kept in the integral and the command is computed without it. The result is then limited.\nreset() returns to the initial state.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "def near(a, b): return abs(a - b) < 1e-9\np = PID(2, 1, 0, .5, -100, 100); assert near(p.step(1, 0), 2.5) and near(p.step(1, 0), 3.0)\np = PID(0, 0, 1, .5, -100, 100); assert near(p.step(5, 1), 0) and near(p.step(50, 2), -2) and near(p.step(0, 2), 0)\np = PID(0, 1, 0, 1, 0, 3); r = [p.step(1, 0) for _ in range(6)]; assert all(near(a, b) for a, b in zip(r, [1, 2, 3, 3, 3, 3])), r\nassert near(p.step(0, 1), 2), 'windup'\np = PID(1, 1, 0, 1, -1, 1); assert near(p.step(5, 0), 1) and near(p.step(0, 0), 0)\np.step(0, 3); p.reset(); assert near(p.step(.25, 0), .5)\np = PID(1, 1, 0, 1, 0, 2); assert near(p.step(1.5, 0), 1.5), 'without the sample, then limited'\n"
+    },
+    {
+      "id": "csvread",
+      "type": "python",
+      "prompt": "Write parse_csv(text) that returns a list of rows, each a list of strings.\nFields are separated by commas, rows by \\n, \\r\\n or \\r. A field that starts with a double quote ends at the next single double quote; inside, \"\" stands for one double quote, and commas and line breaks are kept unchanged. A double quote in the middle of a field that does not start with one is an ordinary character. Spaces are kept. A final line break does not add a row; an empty line inside the text gives a row with one empty string. An empty text gives an empty list.\nRaise ValueError when a quoted field is not closed.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "def bad(x):\n    try: parse_csv(x)\n    except ValueError: return True\n    return False\nfor x, y in [('', []), ('a,b', [['a', 'b']]), ('a,b\\n', [['a', 'b']]), ('a\\r\\nb\\rc', [['a'], ['b'], ['c']]), ('a,', [['a', '']]), (',\\n', [['', '']]), ('a\\n\\nb', [['a'], [''], ['b']]),\n             ('\"a,b\",\"c\"\"d\"', [['a,b', 'c\"d']]), ('\"x\\r\\ny\",z', [['x\\r\\ny', 'z']]), ('a\"b,c', [['a\"b', 'c']]), (' a , b', [[' a ', ' b']]), ('\"\"', [['']]), ('\"\",\"\"\\n1,2', [['', ''], ['1', '2']]), ('\\n', [['']])]:\n    assert parse_csv(x) == y, (x, parse_csv(x))\nassert bad('\"a') and bad('a,\"b\"\"')\n"
+    },
+    {
+      "id": "intervals",
+      "type": "python",
+      "prompt": "Write assign_rooms(meetings) that gives a room to every meeting.\nmeetings: list of (start, end), integers, in any order. A room is free again at the exact end time of a meeting. Meetings are handled by increasing start time, and by position in the list when the start times are equal. Each one receives the lowest-numbered room that is free, rooms being numbered from 0.\nReturn the list of room numbers in the order of the input list. Raise ValueError when an end is not after its start.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "def bad(x):\n    try: assign_rooms(x)\n    except ValueError: return True\n    return False\nfor x, y in [([], []), ([(0, 5), (5, 6)], [0, 0]), ([(0, 10), (1, 3), (2, 4), (3, 5), (4, 6)], [0, 1, 2, 1, 2]), ([(5, 6), (0, 5), (1, 9)], [0, 0, 1]), ([(1, 2), (1, 3), (1, 4), (2, 3), (3, 4)], [0, 1, 2, 0, 0]), ([(0, 4), (0, 2), (0, 3), (3, 9), (3, 9)], [0, 1, 2, 1, 2])]:\n    assert list(assign_rooms(x)) == y, (x, assign_rooms(x))\nassert bad([(1, 1)]) and bad([(0, 2), (3, 1)])\nassert max(assign_rooms([(i, i + 3) for i in range(20000)])) == 2\n"
+    },
+    {
+      "id": "regexlite",
+      "type": "python",
+      "prompt": "Write full_match(pattern, text) that says whether the whole text matches the pattern. Do not use the re module.\nPattern elements: an ordinary character; . for any character; a class such as [abc], [a-z0-9] or [^a-z]; a backslash followed by a character, for that exact character. After an element, * means zero or more, + one or more, ? zero or one. In a class, a - between two characters is a range, a - in the last position is an ordinary character, and there are no escapes. The pattern is always valid. The function must stay fast on patterns such as a*a*a*a*a*a*b and return True or False.\n\nReturn the complete Python code in one ```python block. Use only the standard library, no input and no output, no example.",
+      "tests": "Y = [('', ''), ('abc', 'abc'), ('a.c', 'axc'), ('a*', ''), ('a*', 'aaaa'), ('a+b?', 'aa'), ('[a-c]+[0-9]?', 'abca7'), ('[^0-9]*', 'xyz'), ('a\\\\*b', 'a*b'), ('\\\\.+', '...'), ('.*x.*', 'aaxbb'), ('[a-]+', 'a-a'), ('a?a?aa', 'aa'), ('\\\\\\\\', '\\\\')]\nN = [('', 'a'), ('abc', 'ab'), ('a.c', 'ac'), ('a+', ''), ('a*b', 'aaa'), ('[^0-9]+', 'x1'), ('a\\\\*b', 'aab'), ('\\\\.', 'a'), ('[a-c]', 'd'), ('ab?', 'abb'), ('[a-]', 'b')]\nfor p, t in Y: assert full_match(p, t) is True, (p, t)\nfor p, t in N: assert full_match(p, t) is False, (p, t)\nassert full_match('a*' * 12 + 'b', 'a' * 60) is False and full_match('(a|b)', '(a|b)') is True\n"
+    }
+  ]
+}

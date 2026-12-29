@@ -1,0 +1,93 @@
+{
+  "folder": "C:\\LLM\\sandbox",
+  "container": "calculcanada.bench",
+  "memoryMiB": 2048,
+  "processes": 8,
+  "processors": [4, 5, 6, 7],
+  "belowNormalPriority": true,
+  "seconds": 120,
+  "outputKiB": 256,
+  "packages": ["numpy", "numpy.libs", "matplotlib", "mpl_toolkits", "kiwisolver", "PIL", "contourpy", "cycler", "dateutil", "six.py", "packaging", "pyparsing", "fontTools", "pytest", "_pytest", "pluggy", "iniconfig", "colorama"],
+  "libraryLeftOut": [
+    "site-packages",
+    "test",
+    "idlelib",
+    "ensurepip",
+    "tkinter",
+    "turtledemo",
+    "__pycache__"
+  ],
+  "tools": {
+    "go": {
+      "from": "C:\\LLM\\tools\\go-1.27.5\\go",
+      "proof": "bin\\go.exe",
+      "leaveOut": [
+        "test",
+        "doc",
+        "api",
+        "misc"
+      ],
+      "path": [
+        "{home}\\bin"
+      ],
+      "env": {
+        "GOROOT": "{home}",
+        "GOPATH": "{box}\\.go",
+        "GOCACHE": "{box}\\.gocache",
+        "GOTOOLCHAIN": "local",
+        "GOPROXY": "off",
+        "GOSUMDB": "off",
+        "GOTELEMETRY": "off",
+        "GODEBUG": "installgoroot=all",
+        "CGO_ENABLED": "0",
+        "GOFLAGS": "-p=4"
+      }
+    },
+    "rust": {
+      "from": "%USERPROFILE%\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc",
+      "proof": "bin\\cargo.exe",
+      "leaveOut": [
+        "share",
+        "*.pdb",
+        "rust-analyzer*",
+        "*miri*",
+        "rust-gdb*",
+        "rust-lldb*"
+      ],
+      "path": [
+        "{home}\\bin"
+      ],
+      "env": {
+        "LIB": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.50.35717\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\um\\x64",
+        "CARGO_HOME": "{box}\\.cargo-home",
+        "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.50.35717\\bin\\Hostx64\\x64\\link.exe",
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_BUILD_JOBS": "4",
+        "CARGO_INCREMENTAL": "0",
+        "CARGO_TERM_COLOR": "never"
+      }
+    },
+    "crates": {
+      "from": "C:\\LLM\\tools\\crates\\vendor",
+      "proof": "serde_json\\Cargo.toml"
+    },
+    "node": {
+      "from": "%ProgramFiles%\\nodejs",
+      "proof": "node.exe",
+      "only": [
+        "node.exe"
+      ],
+      "path": [
+        "{home}"
+      ],
+      "env": {
+        "NODE_DISABLE_COLORS": "1",
+        "NODE_OPTIONS": "--preserve-symlinks --preserve-symlinks-main --test-isolation=none"
+      }
+    }
+  },
+  "runFiles": {
+    ".cargo/config.toml": "[source.crates-io]\nreplace-with = \"private\"\n[source.private]\ndirectory = \"{folder}/crates\"\n"
+  },
+  "provenance": "processors, belowNormalPriority (owner, 2026-12-28): two of the 14 cores (logical processors 4 to 7 of the i9-13900H) and a low priority, after the computer froze during a parallel compilation; without these keys, no limit. Other limits chosen on 2026-12-27: the slowest test suite of the seven robot plans runs in less than 120 s, the limit of runtests.py. Packages: those of the robot planner, and pytest. tools (owner, 2026-12-27, robot planner in four languages): Go 1.27.5 from go.dev, checksum verified; Rust 1.99.1 already installed with rustup, linked with link.exe and the libraries of Visual Studio (its own rust-lld is refused in the container) and of the Windows SDK, which every container may read; serde_json 1.0.145 with its dependencies from crates.io, checksums in bench/robot-mixed/given/core/Cargo.lock; Node 24.11.1 already installed."
+}

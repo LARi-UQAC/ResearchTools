@@ -1,0 +1,44 @@
+{
+  "source": "..\\ResearchTools\\.claude\\skills\\aider-setup\\config\\context-budget.json",
+  "workloads": {
+    "plan-step": {
+      "inputTokens": [
+        "reserve/harness_overhead_tokens",
+        "repo_map_tokens",
+        "ceilings/conventions.md",
+        "ceilings/rules.md",
+        "ceilings/spec.md",
+        "ceilings/plan.md",
+        "ceilings/progress.md"
+      ],
+      "outputTokens": "ceilings/code_file_output"
+    },
+    "audit": {
+      "inputTokens": [
+        "reserve/harness_overhead_tokens",
+        "repo_map_tokens",
+        "ceilings/conventions.md",
+        "ceilings/rules.md",
+        "ceilings/spec.md",
+        "ceilings/plan.md",
+        "ceilings/progress.md",
+        "ceilings/code_file"
+      ],
+      "outputTokens": "ceilings/audit.md"
+    }
+  },
+  "window": {
+    "keyNames": [
+      "reserve/harness_overhead_tokens",
+      "repo_map_tokens",
+      "ceilings/conventions.md",
+      "ceilings/rules.md",
+      "ceilings/spec.md",
+      "ceilings/plan.md",
+      "ceilings/progress.md",
+      "ceilings/code_file",
+      "reserve/reply_tokens"
+    ]
+  },
+  "provenance": "Keys read in ResearchTools, never written. plan-step: what one plan step reads and writes. audit: the same reading plus one code file. window: everything plus the answer reserve."
+}

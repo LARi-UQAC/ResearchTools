@@ -1,0 +1,61 @@
+{
+  "reasoningEffort": "xhigh",
+  "maxTokens": 3000,
+  "finalSeparators": [
+    "to=user<\\|message\\|>",
+    "</think>"
+  ],
+  "tasks": [
+    {
+      "id": "pure-json",
+      "prompt": "Return only a JSON object, with no other text and no code fence, with keys \"city\" and \"country\" for the capital of Canada.",
+      "type": "json",
+      "expected": {
+        "city": "Ottawa",
+        "country": "Canada"
+      }
+    },
+    {
+      "id": "tank",
+      "prompt": "Pump A fills a tank in 6 hours, pump B in 4 hours, a leak empties it in 12 hours. All are active. Time to fill the tank, in hours? End with a line 'ANSWER: <number>'.",
+      "type": "regex",
+      "expected": "ANSWER:\\W*3(\\.0+)?\\b"
+    },
+    {
+      "id": "sort",
+      "prompt": "Sort these numbers in ascending order: 42, 7, 19, 3, 88, 21, 56. End with a line 'ANSWER: ' followed by the numbers separated by commas.",
+      "type": "regex",
+      "expected": "ANSWER:\\W*3,\\s*7,\\s*19,\\s*21,\\s*42,\\s*56,\\s*88"
+    },
+    {
+      "id": "code-trace",
+      "prompt": "What does this Python program print?\nx = [1, 2, 3]\ny = x\ny.append(4)\nz = x[:]\nz.append(5)\nprint(len(x), len(y), len(z))\nEnd with a line 'ANSWER: ' followed by the printed output.",
+      "type": "regex",
+      "expected": "ANSWER:\\W*4\\s+4\\s+5"
+    },
+    {
+      "id": "time-constant",
+      "prompt": "A first-order system has the transfer function G(s) = 10 / (2s + 5). Give its time constant in seconds. End with a line 'ANSWER: <number>'.",
+      "type": "regex",
+      "expected": "ANSWER:\\W*0[.,]4\\b"
+    },
+    {
+      "id": "logic",
+      "prompt": "Anne is taller than Bruno. Chloe is shorter than Bruno. David is taller than Anne. Who is the second tallest? End with a line 'ANSWER: <name>'.",
+      "type": "regex",
+      "expected": "ANSWER:\\W*Anne"
+    },
+    {
+      "id": "instruction",
+      "prompt": "Answer with exactly three words separated by hyphens, and nothing else: the three primary colours of light, in the order red, green, blue.",
+      "type": "regex",
+      "expected": "^\\s*[Rr]ed\\s*-\\s*[Gg]reen\\s*-\\s*[Bb]lue\\s*\\.?\\s*$"
+    },
+    {
+      "id": "arithmetic",
+      "prompt": "Compute 347 * 29 - 1258. End with a line 'ANSWER: <number>'.",
+      "type": "regex",
+      "expected": "ANSWER:\\W*8[ ,]?805\\b"
+    }
+  ]
+}

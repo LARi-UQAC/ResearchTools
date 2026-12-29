@@ -19,7 +19,7 @@
   "by_extension": {
     "value": {
       ".py": "hash", ".ps1": "hash", ".yml": "hash", ".yaml": "hash", ".sh": "hash", ".toml": "hash", ".pl": "hash",
-      ".md": "html", ".html": "html",
+      ".md": "html", ".html": "html", ".psm1": "hash", ".cs": "slash",
       ".go": "slash", ".js": "slash",
       ".css": "block",
       ".sql": "dashdash",
@@ -29,7 +29,7 @@
       ".awk": "hash", ".conf": "hash", ".example": "hash", ".modelfile": "hash",
       ".tex": "percent"
     },
-    "provenance": "specified: spec.md of Issue 137, 2026-12-17; the four hash extensions after .bat and .tex were added 2026-12-19 from the sweep dry run (12 unsupported files, owner agreed the same day), .tex for the project-plan templates that arrived with PR 141"
+    "provenance": "specified: spec.md of Issue 137, 2026-12-17; the four hash extensions after .bat and .tex were added 2026-12-19 from the sweep dry run (12 unsupported files, owner agreed the same day), .tex for the project-plan templates that arrived with PR 141; .psm1 and .cs added 2026-12-29 with the engine scripts (Issue 154)"
   },
   "by_name": {
     "value": {
@@ -47,17 +47,20 @@
       ".github/instructions/*.md",
       ".agents/skills/*/SKILL.md", ".github/agents/*.agent.md", ".github/copilot-instructions.md", ".continue/rules/researchtools.md",
       "AGENTS.md", ".claude/skills/AGENTS.md",
-      "**/*.mmd", ".claude/skills/work-ugs-audit/prompts/*.md"
+      "**/*.mmd", ".claude/skills/work-ugs-audit/prompts/*.md",
+      ".claude/skills/opt-local-vram-llm/scripts/engine/bench/**", ".claude/skills/opt-local-vram-llm/scripts/engine/Test/coding/**", ".claude/skills/opt-local-vram-llm/scripts/engine/Test/coding-hard/**", ".claude/skills/opt-local-vram-llm/scripts/engine/config/patches/**"
     ],
-    "provenance": "specified: spec.md of Issue 137 (files that cannot carry a comment, or that code reads as data), 2026-12-17; jpg, gif and json.example added 2026-12-19 from the sweep dry run, owner agreed for the images, json.example because a JSON template cannot hold a comment; the instruction files loaded at every session start (rules, CLAUDE.md files, the contract copied into the global file) and the generated copies of the rules were added 2026-12-19 because instruction_budget.py budgets their size and a five-line header would cost about 210 characters each, past four of the ceilings; the files install.ps1 generates and whose generated text drops the header (the Codex pointer skills, the Copilot stub agents, the master instruction files) were added 2026-12-19 after the first regeneration, since their sources carry the header and the generator rewrites them; the Mermaid sources and the prompt templates of work-ugs-audit were added 2026-12-19 after the full suite (the manual holds byte-identical copies of the diagrams, and the prompts are sent to a local model, which a licence header would pollute and a test forbids numbers in)"
+    "provenance": "specified: spec.md of Issue 137 (files that cannot carry a comment, or that code reads as data), 2026-12-17; jpg, gif and json.example added 2026-12-19 from the sweep dry run, owner agreed for the images, json.example because a JSON template cannot hold a comment; the instruction files loaded at every session start (rules, CLAUDE.md files, the contract copied into the global file) and the generated copies of the rules were added 2026-12-19 because instruction_budget.py budgets their size and a five-line header would cost about 210 characters each, past four of the ceilings; the files install.ps1 generates and whose generated text drops the header (the Codex pointer skills, the Copilot stub agents, the master instruction files) were added 2026-12-19 after the first regeneration, since their sources carry the header and the generator rewrites them; the Mermaid sources and the prompt templates of work-ugs-audit were added 2026-12-19 after the full suite (the manual holds byte-identical copies of the diagrams, and the prompts are sent to a local model, which a licence header would pollute and a test forbids numbers in); the tasks, given files and solutions of the coding bench were added 2026-12-29 (Issue 154) because they are sent to the measured models and a header would change the measured prompts, and the engine patches because engines.json pins their SHA-256"
   },
   "excluded": {
     "value": ["LICENSE"],
     "provenance": "specified: spec.md of Issue 137, the licence text is not given a header, 2026-12-17"
   },
   "third_party": {
-    "value": [],
-    "provenance": "specified: spec.md of Issue 137, empty until the sweep dry run lists a vendored file, 2026-12-17"
+    "value": [
+      {"glob": ".claude/skills/opt-local-vram-llm/scripts/engine/config/corpus/**", "identifier": "MIT"}
+    ],
+    "provenance": "specified: spec.md of Issue 137, empty until 2026-12-29; the corpus is C++ source of ik_llama.cpp, ggml and llama.cpp, given to the engines as a text to read, its MIT licence is beside it (Issue 154)"
   },
   "authors": {
     "value": {

@@ -1,0 +1,28 @@
+{
+  "note": "Written once from spec.md, the same for every model. weight: 3 correct result, 2 behaviour of the application, 1 quality of the code.",
+  "caps": { "doesNotStart": 50, "ownTestsFail": 80 },
+  "requirements": [
+    { "id": "grid", "weight": 3, "text": "The world has 64 x 64 cells read from config.json, the 3 x 3 obstacle is at the centre, and a cell outside the grid is refused with an error." },
+    { "id": "polar", "weight": 3, "text": "Polar coordinates use the outer corner of cell (0,0) as origin, the centre of a cell is at half a cell from its border, and there is no angle unwrapping." },
+    { "id": "theta", "weight": 3, "text": "The planner is a real Theta*: a node takes the parent of its parent when there is a line of sight, and only the waypoints are returned." },
+    { "id": "sight", "weight": 3, "text": "The line of sight refuses every segment that crosses an obstacle cell, including diagonals that pass between two cells." },
+    { "id": "ends", "weight": 3, "text": "A start or goal cell inside the obstacle is refused with an error, never moved silently." },
+    { "id": "trapezoid", "weight": 3, "text": "The velocity profile is a trapezoid: zero at both ends, flat top, and its integral is exactly the distance asked." },
+    { "id": "share", "weight": 3, "text": "The final time is the total of the whole path. Each segment gets a share proportional to its length and the shares add up to the total." },
+    { "id": "arc", "weight": 3, "text": "Between two waypoints r and angle each follow their own trapezoid, so the path is an arc in polar coordinates and not a straight line." },
+    { "id": "collision", "weight": 3, "text": "Each arc is sampled, every sample is tested against the obstacle, and a colliding arc is reported in the window and on stdout, never hidden." },
+    { "id": "signatures", "weight": 3, "text": "Every call between two modules of the project gives the arguments that the called function really needs, and uses configuration keys that exist in config.json." },
+    { "id": "map", "weight": 2, "text": "The map shows the obstacle in black, the planned path in green, the travelled path in red growing with the motion, and a new path replaces the old one." },
+    { "id": "robot", "weight": 2, "text": "The robot is a triangle inside one cell, turned along its motion, with the current r and angle written below it." },
+    { "id": "curves", "weight": 2, "text": "The velocity axes show three growing curves (dr/dt, d(angle)/dt and the Cartesian speed) with units and a legend." },
+    { "id": "speed", "weight": 2, "text": "The Cartesian speed is sqrt(rdot^2 + (r * angledot)^2)." },
+    { "id": "controls", "weight": 2, "text": "One row at the bottom holds Compute, Start, Stop, the elapsed time at 0.1 s, and the final time with 5 seconds by default." },
+    { "id": "stop", "weight": 2, "text": "Stop halts the motion and leaves the picture, Start continues from there, and Start before Compute does nothing." },
+    { "id": "input", "weight": 2, "text": "A final time that is not a positive number is announced in the window and changes nothing." },
+    { "id": "clock", "weight": 2, "text": "The simulated time does not depend on the speed of the computer." },
+    { "id": "resize", "weight": 1, "text": "Resizing the window keeps everything visible and the grid square." },
+    { "id": "config", "weight": 1, "text": "Sizes, colours, times and tolerances are read from config.json, not written in the code, and a missing key gives an error that names it." },
+    { "id": "libraries", "weight": 1, "text": "Only matplotlib and numpy are used besides the standard library." },
+    { "id": "headers", "weight": 1, "text": "Every function has a header with purpose, inputs, outputs, and errors when it raises." }
+  ]
+}

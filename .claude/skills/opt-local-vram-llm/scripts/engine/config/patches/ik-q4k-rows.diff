@@ -1,0 +1,90 @@
+diff --git a/ggml/src/ggml-cuda.cu b/ggml/src/ggml-cuda.cu
+index 7a32bf4..08d06f3 100644
+--- a/ggml/src/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda.cu
+@@ -6468,6 +6468,7 @@ GGML_CALL static bool ggml_backend_cuda_supports_op(ggml_backend_t backend, cons
+                     case GGML_TYPE_Q5_0:
+                     case GGML_TYPE_Q5_1:
+                     case GGML_TYPE_Q8_0:
++                    case GGML_TYPE_Q4_K:
+                     case GGML_TYPE_NVFP4_KS:
+                     case GGML_TYPE_F8_E4M3_KS:
+                     case GGML_TYPE_F8_E4M3_B128:
+diff --git a/ggml/src/ggml-cuda/getrows.cu b/ggml/src/ggml-cuda/getrows.cu
+index 0c10ba4..3480cb8 100644
+--- a/ggml/src/ggml-cuda/getrows.cu
++++ b/ggml/src/ggml-cuda/getrows.cu
+@@ -80,6 +80,63 @@ static __global__ void k_get_rows_float(
+     }
+ }
+ 
++// Local patch: rows stored in Q4_K. One thread per value, same formula as dequantize_block_q4_K in convert.cu.
++static __global__ void k_get_rows_q4_K(
++            const void * src0, const int32_t * src1, float * dst,
++            int64_t ne00, int64_t ne01, int64_t ne12, size_t s1, size_t s2, size_t s3,
++            size_t nb01, size_t nb02, size_t nb03, size_t s10, size_t s11, size_t s12) {
++
++    const int i00 = blockIdx.y*blockDim.x + threadIdx.x;
++    const int i10 = blockIdx.x;
++    const int i11 = blockIdx.z/ne12;
++    const int i12 = blockIdx.z%ne12;
++
++    if (i00 >= ne00) {
++        return;
++    }
++
++    const int i01 = src1[i10*s10 + i11*s11 + i12*s12];
++    float * dst_row = dst + i10*s1 + i11*s2 + i12*s3;
++
++    if (i01 < 0 || i01 >= ne01) {
++        dst_row[i00] = 0.0f;
++        return;
++    }
++
++    const block_q4_K * x = (const block_q4_K *)((const char *)src0 + i01*nb01 + i11*nb02 + i12*nb03) + i00/QK_K;
++
++    const int in = i00%QK_K;  // position in the block of 256
++    const int j  = in/32;     // group of 32 values with its own 6-bit scale and minimum
++    const uint8_t * sc = x->scales;
++
++    const int s = j < 4 ? (sc[j]     & 63) : ((sc[j + 4] & 0xF) | ((sc[j - 4] >> 6) << 4));
++    const int m = j < 4 ? (sc[j + 4] & 63) : ((sc[j + 4] >>  4) | ((sc[j]     >> 6) << 4));
++
++    // each 32 bytes hold two groups: the first in the low halves, the second in the high halves
++    const uint8_t b = x->qs[32*(j/2) + in%32];
++    const int     q = j%2 == 0 ? (b & 0xF) : (b >> 4);
++
++    dst_row[i00] = (float)__low2half(x->dm)*s*q - (float)__high2half(x->dm)*m;
++}
++
++static void get_rows_cuda_q4_K(const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst,
++                               const void * src0_dd, const int32_t * src1_dd, float * dst_dd, cudaStream_t stream) {
++
++    GGML_TENSOR_BINARY_OP_LOCALS
++
++    GGML_ASSERT(ne00 % QK_K == 0);
++    GGML_ASSERT(ne11*ne12 < 65536);
++
++    const dim3 block_dims(CUDA_GET_ROWS_BLOCK_SIZE, 1, 1);
++    const dim3 block_nums(ne10, (ne00 + CUDA_GET_ROWS_BLOCK_SIZE - 1) / CUDA_GET_ROWS_BLOCK_SIZE, ne11*ne12);
++
++    k_get_rows_q4_K<<<block_nums, block_dims, 0, stream>>>(
++            src0_dd, src1_dd, dst_dd, ne00, ne01, ne12,
++            nb1/ggml_element_size(dst), nb2/ggml_element_size(dst), nb3/ggml_element_size(dst),
++            nb01, nb02, nb03,
++            nb10/ggml_element_size(src1), nb11/ggml_element_size(src1), nb12/ggml_element_size(src1));
++}
++
+ template<int qk, int qr, dequantize_kernel_t dq>
+ static void get_rows_cuda(const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst,
+                             const void * src0_dd, const int32_t * src1_dd, float * dst_dd, cudaStream_t stream) {
+@@ -272,6 +329,9 @@ void ggml_cuda_op_get_rows(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+         case GGML_TYPE_Q8_0:
+             get_rows_cuda<QK8_0, QR8_0, dequantize_q8_0>(src0, src1, dst, src0_d, src1_i32, dst_d, stream);
+             break;
++        case GGML_TYPE_Q4_K:
++            get_rows_cuda_q4_K(src0, src1, dst, src0_d, src1_i32, dst_d, stream);
++            break;
+         case GGML_TYPE_NVFP4_KS:
+             get_rows_cuda<QK_NVFP4/4, QR_NVFP4, dequantize_nvfp4_ks>(src0, src1, dst, src0_d, src1_i32, dst_d, stream);
+             break;

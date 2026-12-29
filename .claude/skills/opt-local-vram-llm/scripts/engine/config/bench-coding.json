@@ -1,0 +1,37 @@
+{
+  "port": 8090,
+  "maxUsedVramMiB": 600,
+  "loadTimeoutS": 240,
+  "stopTimeoutS": 60,
+  "maxTemperatureC": 65,
+  "history": "results/bench/benchmark-history.jsonl",
+  "audits": "results/bench/audits.jsonl",
+  "levels": {
+    "quick": { "role": "ten small programs with hidden unit tests", "test": "codetest.py", "table": "coding", "options": ["--effort", "off"], "seeds": [1, 2, 3], "checks": 10, "rowsPerSeed": 10, "testTimeoutS": 1800 },
+    "hard": { "role": "ten harder engineering tasks with hidden unit tests", "test": "codetest.py", "table": "coding", "options": ["--effort", "off", "--file", "coding-hard.json"], "seeds": [1, 2, 3], "checks": 10, "rowsPerSeed": 10, "testTimeoutS": 3600 },
+    "full": { "role": "robot planner in Rust, Go, TypeScript and Python, seven plans written with Aider, 31 hidden checks", "test": "projecttest.py", "table": "project", "options": ["--effort", "off", "--task", "robot-mixed", "--minutes", "50"], "seeds": [1], "minSpread": 4, "checks": 31, "rowsPerSeed": 1, "testTimeoutS": 3600,
+              "audit": { "options": ["--effort", "off", "--readings", "3", "--task", "robot-mixed"], "testTimeoutS": 1200 } }
+  },
+  "engines": {
+    "strata": { "server": "llmserve.py", "installed": "by the profile" },
+    "llama.cpp": { "server": "llamaserve.py", "name": "llama" },
+    "ik_llama.cpp": { "server": "llamaserve.py", "name": "ik" },
+    "ollama": { "server": "llamaserve.py", "name": "ollama" }
+  },
+  "models": {
+    "muse-glimmer-1.5": {
+      "llama.cpp": ["--drafts", "15"],
+      "ik_llama.cpp": ["--drafts", "0"],
+      "ollama": ["--drafts", "0", "--ram", "26000", "--tag", "muse-glimmer-1.5:latest"]
+    },
+    "qwen4": {
+      "llama.cpp": ["--drafts", "2"],
+      "ik_llama.cpp": ["--drafts", "2", "--args=-b 256 -ub 256"],
+      "ollama": ["--drafts", "0", "--ram", "26000", "--tag", "qwen4:35b-a3b-q4_K_M"]
+    },
+    "swift-qwen4": {
+      "llama.cpp": ["--drafts", "4"]
+    }
+  },
+  "provenance": "Drafts and options of each engine: best of the comparison of 2026-12-27 (improve.md, 2.3). Swift Qwen4 is not installed in Ollama, and ik_llama.cpp was stopped by the memory guard with it (11 GB of RAM). Strata uses the settings kept by Optimize-Gateway.ps1. Seeds, limits: those of the final campaign. Level full: one run and one hour at most (50 minutes of writing, then the program is scored as it is), so that a new model costs minutes and not days (owner, 2026-12-27). minSpread: one run has no spread, so models within 4 checks of 31 share the place; chosen, not measured. RAM of Ollama: it keeps a copy of the model, allowed for this engine only, during its test."
+}

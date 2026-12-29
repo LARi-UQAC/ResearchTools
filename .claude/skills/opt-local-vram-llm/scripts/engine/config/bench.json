@@ -1,0 +1,43 @@
+{
+  "seed": 42,
+  "promptDate": "2026-12-27",
+  "promptDateProvenance": "Date of the reference measures. The chat template of Glimmer writes the date in the prompt: measured on 2026-12-28, one day later gives other texts and 150 tok/s instead of 177 on the same 30 programs, with the same time per pass.",
+  "repetitions": 2,
+  "maxTokens": 512,
+  "reasoningEffort": "xhigh",
+  "gainMin": 0.05,
+  "sensorMs": 500,
+  "loadTimeoutS": 420,
+  "requestTimeoutS": 600,
+  "draftTokenLevels": [
+    2,
+    3,
+    4,
+    6,
+    8
+  ],
+  "mtpTokenLevels": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "longGenerationTokens": 8000,
+  "longGenerationMin": 1500,
+  "longGenerationPattern": "fn\\s+main",
+  "minQualityRate": 0.75,
+  "prompts": [
+    {
+      "id": "code",
+      "text": "Code the solution of the Rubik's cube in Rust. Choose the algorithm that seems best to you and write the complete program."
+    },
+    {
+      "id": "explanation",
+      "text": "Explain in three paragraphs the difference between PID control and model predictive control for a robot arm, with their advantages and their limits."
+    },
+    {
+      "id": "reasoning",
+      "text": "A tank is filled by pump A in 6 hours and by pump B in 4 hours, while a leak empties it in 12 hours. How long does it take to fill the tank with both pumps running and the leak open? Explain each step."
+    }
+  ]
+}

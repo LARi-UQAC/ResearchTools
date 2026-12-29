@@ -1,0 +1,13 @@
+{
+  "grid": { "cols": 64, "rows": 64, "cell_size": 1.0 },
+  "obstacle": { "center_cols": 3, "center_rows": 3 },
+  "start": { "cell": [1, 1] },
+  "goal": { "cell": [62, 62] },
+  "time": { "default_final_s": 5.0, "clock_resolution_s": 0.1 },
+  "profile": { "accel_fraction": 0.25 },
+  "arc": { "samples_per_segment": 64 },
+  "colors": { "path": "green", "trail": "red", "obstacle": "black", "robot": "blue", "grid": "lightgray", "text": "black", "r_dot": "teal", "angle_dot": "orange", "speed": "purple" },
+  "service": { "host": "127.0.0.1", "port": 8750, "tick_s": 0.05, "core_program": "core/target/release/robot_core.exe", "core_timeout_s": 10, "viewer_buffer": 512, "max_body_bytes": 4096, "record_file": "runs/last.json" },
+  "view": { "margin_px": 40, "range_margin": 0.05 },
+  "report": { "tolerance": 1e-6 }
+}

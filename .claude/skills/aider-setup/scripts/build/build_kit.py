@@ -280,7 +280,7 @@ SOURCES = []
 
 
 def copy(src: pathlib.Path, rel: str) -> None:
-    write(rel, src.read_text(encoding="utf-8", newline=""))
+    write(rel, kit_provenance.without_header(rel, src.read_text(encoding="utf-8", newline="")))
     try:
         SOURCES.append((src.resolve().relative_to(REPO_ROOT.resolve()).as_posix(), rel))
     except ValueError:

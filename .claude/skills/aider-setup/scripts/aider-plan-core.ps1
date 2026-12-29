@@ -294,7 +294,15 @@ function Get-PlanText([string]$planPath) {
             }
         }
     }
-    return $text
+    return (Remove-LicenceHeader $text)
+}
+
+# The plans and the spec of a kit project are in no repository: their licence comment protects nothing and costs
+# tokens. plan_clean.py removes it from the files; this protects the reviewer when nobody ran it. Same pattern as
+# LICENCE_HEADER of plan_clean.py: the first comment only, and only the licence. Never called on code.
+function Remove-LicenceHeader([string]$text) {
+    return [regex]::Replace($text,
+        '(?s)\A(\s*(?:#[^\n]*\n\s*)?)<!--(?:(?!-->).)*?SPDX-License-Identifier(?:(?!-->).)*-->\s*', '$1')
 }
 
 function Get-PathsInText([string]$text) {

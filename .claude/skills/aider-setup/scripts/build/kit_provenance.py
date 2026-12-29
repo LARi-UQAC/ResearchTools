@@ -27,8 +27,37 @@ import sys
 
 import kit_manifest
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import plan_clean  # noqa: E402
+
 PROVENANCE_NAME = "provenance.json"
 SCHEMA = 1
+# Documents of the kit that a model reads at each call. provenance.json keeps their licence.
+MODEL_DOCUMENTS = ("config/conventions.md", "config/rules.md", "config/skills/",
+                   "examples/robot-planner-plans/")
+
+
+def without_header(rel: str, text: str) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Remove the licence comment of a document the local models read, and of no other file.
+
+    Inputs:
+        rel (str): the kit-relative path, forward slashes.
+        text (str): the content of the source.
+
+    Outputs:
+        str: the content to ship; a front matter stays, code is never changed.
+    --------------------------------------------------------------------------
+    """
+    if not (rel.endswith(".md") and rel.startswith(MODEL_DOCUMENTS)):
+        return text
+    body = plan_clean.strip_front_matter(text)
+    if body == text:
+        return plan_clean.strip_licence_header(text)
+    clean = plan_clean.strip_licence_header(body)
+    return text if clean == body else text.replace("\r\n", "\n").replace(body, clean)
 
 
 def _tool(repo_root: pathlib.Path):

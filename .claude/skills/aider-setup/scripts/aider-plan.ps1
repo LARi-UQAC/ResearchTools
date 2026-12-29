@@ -758,7 +758,7 @@ function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$l
         $body = Get-Content -LiteralPath $f -Raw -Encoding UTF8
         $sourceBlock += "`n`n----- $rel -----`n$body"
     }
-    $specBody = Get-Content -LiteralPath $spec -Raw -Encoding UTF8
+    $specBody = Remove-LicenceHeader (Get-Content -LiteralPath $spec -Raw -Encoding UTF8)
     $planBlock = Get-AuditPlanBlock $plansDir $planName
 
     $auditSkillBlock = ""

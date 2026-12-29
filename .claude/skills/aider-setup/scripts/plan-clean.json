@@ -1,6 +1,7 @@
 {
   "_comment": "Rules of plan_clean.py, data per R6. Provenance of every rule: written 2026-11-12 after the spec and plans of a night project were found to carry the owner, decision numbers, rule numbers, dates and process notes, which the small local writer model reads as facts about its own world. The detect list is the same pattern the aider-setup manual and local-coder give for a hand check.",
   "strip_front_matter": true,
+  "strip_licence_header": true,
   "substitutions": [
     {
       "name": "rule number in parentheses",

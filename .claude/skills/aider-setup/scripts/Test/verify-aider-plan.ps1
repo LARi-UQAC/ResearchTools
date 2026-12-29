@@ -80,7 +80,7 @@ if (-not (Test-Path -LiteralPath $core)) {
 if (-not (Test-Path -LiteralPath $core)) { throw "aider-plan-core.ps1 not found: $core" }
 . $core
 
-foreach ($required in @("Get-RunRecordDir", "Initialize-RunRecord", "Update-RunRecord", "Get-BlockReport", "Convert-TestLogToUtf8Bom", "Get-LogText", "Get-PlanReads", "Get-PathsInText", "Get-PlanText", "Get-AuditPlanBlock", "Get-ReopenReport", "Get-QualityPrompt", "Get-QualityScore", "Format-QualityReport", "Get-TestCounts", "Get-TestInterpreter", "Get-MarkCounts", "Get-KitConfigDir", "Resolve-ConfigPath", "Restart-WatchdogIfEnded")) {
+foreach ($required in @("Get-RunRecordDir", "Initialize-RunRecord", "Update-RunRecord", "Get-BlockReport", "Convert-TestLogToUtf8Bom", "Get-LogText", "Get-PlanReads", "Get-PathsInText", "Get-PlanText", "Remove-LicenceHeader", "Get-AuditPlanBlock", "Get-ReopenReport", "Get-QualityPrompt", "Get-QualityScore", "Format-QualityReport", "Get-TestCounts", "Get-TestInterpreter", "Get-MarkCounts", "Get-KitConfigDir", "Resolve-ConfigPath", "Restart-WatchdogIfEnded")) {
     if (-not (Get-Command $required -CommandType Function -ErrorAction SilentlyContinue)) {
         throw "$required is not defined by aider-plan-core.ps1"
     }
@@ -610,6 +610,21 @@ Set-Content -LiteralPath (Join-Path $auditDir "audit.md") -Encoding UTF8 -Value 
 Check "the audit message carries the plan's text, without its front matter" {
     $b = Get-AuditPlanBlock $auditDir "plan1.md"
     ($b -match 'THE PLAN THIS CODE IMPLEMENTS') -and ($b -match 'Build the world function') -and ($b -notmatch 'executor: aider')
+}
+
+$licence = "<!--`r`nSPDX-License-Identifier: X`r`n-->`r`n`r`n"
+Set-Content -LiteralPath (Join-Path $auditDir "plan3.md") -Encoding UTF8 -Value ("---`nexecutor: aider`n---`n" + $licence + "# Plan 3`n")
+Check "a licence comment at the top of a plan or a spec is not sent to the reviewer" {
+    ((Get-AuditPlanBlock $auditDir "plan3.md") -notmatch 'SPDX') -and
+    ((Remove-LicenceHeader ($licence + "# Spec")) -eq "# Spec") -and
+    ((Remove-LicenceHeader ("# Spec`n" + $licence + "Text")) -eq "# Spec`nText")
+}
+Check "NEGATIVE CONTROL: another comment, or code that carries its header, is sent as it is" {
+    $kept = @("<!-- keep the order -->`n# Plan", "# SPDX-License-Identifier: X`nx = 1", "# Plan`n`nText`n$licence")
+    @($kept | Where-Object { (Remove-LicenceHeader $_) -ne $_ }).Count -eq 0
+}
+Check "the driver removes it from the spec it puts in the review message" {
+    (Get-Content -LiteralPath $driver -Raw -Encoding UTF8) -match '\$specBody = Remove-LicenceHeader '
 }
 
 Check "NEGATIVE CONTROL: a plan that is not there gives no block, and no error" {

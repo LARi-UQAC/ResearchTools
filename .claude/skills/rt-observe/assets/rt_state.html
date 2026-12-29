@@ -3765,7 +3765,8 @@ function renderBoard(next, section) {
   choiceButtons(section, task, tick).forEach(function (state) {
     var entry = state.id && actionById(state.id);
     if (!entry) {
-      reasons.push(state.text + ": " + (state.why || "restart the dashboard to offer it"));
+      reasons.push(state.text + ": " + (state.why || (ACTIONS.list.length
+        ? "restart the dashboard to offer it" : "loading")));
       return;
     }
     var button = el("button", "btn", state.text);

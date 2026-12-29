@@ -56,6 +56,19 @@ class ProvenanceFixture(unittest.TestCase):
         return kit_provenance.write_provenance(self.out, self.sources, self.declared, self.repo)
 
 
+class TestDocumentsWithoutHeader(unittest.TestCase):
+    """A document a model reads leaves the build without its header; code keeps it."""
+
+    def test_only_the_documents_of_the_models_lose_the_header(self):
+        comment = "<!--\nSPDX-License-Identifier: X\n-->\n\n"
+        for rel in ("config/conventions.md", "config/rules.md", "config/skills/a/SKILL.md",
+                    "examples/robot-planner-plans/plan1.md"):
+            self.assertEqual("# T\n", kit_provenance.without_header(rel, comment + "# T\n"), rel)
+        for rel, text in (("bin/a.py", "# SPDX-License-Identifier: X\nx = 1\n"),
+                          ("MANUAL.md", comment + "# T\n"), ("config/skills.json", "{}")):
+            self.assertEqual(text, kit_provenance.without_header(rel, text), rel)
+
+
 class TestWriteProvenance(ProvenanceFixture):
     """The file, its declaration and its content."""
 

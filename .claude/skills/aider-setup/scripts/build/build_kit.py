@@ -443,6 +443,14 @@ _REQUIRED_SCRIPTS = [
     # (source under ~/.local/bin, destination in the kit, why it has to travel)
     ("aider-plan-core.ps1", "bin/aider-plan-core.ps1",
      "the driver dot-sources it and exits 2 without it"),
+    ("aider-speed.ps1", "bin/aider-speed.ps1",
+     "the driver loads it at every start; its options stay off until the budget file names them"),
+    ("aider-attempts.ps1", "bin/aider-attempts.ps1",
+     "the driver loads it at every start; it holds the extra fix sessions and the scope of the audit"),
+    ("aider-keep-loaded.ps1", "bin/aider-keep-loaded.ps1",
+     "the driver loads it when the budget file keeps both models on the card"),
+    ("aider-fast/sitecustomize.py", "bin/aider-fast/sitecustomize.py",
+     "the speed options act through it, and an option without it stops the run"),
     # The GPU probe: measured which (model x context) actually puts layers on the
     # card. Shipped 2026-09-03. Until then it carried 98 offline tests and not one
     # reached a student, while the manual told them to re-measure their own

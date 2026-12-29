@@ -87,6 +87,11 @@ $targets = @(
     # driver resolves it through $PSScriptRoot and exits 2 by name when it is not
     # beside it: install one without the other and every run refuses.
     @{ src = "bin\aider-plan-core.ps1";    dst = (Join-Path $binDir "aider-plan-core.ps1") },
+    # The other parts the driver loads from beside itself (2026-12-27): same reason, same refusal.
+    @{ src = "bin\aider-speed.ps1";        dst = (Join-Path $binDir "aider-speed.ps1") },
+    @{ src = "bin\aider-attempts.ps1";     dst = (Join-Path $binDir "aider-attempts.ps1") },
+    @{ src = "bin\aider-keep-loaded.ps1";  dst = (Join-Path $binDir "aider-keep-loaded.ps1") },
+    @{ src = "bin\aider-fast\sitecustomize.py"; dst = (Join-Path $binDir "aider-fast\sitecustomize.py") },
     @{ src = "bin\aider-rules-check.py";   dst = (Join-Path $binDir "aider-rules-check.py") },
     @{ src = "bin\plan_clean.py";          dst = (Join-Path $binDir "plan_clean.py") },
     @{ src = "bin\plan-clean.json";        dst = (Join-Path $binDir "plan-clean.json") },

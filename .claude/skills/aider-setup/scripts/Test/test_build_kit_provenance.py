@@ -17,6 +17,7 @@ declared kit file with no entry is impossible. Does not prove: the whole build.
 """
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -54,6 +55,31 @@ class ProvenanceFixture(unittest.TestCase):
 
     def write(self):
         return kit_provenance.write_provenance(self.out, self.sources, self.declared, self.repo)
+
+
+class TestDriverPartsShipped(unittest.TestCase):
+    """Every file the driver loads from beside itself is in the kit and in its installer."""
+
+    SCRIPTS = REPO / ".claude" / "skills" / "aider-setup" / "scripts"
+
+    def parts(self):
+        """The names the driver and its loaded parts join to their own folder, watchdog program apart."""
+        found = set()
+        for name in ("aider-plan.ps1", "aider-speed.ps1", "aider-attempts.ps1", "aider-keep-loaded.ps1"):
+            text = (self.SCRIPTS / name).read_text(encoding="utf-8")
+            found |= set(re.findall(r'Join-Path \$PSScriptRoot "([^"]+)"', text))
+        return {("aider-fast/sitecustomize.py" if n == "aider-fast" else n) for n in found}
+
+    def missing_from(self, script, separator):
+        text = (self.SCRIPTS / "build" / script).read_text(encoding="utf-8")
+        return sorted(n for n in self.parts() if '"bin%s%s"' % (separator, n.replace("/", separator)) not in text)
+
+    def test_the_build_ships_every_part_the_driver_loads(self):
+        self.assertIn("aider-speed.ps1", self.parts())
+        self.assertEqual(self.missing_from("build_kit.py", "/"), [])
+
+    def test_the_installer_writes_every_part_the_driver_loads(self):
+        self.assertEqual(self.missing_from("patch_setup.py", "\\"), [])
 
 
 class TestDocumentsWithoutHeader(unittest.TestCase):

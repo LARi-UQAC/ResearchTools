@@ -11,8 +11,11 @@
 #>
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-Import-Module (Join-Path $PSScriptRoot '..\lib\LlmTools.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot '..\lib\LlmBench.psm1') -Force
+$engine = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\.claude\skills\opt-local-vram-llm\scripts\engine'))
+$own = $env:RT_ENGINE_HOME; $env:RT_ENGINE_HOME = Join-Path ([IO.Path]::GetTempPath()) ('engine-home-' + [guid]::NewGuid().ToString('N'))   # data folder of the tests, with the example machine file
+$null = New-Item -ItemType Directory -Path "$env:RT_ENGINE_HOME\config"; Copy-Item "$engine\config\machine.example.json" "$env:RT_ENGINE_HOME\config\machine.json"
+Import-Module (Join-Path $engine 'lib\LlmTools.psm1') -Force
+Import-Module (Join-Path $engine 'lib\LlmBench.psm1') -Force
 $script:failures = 0; $script:total = 0
 function Test-Case([string]$Name, [scriptblock]$Block) {
     $script:total++
@@ -136,7 +139,7 @@ try {
     } finally { $listen.Stop(); $ps.Stop() }
 
     # --- Phases
-    $marks = (Read-LlmJson (Join-Path $PSScriptRoot '..\config\comparison.json')).phases
+    $marks = (Read-LlmJson (Join-Path $engine 'config\comparison.json')).phases
     Test-Case 'phases: Glimmer marks, code between fences, text around' { $x = Get-BenchPieces @(' to=self<|message|>', 'hm ```', '<|start|>assistant to=user<|message|>', "See:`n", '```rust', "`nfn main`n", '```', "`nDone") 'assistant' $marks; ($x.names -join ' ') -eq 'thinking thinking thinking text code code code text' -and $x.thinkingDone -and $x.codeDone }
     Test-Case 'phases: thinking opened by the prompt, never closed' { $x = Get-BenchPieces @('hm', 'hm') "assistant`n<think>`n" $marks; ($x.names -join ' ') -eq 'thinking thinking' -and -not $x.thinkingDone }
     Test-Case 'phases: no thinking, code cut before its end' { $x = Get-BenchPieces @("Hi`n", '```', 'x = 1') 'assistant' $marks; ($x.names -join ' ') -eq 'text code code' -and -not $x.codeDone }
@@ -180,7 +183,7 @@ try {
     Test-Case 'best: an out-of-limit trial is never chosen' { (Select-BenchBest $res 'm').stepTimeS.mean -eq 90 }
 
     # --- Thermal guard: a fake sensor replaces nvidia-smi, a ping stands for the engine
-    $guard = Join-Path $PSScriptRoot '..\lib\Thermal-Guard.ps1'
+    $guard = Join-Path $engine 'lib\Thermal-Guard.ps1'
     $attempt = {
         param($Reading, $Silent, $Life)
         $v = Start-Process ping.exe -ArgumentList "-n $Life 127.0.0.1" -WindowStyle Hidden -PassThru; [void]$v.Handle; $f = Join-Path $tmp "$([guid]::NewGuid()).json"
@@ -194,6 +197,6 @@ try {
     Test-Case 'guard: an isolated value does not stop the engine' { $x = & $attempt 'echo 70& echo 50& echo 70& echo 50& ping -n 8 127.0.0.1 >nul' 30 3; $x.code -eq 0 -and $null -eq $x.report }
     Test-Case 'guard: silent sensor, engine stopped' { $x = & $attempt 'echo 50& ping -n 20 127.0.0.1 >nul' 1 30; $x.code -eq 3 -and $x.report.reason -match 'silent' }
     Test-Throw 'guard: limit above the vendor limit refused' { Start-LlmGuard -ProcessId 1 -Machine ([pscustomobject]@{ maxTemperatureC = 90; vendorMaxTemperatureC = 82 }) } 'vendor'
-} finally { Remove-Item -LiteralPath $tmp -Recurse -Force }
+} finally { Remove-Item -LiteralPath $tmp, $env:RT_ENGINE_HOME -Recurse -Force; $env:RT_ENGINE_HOME = $own }
 Write-Host "`n$($script:total - $script:failures) passed out of $($script:total)"
 exit $(if ($script:failures) { 1 } else { 0 })

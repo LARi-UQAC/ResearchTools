@@ -11,7 +11,10 @@
 #>
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-Import-Module (Join-Path $PSScriptRoot '..\lib\LlmTools.psm1') -Force
+$engine = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\.claude\skills\opt-local-vram-llm\scripts\engine'))
+$own = $env:RT_ENGINE_HOME; $env:RT_ENGINE_HOME = Join-Path ([IO.Path]::GetTempPath()) ('engine-home-' + [guid]::NewGuid().ToString('N'))   # data folder of the tests, with the example machine file
+$null = New-Item -ItemType Directory -Path "$env:RT_ENGINE_HOME\config"; Copy-Item "$engine\config\machine.example.json" "$env:RT_ENGINE_HOME\config\machine.json"
+Import-Module (Join-Path $engine 'lib\LlmTools.psm1') -Force
 $script:failures = 0; $script:total = 0
 
 function Test-Case([string]$Name, [scriptblock]$Block) {
@@ -106,7 +109,7 @@ try {
     Test-Case 'quality: wrong or invalid JSON refused' { -not (Test-LlmAnswer $tj '{"a":2}') -and -not (Test-LlmAnswer $tj 'hello') }
     Test-Case 'quality: correct regex accepted, empty answer refused' { (Test-LlmAnswer $tr 'Total : **42**') -and -not (Test-LlmAnswer $tr '') }
     $cc = (Get-LlmConfig).Coding; $code = { param($Id, $Body) Test-LlmCode $cc (@($cc.tasks | Where-Object { $_.id -eq $Id })[0]) $Body }; $f = '```'
-    foreach ($t in $cc.tasks) { $ref = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "coding\$($t.id).py")); Test-Case "coding: the reference solution passes the hidden tests of '$($t.id)'" { $v = & $code $t.id "Here it is.`n${f}python`n$ref$f`nDone."; if (-not $v.passed) { throw $v.reason }; $true } }
+    foreach ($t in $cc.tasks) { $ref = [IO.File]::ReadAllText((Join-Path $engine "Test\coding\$($t.id).py")); Test-Case "coding: the reference solution passes the hidden tests of '$($t.id)'" { $v = & $code $t.id "Here it is.`n${f}python`n$ref$f`nDone."; if (-not $v.passed) { throw $v.reason }; $true } }
     Test-Case 'coding: wrong code, no code and truncated code refused' { (& $code 'calc' "${f}python`ndef evaluate(t): return 1.0`n$f").reason -match 'WRONG' -and (& $code 'calc' 'I cannot').reason -match 'NO CODE' -and (& $code 'calc' "${f}python`ndef evaluate(t):").reason -match 'TRUNCATED' }
     Test-Case 'coding: access to the computer refused' { foreach ($x in 'import os', 'import collections; collections._sys', 'open("x")', '().__class__') { if ((& $code 'calc' "${f}python`n$x`n$f").reason -notmatch 'REFUSED') { throw $x } }; $true }
     Test-Case 'coding: endless program stopped' { $q = $cc | ConvertTo-Json -Depth 6 | ConvertFrom-Json; $q.timeoutS = 2; (Test-LlmCode $q $q.tasks[0] "${f}python`nwhile True: pass`n$f").reason -match 'TIMEOUT' }
@@ -122,6 +125,6 @@ try {
     '{ "models": { "w": { "kept": 16384 } } }' | Set-Content -LiteralPath (Join-Path $tmp 'window.json')
     '{ "source": "SRC", "rungs": [8192, 16384], "workloads": { "plan-step": { "inputTokens": ["models/w/kept"], "inputShare": 0.25, "outputTokens": "models/w/kept", "outputShare": 0.25 } }, "window": { "keyNames": ["models/w/kept"] } }'.Replace('SRC', (Join-Path $tmp 'window.json').Replace('\', '\\')) | Set-Content -LiteralPath (Join-Path $tmp 'budget-w.json')
     Test-Case 'budget: a part of the window, with its own rungs' { $b = Get-LlmBudget (Join-Path $tmp 'budget-w.json'); $b.workloads[0].inputTokens -eq 4096 -and $b.workloads[0].outputTokens -eq 4096 -and $b.context -eq 16384 }
-} finally { Remove-Item -LiteralPath $tmp -Recurse -Force }
+} finally { Remove-Item -LiteralPath $tmp, $env:RT_ENGINE_HOME -Recurse -Force; $env:RT_ENGINE_HOME = $own }
 Write-Host "`n$($script:total - $script:failures) passed out of $($script:total)"
 exit [int]($script:failures -gt 0)

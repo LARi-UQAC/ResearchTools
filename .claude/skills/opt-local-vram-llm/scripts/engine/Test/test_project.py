@@ -94,7 +94,7 @@ class FullLevelTest(unittest.TestCase):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix='project-test-')); self.addCleanup(sandbox.remove, self.t)
         shutil.copytree(ROOT / 'gateway', self.t / 'gateway', ignore=shutil.ignore_patterns('__pycache__')); (self.t / 'gateway/llmserve.py').write_text(FAKE); (self.t / 'config').mkdir()
         c = json.loads((ROOT / 'config/sandbox.json').read_text(encoding='utf-8').replace('%RT_ENGINE_HOME%', json.dumps(os.environ['RT_ENGINE_HOME'])[1:-1])); (self.t / 'config/sandbox.json').write_text(json.dumps(c)); enginefixture.project(self, self.t)   # the installed protection, results in the copy
-        for f in ('tuning.json', 'engines.json'): shutil.copy(ROOT / 'config' / f, self.t / 'config')
+        for f in ('tuning.json', 'engines.json', 'bench.json'): shutil.copy(ROOT / 'config' / f, self.t / 'config')
         for f in ('conventions.md', 'rules.md', 'aider.conf.yml'): (self.t / 'aider-setup/config').mkdir(parents=True, exist_ok=True); shutil.copy(KIT / 'config' / f, self.t / 'aider-setup/config')
         shutil.copytree(KIT / 'scripts/aider-fast', self.t / 'aider-setup/scripts/aider-fast', ignore=shutil.ignore_patterns('__pycache__'))
         b = self.t / 'bench/robot'; (b / 'plans').mkdir(parents=True); shutil.copy(ROOT / 'bench/robot/start.py', b); (b / 'accept.py').write_text(CHECKS)

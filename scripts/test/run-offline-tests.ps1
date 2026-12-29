@@ -77,6 +77,9 @@ $ErrorActionPreference = "Stop"
 $RepoRoot  = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $StampPath = Join-Path $RepoRoot ".rt-green.json"
 
+# The settings chosen in rt-dashboard on this computer are not those of the tests (R21): the suites run as on a clone without the fast engines.
+$env:RT_ENGINE_HOME = ""
+
 function Write-Line([string]$text, [string]$colour = "Gray") {
     if (-not $Quiet) { Write-Host $text -ForegroundColor $colour }
 }

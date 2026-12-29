@@ -10,10 +10,14 @@
     Works in a temporary copy. Exit: 0 when all checks pass, 1 otherwise.
 #>
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\.claude\skills\opt-local-vram-llm\scripts\engine'))
+. (Join-Path $PSScriptRoot '..\lib\rt-venv.ps1')
+$found = Resolve-RtVenvPython -RepoRoot (Split-Path (Split-Path $PSScriptRoot)); if (-not $found.Python) { Write-Host $found.Message; exit 1 }
+$env:PATH = (Split-Path $found.Python) + ';' + $env:PATH   # the scripts under test call `python`: the one of the repository
 $t = Join-Path ([IO.Path]::GetTempPath()) ("gateway-test-" + [guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Path "$t\config", "$t\gateway"
-Copy-Item "$root\Start-Gateway.ps1", "$root\Stop-Gateway.ps1" $t
+$null = New-Item -ItemType Directory -Path "$t\config", "$t\gateway", "$t\lib"
+Copy-Item "$root\Start-Gateway.ps1", "$root\Stop-Gateway.ps1" $t; Copy-Item "$root\lib\EngineHome.ps1" "$t\lib"
+$own = $env:RT_ENGINE_HOME; $env:RT_ENGINE_HOME = $t; Copy-Item "$root\config\machine.example.json" "$t\config\machine.json"; Copy-Item "$root\config\tuned.example.json" "$t\config\tuned.json"   # the copy is its own data folder
 $script:bad = 0; $script:n = 0
 function Check([string]$Name, [bool]$Ok) { $script:n++; if (-not $Ok) { $script:bad++ }; Write-Host ("{0} {1}" -f $(if ($Ok) { 'PASS' } else { 'FAIL' }), $Name) }
 function Run([string]$Script, [string[]]$More = @()) { $o = & powershell -NoProfile -ExecutionPolicy Bypass -File "$t\$Script" @More 2>&1 | Out-String; [pscustomobject]@{ code = $LASTEXITCODE; text = $o } }
@@ -85,5 +89,5 @@ time.sleep(1); pathlib.Path(sys.argv[2]).write_text('{}'); time.sleep(3)
     $s += [pscustomobject]@{ name = 'front'; pid = $other.Id; port = 1; startedAt = (Get-Date).AddHours(-1).ToString('o') }; ConvertTo-Json -InputObject $s | Set-Content "$t\state\gateway.json"
     $r = Run 'Stop-Gateway.ps1'; Check 'all stopped, state removed' ($r.code -eq 0 -and -not (Test-Path "$t\state\gateway.json") -and -not (Get-NetTCPConnection -LocalPort 18091, 18090, 18444 -State Listen -ErrorAction SilentlyContinue))
     Check 'a program that is not ours is left alone' (-not $other.HasExited); $other.Kill()
-} finally { if (Test-Path "$t\state\gateway.json") { $null = Run 'Stop-Gateway.ps1' }; Remove-Item -Recurse -Force -LiteralPath $t }
+} finally { if (Test-Path "$t\state\gateway.json") { $null = Run 'Stop-Gateway.ps1' }; Remove-Item -Recurse -Force -LiteralPath $t; $env:RT_ENGINE_HOME = $own }
 Write-Host "$($script:n - $script:bad) of $script:n checks pass"; exit [int]($script:bad -gt 0)

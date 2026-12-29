@@ -79,7 +79,9 @@ winner, the rule used), `stt_bench_table.md` (the selection table).
 
 ## Adopting the winner
 
-A human edit, never done by this skill: in `.claude/skills/rt-observe/observe-config.json` set
+Never done by this skill. For this computer: the button of the model in the dashboard, tab Models & Resolver, part
+Speech recognition. It writes `.claude/local-voice-stt.json`, read at the next start of the dashboard, and "default"
+removes it. For everybody, a human edit: in `.claude/skills/rt-observe/observe-config.json` set
 `voice.stt.model_size` and `voice.stt.compute_type` to the winner, update their provenance with
 the run's figures, then restart the dashboard. `test_voice_config.py` pins the adopted model, so
 the same commit updates its expected value.

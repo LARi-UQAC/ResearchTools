@@ -553,9 +553,10 @@ Select-String -Path docs\superpowers\plans\*.md -Pattern '\bR[0-9]+\b','owner','
 
 `plan_clean.py` (installed beside the driver, with its rules in `plan-clean.json`) does the mechanical part of this cleaning
 (data, extend it rather than the script). Run it on the MOUNTED project, never on the source plans: it
-removes a front matter header, rule and decision numbers in parentheses, "run by the local coder model"
+removes a front matter header, the licence comment at the top, rule and decision numbers in parentheses, "run by the local coder model"
 and the decision numbers of the `**Spec:**` line, and it lists every line it could not fix. It is a dry run
-until `--write`, and exits 1 while a hit is left for you to rewrite by hand:
+until `--write`, and exits 1 while a hit is left for you to rewrite by hand. In `progress.md` it removes the
+licence comment and nothing else. The code your project produces keeps its own header:
 
 ```powershell
 python plan_clean.py my-project\docs\superpowers\plans            # list what it would change and what is left

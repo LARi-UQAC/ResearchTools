@@ -102,6 +102,7 @@ designing complete systems, in which the engineer works in dialogue with coding 
 | Receive a thesis, an article or a talk as a PDF with no LaTeX source and re-type it before it can be audited | `pdf2md` converts it with mineru to markdown (the UQAC thesis layout, or one document for an article or a talk) and measures what the conversion lost against a second reader of the PDF |
 | Burn cloud tokens on routine docstrings and refactors | `local-writer` / `local-coder` push that generation to a local model, for free |
 | Guess which local model fits your GPU | `opt-local-vram-llm` and `opt-local-stt-vram` measure it on the card, beside what already runs there, and print one table to choose from |
+| Run local models faster on a large card | `opt-local-vram-llm` also drives faster engines than Ollama, and the dashboard gives a model to each task, with one button back to Ollama |
 
 ---
 

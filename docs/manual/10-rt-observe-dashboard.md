@@ -86,6 +86,12 @@ as code structure, not progress, since the graph is AST-only and holds no decisi
 or the per-part wait (`timeouts_seconds.voice_ask_wait`) runs out. Every spoken part is read
 back through the browser's own `speechSynthesis`, not a new server-side voice.
 
+**Models & Resolver (2026-12-29).** This tab shows the local models by task, with what was measured for each on the
+card, and lets you choose the one a task uses: tick it, then "Use as ...". It also sets the level of thinking of a model
+and the speech model, starts and stops the fast engines, and goes back to Ollama with one button. Without the variable
+`RT_ENGINE_HOME` the tab says that the engines are not installed and nothing changes. See
+[docs/rt-observe.md](../rt-observe.md).
+
 <!-- local-coding:begin -->
 **Local calls and plan stages.** Two snapshot sections follow local coding. `local_calls`,
 read by `collect_local.py`, reads a bounded tail of the bridge log and shows each role with its

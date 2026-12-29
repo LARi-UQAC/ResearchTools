@@ -182,6 +182,25 @@ a snapshot that `local-writer` produced, because `vault-access-guard.py` refuses
 every other caller and a server reading it on your behalf is the bypass that guard exists to
 stop.
 
+## Models and roles (2026-12-29)
+
+The tab **Models & Resolver** answers one question: which local model does each task use, and which one could it use. It
+is optional. Without a data folder for the fast engines (`RT_ENGINE_HOME`), it says so and every skill keeps working on
+Ollama.
+
+One table per task: the models that hold a role, then the challengers, with the speed, the temperature, the power and
+the bench score measured on the card. Four buttons act on the ticked model: Optimize, Bench, "Use as ..." and the level of
+thinking. "Back to Ollama" cancels a choice and gives back the roles held before.
+
+A click never sends a command. The page sends an identifier, the server builds the command from its own list, asks for a
+confirmation, runs it, and reads the file again. When the file does not hold the choice, the page says that the effect is
+not confirmed. A model is refused, with the reason written on the page, when it is not optimized, does not fit the card,
+already holds the other role of a pair (a model does not audit its own code), or when its card is absent.
+
+The table of the files that each button writes is in
+[the skill page](https://github.com/LARi-UQAC/ResearchTools/blob/main/.claude/skills/rt-observe/SKILL.md), section "Models and roles". The engines are described in
+[chapter 06](manual/06-skills.md).
+
 ## The optional journal (identity, traces, audit)
 
 Added 2026-09-24, per the plan `docs/superpowers/plans/done/2026-09-24-rt-observe-journal-durable-DONE.md`

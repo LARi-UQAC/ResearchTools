@@ -316,6 +316,13 @@ You do NOT write the heavy text yourself. For every generation task:
    no em dashes, no `...` ellipsis character, no stray `*` or `#` remnants. Then write it to the
    target file or return it to the caller.
 
+**Which server answers.** The bridge asks `model_server.py`. When `.claude/local-model-servers.json`
+has an entry for the resolved tag, its own server answers, and the bridge starts it at the first
+request (about 15 s with the model load). Otherwise the installed Ollama answers. The tag, the
+window and the prompt are the same in both cases. A declared server that does not start is an
+error to report: the bridge never falls back to the installed Ollama in silence. The log gives the
+speed of each request (`read_tok_s`, `write_tok_s`).
+
 Bridge caveats: no streaming; the first call after a model swap pays the model-load time; on a 6 GB
 GPU only one 9B model stays resident, so alternating with `local-coder` forces a reload. If the
 resolver reports no qualified model, STOP and say so: there is no fallback, because a weaker

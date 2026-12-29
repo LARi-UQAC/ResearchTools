@@ -157,3 +157,6 @@ site/
 .claude/skills/aider-setup/watchdog/aider-watchdog.exe
 # Measurements of the models on this machine, written by aider-watchdog reference.
 .claude/skills/aider-setup/config/model-reference.json
+
+# Report of a working session, for its owner only
+/myreport.md

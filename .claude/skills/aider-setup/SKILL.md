@@ -42,6 +42,16 @@ The section `speed` of `context-budget.json` shortens a run without changing the
 
 Checks: `scripts/Test/test_aider_fast.py` and `scripts/Test/verify-aider-speed.ps1`.
 
+**Two sets of settings.** `config/` is the default, on Ollama. `config/rtx8000/` is the set for the fast engines of
+`opt-local-vram-llm`, with both models kept on a large card. The dashboard copies the chosen set in `config\aider` of the
+folder named by `RT_ENGINE_HOME`. The kit reads that folder when it exists, else `config/`: no variable, no change. "Back
+to Ollama" in the dashboard removes the choice.
+
+**Licence comment.** The plans, the spec and the progress file of a kit project are in no repository, and the models read
+them at each call. `plan_clean.py` removes their licence comment (key `strip_licence_header` of `plan-clean.json`), the
+driver removes it from what it gives the reviewer, and the zip ships its protocol, rules and briefs without it
+(`provenance.json` keeps the licence). Code always keeps its header.
+
 | Goal | Command (from a DOS shell or PowerShell) |
 |---|---|
 | A night: one or many plans, a working branch, a wake lock, push offered, never a merge | `aider-night.bat C:\work\my-project` (switches: `-DryRun`, `-Branch NAME`, `-NoAudit`, `-Push`, `-PullRequest`) |
@@ -98,9 +108,9 @@ One project is its own directory with its own git repository and its own `.venv`
    never installs anything. Commit this baseline.
 4. **Clean the documents for the small writer model**, which sees only the project and takes every sentence as a
    fact about its own world. Run `python plan_clean.py <project>\docs\superpowers\plans` (a dry run), then add
-   `--write`. It removes a front matter header, rule and decision numbers, the "run by the local coder" wording,
+   `--write`. It removes a front matter header, the licence comment at the top, rule and decision numbers, the "run by the local coder" wording,
    and the instruction "run the file", and it lists every line it could not fix: rewrite or delete each one, and
-   run it again until it reports no hit left. Run it on the mounted project, never on the source plans. By hand,
+   run it again until it reports no hit left. In `progress.md` only the licence comment is removed. Run it on the mounted project, never on the source plans. By hand,
    remove what it cannot see for itself: people, roles and other tools ("the owner", "the cloud", "the
    session"), dates and the story of a value, where a document came from ("condensed from..."), other plans or
    projects, a header written for another program, a bare file name (it creates an empty file at the root),

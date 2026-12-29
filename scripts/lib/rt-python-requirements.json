@@ -56,6 +56,11 @@
           "exclude": []
         },
         {
+          "path": ".claude/skills/opt-local-vram-llm/scripts/engine/requirements.txt",
+          "why": "opt-local-vram-llm, fast engines: tokenizers and jinja2 (gateway/llmserve.py), numpy (gateway/convert.py)",
+          "exclude": []
+        },
+        {
           "path": ".claude/skills/professor-expertise-finder/scripts/requirements.txt",
           "why": "professor-expertise-finder: openpyxl (file_search.py and exclusions.py, .xlsx input)",
           "exclude": []

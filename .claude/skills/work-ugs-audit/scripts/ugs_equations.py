@@ -39,7 +39,7 @@ import ugs_config
 from ugs_bridge import NotRun
 from ugs_text import StepContext, fill
 
-CONFIG_PATH = SCRIPTS_DIR.parent / "assets" / "ugs_config.json"
+CONFIG_PATH = ugs_config.default_path()
 SYMBOLS_PATH = SCRIPTS_DIR.parent / "assets" / "latex_symbols.json"
 EQUATIONS_NAME = "equations.json"
 BACKUP_DIR = "equations_backup"

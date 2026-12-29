@@ -14,7 +14,9 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "assets" / "ugs_config.json"
+import ugs_config
+
+DEFAULT_CONFIG_PATH = ugs_config.default_path()
 GAP_KEY = "tables.image_column_gap_pt"
 MIN_ROWS_KEY = "tables.image_min_rows"
 OVERLAP_KEY = "tables.image_row_overlap_ratio"

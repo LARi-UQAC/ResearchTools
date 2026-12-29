@@ -6,6 +6,7 @@
 """ugs_config - reads the work-ugs-audit configuration."""
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -45,7 +46,16 @@ REQUIRED_KEYS = (
 
 
 def default_path() -> Path:
-    """Returns the default path to the configuration file."""
+    """
+    Purpose: The configuration file that every script reads when its caller names none.
+    Inputs: None (variable RT_ENGINE_HOME, the data folder of the fast engines).
+    Outputs: Path: config/ugs_config.json of that folder when the owner chose other settings in rt-dashboard,
+        assets/ugs_config.json otherwise.
+    """
+    home = os.environ.get("RT_ENGINE_HOME")
+    chosen = Path(home) / "config" / "ugs_config.json" if home else None
+    if chosen is not None and chosen.is_file():
+        return chosen
     return Path(__file__).resolve().parent.parent / "assets" / "ugs_config.json"
 
 

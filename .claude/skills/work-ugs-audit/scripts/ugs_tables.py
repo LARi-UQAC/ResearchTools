@@ -17,6 +17,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import ugs_config
+
 TABLE_TYPE = "table"
 TABLE_IMAGE_TYPE = "table_image"  # plan 8: included in the page text only once its Markdown exists
 FIGURE_TYPE = "figure"
@@ -28,7 +30,7 @@ MIN_ANCHOR_KEY = "tables.min_anchor_chars"
 OVERLAP_SHARE_KEY = "tables.min_word_overlap"
 OVERLAP_WORDS_KEY = "tables.overlap_min_words"
 WORD_PATTERN = re.compile(r"[^\W_]{2,}")
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "assets" / "ugs_config.json"
+DEFAULT_CONFIG_PATH = ugs_config.default_path()
 
 
 class TablesError(ValueError):

@@ -6,7 +6,6 @@
 # Environment & secrets
 .env
 *.env.*
-!deploy/.env.example
 secrets/
 credentials/
 # Scopus API-key fallback file (.claude/rules/security.md); the key itself

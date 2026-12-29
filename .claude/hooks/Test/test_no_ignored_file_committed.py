@@ -17,6 +17,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 TIMEOUT_S = 60
+# An example without a value, tracked on purpose. verify-no-personal-data.ps1 cannot read a negation
+# in .gitignore, so the exception is named here.
+ON_PURPOSE = ["deploy/.env.example"]
 
 
 def git(folder, *args):
@@ -38,7 +41,7 @@ class IgnoredFiles(unittest.TestCase):
     def test_this_repository_tracks_none(self):
         if not (REPO / ".git").exists():
             self.skipTest("not a git clone")
-        self.assertEqual([], ignored_but_tracked(REPO),
+        self.assertEqual(ON_PURPOSE, ignored_but_tracked(REPO),
                          "remove each one from git and keep it on disk: git rm --cached <file>")
 
     def test_a_file_added_by_force_is_found(self):

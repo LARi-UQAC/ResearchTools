@@ -790,6 +790,10 @@ Proof: `.claude/hooks/Test/test_mkdocs_links.py`, 25 tests (20 at first, 5 added
 
 **Found on the way:** the engine scripts imported `tokenizers`, `jinja2` and `numpy` and declared none of them, now in a pinned `requirements.txt`. `python_libs.py` reads the task folder of the bench as code, so the folder is skipped and a library that pip does not provide is named with its reason.
 
+**Two corrections in tested code (owner, 2026-12-29):** when the driver of the kit returned to the best attempt, the steps coded after it stayed ticked with no code, so they are opened again and coded. The second Ollama of `local-writer` kept its model on the small card while the grading, the equation reader or the kit loaded there, so `model_server.py --release` unloads it first. The other way is a known limit.
+
+**Review round 1 (2026-12-29, nine findings):** seven fixed with tests that failed first: the choice of the kit was a frozen copy, the grading settings changed with one role only, the lost steps, the second Ollama, no way back to Ollama for one case, speed variables left in the window, `RT_ENGINE_HOME` erased by a test. Two are minor and left: the reviewer role is the one of `claude-ollama` (the page says so), and a new model needs a restart of the dashboard for its bench button.
+
 **Not verified:** nothing was started on a card. The RTX 8000 was not connected, and the owner does the start check. The evidence of the engines and of the settings comes from the source project.
 
 **Left for another Issue:** a provider key and a proof for the engines in `model_resolver.py`, with the address of each model, one lock of the card shared by all programs, and one profile per task.

@@ -78,7 +78,9 @@ $RepoRoot  = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $StampPath = Join-Path $RepoRoot ".rt-green.json"
 
 # The settings chosen in rt-dashboard on this computer are not those of the tests (R21): the suites run as on a clone without the fast engines.
+$ownEngineHome = $env:RT_ENGINE_HOME
 $env:RT_ENGINE_HOME = ""
+try {   # given back at the end: a variable of this window outlives the script
 
 function Write-Line([string]$text, [string]$colour = "Gray") {
     if (-not $Quiet) { Write-Host $text -ForegroundColor $colour }
@@ -407,3 +409,4 @@ Write-Line ""
 Write-Line "  GREEN - .rt-green.json written ($($hashes.Count) code file hashes)" "Green"
 Write-Line ""
 exit 0
+} finally { $env:RT_ENGINE_HOME = $ownEngineHome }

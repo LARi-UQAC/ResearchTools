@@ -49,14 +49,26 @@ def default_path() -> Path:
     """
     Purpose: The configuration file that every script reads when its caller names none.
     Inputs: None (variable RT_ENGINE_HOME, the data folder of the fast engines).
-    Outputs: Path: config/ugs_config.json of that folder when the owner chose other settings in rt-dashboard,
+    Outputs: Path: when config/ugs_config.json of that folder exists (written by rt-dashboard), the file of
+        assets that its key `settings` names, or that file itself when it holds settings.
         assets/ugs_config.json otherwise.
+    Raises: ConfigError: the named file is not one of assets.
     """
+    assets = Path(__file__).resolve().parent.parent / "assets"
     home = os.environ.get("RT_ENGINE_HOME")
     chosen = Path(home) / "config" / "ugs_config.json" if home else None
-    if chosen is not None and chosen.is_file():
+    if chosen is None or not chosen.is_file():
+        return assets / "ugs_config.json"
+    try:
+        held = json.loads(chosen.read_text(encoding="utf-8"))
+    except ValueError:
+        return chosen  # load() refuses it by name
+    if not isinstance(held, dict) or "settings" not in held:
         return chosen
-    return Path(__file__).resolve().parent.parent / "assets" / "ugs_config.json"
+    # The name comes from a file (R24): compared with the names that exist, never joined first.
+    if held["settings"] not in [path.name for path in assets.glob("ugs_config*.json")]:
+        raise ConfigError(f"{chosen} names settings that the skill does not have: {held['settings']}")
+    return assets / held["settings"]
 
 
 def load(path: Path) -> dict:

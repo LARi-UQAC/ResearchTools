@@ -175,6 +175,39 @@ function Get-ChosenKitConfig {
     return ""
 }
 
+# Purpose: make room on the small card before a load: a second Ollama may hold the model of local-writer there.
+# Details: the work is done by model_server.py of the skill loop-engineer, which touches nothing when $base is not the
+#   installed Ollama and never starts a server. Without .claude\local-model-servers.json (every other computer, and the
+#   student kit) nothing runs.
+# Inputs: base (string) - the address that is about to load; scriptDir (string) - the folder of the running script;
+#   python (string) - an interpreter; timeout, wait, poll (int) - seconds.
+# Outputs: string - what was unloaded, "" when nothing had to be done. Raises: the model did not leave.
+function Clear-SecondServer([string]$base, [string]$scriptDir, [string]$python, [int]$timeout, [int]$wait, [int]$poll) {
+    $tool = Join-Path $scriptDir "..\..\loop-engineer\scripts\model_server.py"
+    if (-not (Test-Path -LiteralPath $tool) -or -not (Test-Path -LiteralPath (Join-Path $scriptDir "..\..\..\local-model-servers.json"))) { return "" }
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { $said = (& $python $tool --release --for $base --timeout $timeout --wait $wait --poll $poll 2>&1 | Out-String).Trim(); $code = $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
+    if ($code -ne 0) { throw "the small card has no room for the next model: $said" }
+    if ($said -like "unloaded:*") { return $said }
+    return ""
+}
+
+# Purpose: tell whether the settings chosen in rt-dashboard were made from other files than those of this copy of the kit.
+# Inputs: configDir (string) - the settings in use; scriptDir (string) - the folder of the running script.
+# Outputs: string[] - the files that changed or are missing since the choice. Empty when the settings are not a choice of
+#   the dashboard (no choice.json), or when no config folder stands beside the scripts folder (an installed kit).
+function Get-StaleChoice([string]$configDir, [string]$scriptDir) {
+    $mark = Join-Path $configDir "choice.json"
+    $source = Join-Path (Split-Path -Parent $scriptDir) "config"
+    if (-not (Test-Path -LiteralPath $mark) -or -not (Test-Path -LiteralPath $source)) { return @() }
+    $held = Get-Content -LiteralPath $mark -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($held.PSObject.Properties.Name -notcontains "sources") { return @("choice.json") }
+    return @($held.sources.PSObject.Properties | Where-Object {
+        $file = Join-Path $source $_.Name
+        -not (Test-Path -LiteralPath $file) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $_.Value
+    } | ForEach-Object { $_.Name })
+}
+
 # Purpose: find the folder that holds the kit configuration (context-budget.json, skills.json, model-settings.yml,
 #   aider.conf.yml, conventions.md, rules.md), without any install step.
 # Inputs: config (string) - a -Config file, or ""; budgetFile (string) - a -BudgetFile, or ""; scriptDir (string) - the

@@ -468,9 +468,9 @@ then rerun assemble on OUT.
 
 **Two sets of settings (Issue #154).** `assets/ugs_config.json` is the default, on Ollama with one model at a time.
 `assets/ugs_config.rtx8000.json` is the set for the fast engines of `opt-local-vram-llm`: every model stays on the card,
-and the texts of the review are brought to the right length (six values differ). The dashboard copies it as
-`config\ugs_config.json` in the folder named by `RT_ENGINE_HOME`. The scripts read that file when it exists, else the
-default. With models of the engines, start their set first and set `RT_OLLAMA_URL` to the address of the gateway in the
+and the texts of the review are brought to the right length (six values differ). The dashboard writes
+its name in `config\ugs_config.json`, in the folder named by `RT_ENGINE_HOME`, once the grading roles have their model.
+The scripts follow that file when it exists, else the default. With models of the engines, start their set first and set `RT_OLLAMA_URL` to the address of the gateway in the
 window of the grading: the resolver and the bridge then ask that server. Proven by `test_settings_choice.py` and
 `test_two_models_loaded.py`.
 

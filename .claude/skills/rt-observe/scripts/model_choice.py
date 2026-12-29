@@ -10,7 +10,8 @@ What is written, and nothing else:
     coding            config/aider of the data folder: the settings of the kit for the card, with
                       the chosen coder and auditor
     grading, review   the role, through `model_resolver.py --adopt-role`; grading also gets
-                      config/ugs_config.json of the data folder
+                      config/ugs_config.json of the data folder, which names the settings of the
+                      card, once all its roles have a model of the card
     effort            config/model-efforts.json of the data folder, read by ollama_bridge.py
     speech            .claude/local-voice-stt.json, read when the dashboard starts
 `--default` goes back to the settings used before. A file that is replaced or taken away is kept
@@ -28,6 +29,7 @@ Usage:
 Exit codes (R12): 0 done and read back, 2 refused (nothing written), 1 failed.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -45,7 +47,7 @@ SPEECH = ".claude/local-voice-stt.json"
 MARK = "choice.json"
 SKILLS = ".claude/skills"
 CARD_SETTINGS = "rtx8000"
-CARD_GRADING = "work-ugs-audit/assets/ugs_config.rtx8000.json"
+CARD_GRADING = "ugs_config.rtx8000.json"
 MODEL_LINE = re.compile(r"^model: \S+$", re.M)
 OFF = "off"
 
@@ -139,6 +141,14 @@ def engine_tags(gateway):
             for entry in gateway["sets"].values() for item in entry.get("models", [])}
 
 
+def kit_sources(repo_root):
+    """Purpose: the files of the skill that a choice for the kit is made from. Inputs: repo_root (Path).
+    Outputs: dict, path in the config folder -> SHA-256. aider-plan.ps1 compares them (Get-StaleChoice)."""
+    folder = Path(repo_root) / SKILLS / "aider-setup" / "config"
+    return {path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
 def kit_models(repo_root, data):
     """
     --------------------------------------------------------------------------
@@ -151,7 +161,8 @@ def kit_models(repo_root, data):
         data (Path): the data folder
 
     Outputs:
-        found (dict): `chosen` (bool), `coder` and `auditor` (tags).
+        found (dict): `chosen` (bool), `stale` (bool, a file of the skill has changed since the
+        choice, so the kit refuses it), `coder` and `auditor` (tags).
 
     Raises:
         Refused: the settings of the card cannot be read.
@@ -159,12 +170,13 @@ def kit_models(repo_root, data):
     """
     note = _load(Path(data) / KIT / MARK)
     if note:
-        return {"chosen": True, "coder": note["coder"], "auditor": note["auditor"]}
+        return {"chosen": True, "stale": note.get("sources") != kit_sources(repo_root),
+                "coder": note["coder"], "auditor": note["auditor"]}
     folder = Path(repo_root) / SKILLS / "aider-setup" / "config" / CARD_SETTINGS
     budget = _load(folder / "context-budget.json")
     try:
         line = MODEL_LINE.search((folder / "aider.conf.yml").read_text(encoding="utf-8-sig"))
-        return {"chosen": False, "coder": line.group(0).rpartition("/")[2],
+        return {"chosen": False, "stale": False, "coder": line.group(0).rpartition("/")[2],
                 "auditor": budget["audit"]["model"].rpartition("/")[2]}
     except (OSError, AttributeError, KeyError, TypeError) as exc:
         raise Refused("the settings of the kit for the card cannot be read: %r" % exc) from exc
@@ -212,7 +224,10 @@ def offer(ctx, task_id, role, model):
             return no("this model has the other role: a model does not audit its own code")
         need = served_window(ctx["gateway"], task["set"], ctx["kit"][role])
     else:
-        need = (ctx["roles"].get(role) or {}).get("num_ctx")
+        if not (ctx["roles"].get(role) or {}).get("tag"):
+            return no("this role has no model of its own, so there would be no way back: give it its "
+                      "Ollama model first, with model_resolver.py --adopt-role")
+        need = ctx["roles"][role].get("num_ctx")
         if found["tag"] not in ctx["running"]:
             return no("start the models first (set '%s'): a role goes only to a model that answers"
                       % found["set"])
@@ -257,6 +272,8 @@ def in_force(ctx, repo_root, data):
             held = {role: tag for role, tag in held.items() if tag in names}
         else:
             continue
+        if task["writes"] == "kit" and ctx["kit"]["stale"]:
+            continue  # the kit refuses it: both buttons are offered again
         active += ["use.%s.%s.%s" % (task_id, role, names.get(tag, tag))
                    for role, tag in held.items()]
         if not held and not (task_id == "grading" and (Path(data) / GRADING).exists()):
@@ -313,7 +330,8 @@ def write_kit(repo_root, data, coder, auditor):
     (new / "aider.conf.yml").write_text(text, encoding="utf-8")
     budget["audit"]["model"] = "ollama_chat/%s" % auditor
     _save(new / "context-budget.json", budget)
-    _save(new / MARK, {"written_by": "rt-dashboard", "coder": coder, "auditor": auditor})
+    _save(new / MARK, {"written_by": "rt-dashboard", "coder": coder, "auditor": auditor,
+                       "sources": kit_sources(repo_root)})
     _set_aside(target)
     os.replace(new, target)
 
@@ -393,25 +411,29 @@ def use(ctx, where, task_id, role, model, today, run=subprocess.run):
         report["writes"] = [str(data / KIT)]
         if not where["dry_run"]:
             write_kit(repo_root, data, pair["coder"], pair["auditor"])
-            if kit_models(repo_root, data) != dict(pair, chosen=True):
+            if kit_models(repo_root, data) != dict(pair, chosen=True, stale=False):
                 raise Failed("the settings of the kit do not hold the choice")
         return report
     report["writes"] = ["role %s of model_resolver.py" % role]
+    names = engine_tags(ctx["gateway"])
     if task_id == "grading":
-        report["writes"].append(str(data / GRADING))
+        # The settings of the card keep several models in memory: wrong while a role is on Ollama.
+        report["waits_for"] = [other for other in ctx["tasks"][task_id]["roles"] if other != role
+                               and (ctx["roles"].get(other) or {}).get("tag") not in names]
+        if not report["waits_for"]:
+            report["writes"].append(str(data / GRADING))
     if where["dry_run"]:
         return report
     held = ctx["roles"].get(role)
-    if held and held.get("tag") not in engine_tags(ctx["gateway"]):
+    if held and held.get("tag") not in names:
         # Kept before the write: "Back to Ollama" gives this model again.
         before = _load(data / BEFORE, {})
         before[role] = {key: held[key] for key in ("tag", "num_ctx", "reason") if key in held}
         _save(data / BEFORE, before)
     adopt(repo_root, role, found["tag"], found["window"], "chosen in rt-dashboard, %s" % today,
           where["server"], where["timeout_s"], run)
-    if task_id == "grading" and not (data / GRADING).exists():
-        (data / GRADING).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(repo_root / SKILLS / CARD_GRADING, data / GRADING)
+    if task_id == "grading" and not report["waits_for"] and not (data / GRADING).exists():
+        _save(data / GRADING, {"written_by": "rt-dashboard", "settings": CARD_GRADING})
     return report
 
 

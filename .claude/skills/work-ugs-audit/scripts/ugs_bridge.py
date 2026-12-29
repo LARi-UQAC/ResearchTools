@@ -256,7 +256,7 @@ class Residency:
     def __init__(self, host: str, request_timeout_s: float, wait_s: float, poll_s: float,
                  get: Optional[Callable[[str, float], str]] = None, post: Optional[Callable[[str, dict, float], None]] = None,
                  sleep: Optional[Callable[[float], None]] = None, clock: Optional[Callable[[], float]] = None,
-                 notify: Optional[Callable[[str], None]] = None):
+                 notify: Optional[Callable[[str], None]] = None, others: Optional[Callable[[], List[str]]] = None):
         """
         Purpose: Set the daemon address, the bounds (R10) and the injectable effects.
         Inputs:
@@ -265,11 +265,13 @@ class Residency:
             wait_s (float): how long an unloaded model may take to leave the list of loaded models.
             poll_s (float): the pause between two reads of that list.
             get, post, sleep, clock, notify (Callable | None): effects replaced by tests; notify(text) says what was unloaded.
+            others (Callable | None): unloads what another server holds on the same card and returns the names; it raises a
+                RuntimeError when a model does not leave (model_server.release). None: the daemon is alone on the card.
         """
         self.host, self.request_timeout_s, self.wait_s, self.poll_s = host, request_timeout_s, wait_s, poll_s
         self._get, self._post = get or self._http_get, post or self._http_post
         self._sleep, self._clock = sleep or time.sleep, clock or time.monotonic
-        self._notify = notify
+        self._notify, self._others = notify, others
         self.current: Optional[Tuple[str, int]] = None
 
     def _http_get(self, url: str, timeout: float) -> str:
@@ -298,12 +300,19 @@ class Residency:
         Outputs:
             list: the names unloaded, empty when the card already held only this model at this window.
         Raises:
-            NotRun: kind `unreachable`, a model the daemon would not unload within `wait_s`.
+            NotRun: kind `unreachable`, a model the daemon, or the other server, would not unload within `wait_s`.
         """
         held = self.loaded()
         if held is None:
             return []
         key = (_tag_key(tag), num_ctx)
+        if tag and self._others is not None and (self.current != key or key[0] not in [_tag_key(name) for name in held]):
+            try:  # only when this request loads a model: the other server keeps its own the rest of the time
+                gone = self._others()
+            except RuntimeError as exc:
+                raise NotRun("unreachable", str(exc)) from exc
+            if gone and self._notify is not None:
+                self._notify(f"{len(gone)} model(s) of the second Ollama unloaded before the next one loads")
         other = [name for name in held if _tag_key(name) != key[0]]
         names = held if self.current != key else other  # the first request of a run unloads everything: a copy at another window may be there
         self.current = key

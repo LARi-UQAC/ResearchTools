@@ -235,6 +235,13 @@ $venvPython = Join-Path (& uv tool dir).Trim() "aider-chat\Scripts\python.exe"
 # be installed or copied into the home folder. See Get-KitConfigDir in aider-plan-core.ps1.
 $configDir = Get-KitConfigDir $Config $BudgetFile $PSScriptRoot ""
 $script:KitConfigDir = $configDir
+$stale = @(Get-StaleChoice $configDir $PSScriptRoot)
+if ($stale.Count -gt 0) {
+    Write-Refusal @("REFUSED: the settings chosen in rt-dashboard were made before a change of this kit: $($stale -join ', ')",
+                    "  They would run with old rules. Choose the models again in rt-dashboard, tab Models & Resolver,",
+                    "  or click 'Back to Ollama' there.")
+    exit 2
+}
 if ($Config -eq "" -and (Test-Path -LiteralPath (Join-Path $configDir "aider.conf.yml"))) {
     $Config = Join-Path $configDir "aider.conf.yml"
 }
@@ -339,7 +346,8 @@ $alwaysOnFiles  = @(Get-BudgetValue $budget "always_on_files" | ForEach-Object {
 
 $ollamaBase     = [string](Get-BudgetValue $budget "ollama.api_base")
 # Aider asks the engine for its window at the address of its environment: without this, the configured one was not used.
-if (-not $env:OLLAMA_API_BASE) { $env:OLLAMA_API_BASE = $ollamaBase }
+# The second variable remembers what a run set, so the next run in the same window follows its own settings.
+if (-not $env:OLLAMA_API_BASE -or $env:OLLAMA_API_BASE -eq $env:RT_AIDER_API_BASE) { $env:OLLAMA_API_BASE = $ollamaBase; $env:RT_AIDER_API_BASE = $ollamaBase }
 $unloadWait     = [int](Get-BudgetValue $budget "ollama.unload_wait_seconds")
 $unloadPoll     = [int](Get-BudgetValue $budget "ollama.unload_poll_seconds")
 $auditModel     = [string](Get-BudgetValue $budget "audit.model")
@@ -676,6 +684,8 @@ function Wait-ModelsUnloaded([string]$why) {
     # The state is restored in a finally, because every exit from the loop below
     # is a `return`.
     if ($keepModelsLoaded) { return }   # both models stay in VRAM
+    $second = Clear-SecondServer $ollamaBase $PSScriptRoot $venvPython 15 $unloadWait $unloadPoll
+    if ($second -ne "") { Write-Host "  second Ollama, $second, before $why" }
     $callerState = if ($null -ne $script:RunRecord) { $script:RunRecord["state"] } else { $null }
     $callerNote  = if ($null -ne $script:RunRecord) { $script:RunRecord["note"] }  else { $null }
     try {
@@ -1116,6 +1126,10 @@ if ($keepModelsLoaded) {
 
 # The watchdog starts with the first plan and ends with the run (Stop-Watchdog below).
 $watchdog = $null
+if (-not $DryRun -and -not $keepModelsLoaded) {   # the first plan loads without a call of Wait-ModelsUnloaded
+    $second = Clear-SecondServer $ollamaBase $PSScriptRoot $venvPython 15 $unloadWait $unloadPoll
+    if ($second -ne "") { Write-Host "  second Ollama, ${second}, before the first plan" }
+}
 if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDir }
 
 # --- One plan per process --------------------------------------------------
@@ -1271,6 +1285,7 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
     Push-Location $proj
     try { $headBefore = (& git rev-parse HEAD 2>$null); if ($LASTEXITCODE -ne 0) { $headBefore = $null } }
     finally { Pop-Location }
+    $sectionBefore = (Get-PlanSection (Get-Content -LiteralPath $progress -Raw -Encoding UTF8) $plan.Name) -join "`n"
 
     $code = Invoke-Aider $argv (Join-Path $logDir "$stamp-$($plan.BaseName).log")
     Write-Host "  exit=$code"
@@ -1329,9 +1344,10 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         Update-RunRecord @{ state = "testing"; note = "running the test command" }
         $testLogPath = Join-Path $logDir "$stamp-$($plan.BaseName)-tests.log"
         $testCode = Invoke-TestCommand $testLogPath
+        $script:lostSteps = @(); $script:lostOutput = ""
         $bestTries = {
-            # Purpose: bring back the version of this plan with the most passing tests. Inputs, outputs: None.
-            $script:logIsCurrent = $true   # the test log describes the files as they are now
+            # Purpose: bring back the version of this plan with the most passing tests, and open again the steps whose
+            #   code went away with the other one. Inputs, outputs: None (testCode, lostSteps and lostOutput are set).
             if (-not $attempts.KeepBest -or $null -eq $headBefore) { return }
             $known = $null
             if ($reuseTests) {   # the results Aider noted, those of earlier searches, and the run that just ended
@@ -1339,22 +1355,30 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
                 foreach ($e in (Read-TestMemo $testMemo).GetEnumerator()) { if (-not $known.ContainsKey($e.Key)) { $known[$e.Key] = $e.Value } }
                 $known["HEAD"] = Get-Content -LiteralPath $testLogPath -Raw -Encoding UTF8
             }
-            $r = Restore-BestAttempt $proj $headBefore @("progress.md", "audit.md") { $null = Invoke-TestCommand "$testLogPath.try.log" 6>$null; Get-Content -LiteralPath "$testLogPath.try.log" -Raw -Encoding UTF8 } $known
+            $ledgers = @($progress, $auditMd | ForEach-Object { $_.Substring($proj.TrimEnd('\').Length + 1).Replace('\', '/') })
+            $r = Restore-BestAttempt $proj $headBefore $ledgers { $null = Invoke-TestCommand "$testLogPath.try.log" 6>$null; Get-Content -LiteralPath "$testLogPath.try.log" -Raw -Encoding UTF8 } $known
             if ($null -ne $r) {
                 Write-Host ("  best attempt: {0} tests pass, the last one had {1} ({2} version(s) compared, {4} tested again, restored: {3})" -f $r.Passed, $r.LastPassed, $r.Tried, $r.Restored, $r.Ran) -ForegroundColor Yellow
-                $script:logIsCurrent = -not $r.Restored
+                if ($r.Restored) {
+                    $script:lostOutput = Get-Content -LiteralPath $testLogPath -Raw -Encoding UTF8
+                    $script:lostSteps = Reset-LostSteps $proj $progress $plan.Name $r.Best $sectionBefore
+                    if ($script:lostSteps.Count -gt 0) { Write-Host "  $($script:lostSteps.Count) step(s) open again: their code was in the version that was taken away" -ForegroundColor Yellow }
+                    $script:testCode = Invoke-TestCommand $testLogPath   # the files are others now, and so may be the result
+                }
             }
         }
         if ($testCode -ne 0) { & $bestTries }
-        for ($fixSession = 1; $testCode -ne 0 -and $fixSession -le $attempts.FixSessions; $fixSession++) {
-            Write-Host "  tests fail: fix session $fixSession of $($attempts.FixSessions), with a fresh context" -ForegroundColor Yellow
+        for ($fixSession = 1; ($testCode -ne 0 -or $script:lostSteps.Count -gt 0) -and $fixSession -le $attempts.FixSessions; $fixSession++) {
+            Write-Host "  $(if ($testCode -ne 0) { 'tests fail' } else { 'steps to write again' }): fix session $fixSession of $($attempts.FixSessions), with a fresh context" -ForegroundColor Yellow
             Update-RunRecord @{ state = "writing"; note = "fix session $fixSession of $($attempts.FixSessions)" }
-            if (-not $reuseTests -or -not $script:logIsCurrent) { $null = Invoke-TestCommand $testLogPath }
+            if (-not $reuseTests) { $null = Invoke-TestCommand $testLogPath }
             $red = Get-Content -LiteralPath $testLogPath -Raw -Encoding UTF8
             $fixFiles = @(@($targets) + (Get-FailingFiles $red $proj) | Select-Object -Unique)
             if ($fixFiles.Count -gt $maxFilesTouched) { $fixFiles = $targets }
             $fixMsg = Join-Path $logDir "$stamp-$($plan.BaseName)-r$planRound-fix$fixSession-prompt.txt"
-            Write-Utf8NoBom $fixMsg (Get-FixMessage $plan.Name $red $attempts.OutputChars)
+            $order = if ($script:lostSteps.Count -gt 0) { Get-LostStepsMessage $plan.Name $script:lostSteps $script:lostOutput $attempts.OutputChars } else { Get-FixMessage $plan.Name $red $attempts.OutputChars }
+            Write-Utf8NoBom $fixMsg $order
+            $script:lostSteps = @()
             $fixArgs = @() + $baseArgs + @("--auto-test", "--test-cmd", $testCmd, "--read", $spec, "--read", $plan.FullName)
             foreach ($r in $readOnly) { if ($fixFiles -notcontains $r) { $fixArgs += @("--read", $r) } }
             foreach ($sp in $skillFiles["reopen"]) { $fixArgs += @("--read", $sp) }
@@ -1406,6 +1430,10 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         Write-Host "  tests pass" -ForegroundColor Green
         Update-RunRecord @{ tests_exit = 0; note = "tests pass" }
         Add-LedgerLine $plan.Name "- [x] tests pass"
+        # Read again: a fix session or a restore came after the first reading, and a file that went away has nothing to review.
+        if ($null -ne $headBefore) {
+            $changed = @(Invoke-ProjectGit $proj @("diff", "--name-only", $headBefore, "HEAD") | Where-Object { Test-Path -LiteralPath (Join-Path $proj $_) })
+        }
         $changedSource = @()
         foreach ($rel in $changed) {
             if ($CodeExtensions -contains [System.IO.Path]::GetExtension($rel)) {

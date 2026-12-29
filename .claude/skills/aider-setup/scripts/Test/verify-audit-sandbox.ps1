@@ -36,7 +36,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$ownEngineHome = $env:RT_ENGINE_HOME
 $env:RT_ENGINE_HOME = ""   # not the settings chosen on this computer (R21)
+try {   # given back at the end: a variable of this window outlives the script
 if ($Driver -eq "") {
     $Driver = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) "aider-plan.ps1"
 }
@@ -202,3 +204,4 @@ Write-Host ""
 Write-Host ("passed {0}, failed {1}" -f $passed, $failed)
 Write-Host ("workspace: {0}" -f $root) -ForegroundColor DarkGray
 exit ([int]($failed -gt 0))
+} finally { $env:RT_ENGINE_HOME = $ownEngineHome }

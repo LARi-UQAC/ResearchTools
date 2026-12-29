@@ -28,6 +28,8 @@ try {
     $all = '{"speed":{"stable_prompt":true,"plain_commit":true,"keep_ready":true,"short_tests":true,"short_ledger":true,"keep_edits":true,"no_browser":true}}' | ConvertFrom-Json
     $ready = Enable-AiderSpeed $all; $null = Enable-AiderSpeed $all
     Check "all true: variables set, PYTHONPATH kept and not doubled" ($ready -and $env:AIDER_STABLE_PROMPT -eq "1" -and $env:AIDER_PLAIN_COMMIT -eq "1" -and $env:AIDER_SHORT_TESTS -eq "1" -and $env:AIDER_SHORT_LEDGER -eq "1" -and $env:AIDER_KEEP_EDITS -eq "1" -and $env:AIDER_NO_BROWSER -eq "1" -and $env:PYTHONPATH -eq "$(Join-Path $scripts 'aider-fast');C:\other")
+    $null = Enable-AiderSpeed ([pscustomobject]@{ ollama = 1 })
+    Check "the next run without the options does not keep them" (@("AIDER_STABLE_PROMPT", "AIDER_PLAIN_COMMIT", "AIDER_SHORT_TESTS", "AIDER_SHORT_LEDGER", "AIDER_KEEP_EDITS", "AIDER_NO_BROWSER" | Where-Object { [Environment]::GetEnvironmentVariable($_) }).Count -eq 0)
 
     $memo = Join-Path $folder "results.jsonl"
     Check "reuse_tests absent: no variable, no result" (-not (Enable-TestMemo $all $memo) -and -not $env:AIDER_TEST_MEMO -and (Read-TestMemo $memo).Count -eq 0)

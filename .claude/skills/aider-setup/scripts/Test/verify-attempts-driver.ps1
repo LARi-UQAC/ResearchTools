@@ -14,7 +14,9 @@
   Needs git, python and the registered window of the tag below. Exit 0 when every check passes, 1 otherwise.
 #>
 $ErrorActionPreference = "Stop"
+$ownEngineHome = $env:RT_ENGINE_HOME
 $env:RT_ENGINE_HOME = ""   # not the settings chosen on this computer (R21)
+try {   # given back at the end: a variable of this window outlives the script
 $kit = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $script:bad = 0
 function Check([string]$name, [bool]$ok) { if ($ok) { "  ok    $name" } else { $script:bad++; "  FAIL  $name" } }
@@ -23,7 +25,7 @@ $stub = Join-Path $root "stub"; $null = New-Item -ItemType Directory $stub -Forc
 $noMark = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllText((Join-Path $stub "aider.cmd"), "@echo off`r`npython -B `"%~dp0stub.py`" %*`r`n", $noMark)
 [IO.File]::WriteAllText((Join-Path $stub "stub.py"), @'
-import pathlib, re, subprocess, sys
+import os, pathlib, re, subprocess, sys
 a = sys.argv[1:]
 if "--exit" in a: print("Main model: ollama_chat/qwen3.8-aider"); sys.exit(0)
 if "--no-git" in a:                                        # a reviewer
@@ -32,6 +34,16 @@ if "--no-git" in a:                                        # a reviewer
     if "## quality" in msg or "plan1.md" not in msg: print("Tokens: 1k sent, 1 received."); sys.exit(0)
     print("Git working dir: x\n\n## plan1.md\n\n" + ("- **Serious - widget.py**: the value is never checked by a test that can fail." if k == 0 else "Reviewed again. No problem was found in this plan.") + "\n\nTokens: 1k sent, 1 received."); sys.exit(0)
 led = next(pathlib.Path(x) for x in a if x.endswith("progress.md")); s = led.read_text(encoding="utf-8")
+if os.environ.get("STUB_LOST"):                             # session 2 ticks its step and breaks the suite, session 3 is asked to write it again
+    n = pathlib.Path(__file__).with_name("sessions.txt"); k = len(n.read_text()) if n.exists() else 0; n.write_text("x" * (k + 1))
+    test = pathlib.Path("Test/test_widget.py")
+    pathlib.Path("widget.py").write_text("VALUE = %r\n" % ["FIRST", "BROKEN", "GOOD"][min(k, 2)])
+    if k == 1: test.write_text(test.read_text().replace("(1, 1)", "(1, 2)"))
+    if k == 2:
+        pathlib.Path(__file__).with_name("order.txt").write_text(pathlib.Path(a[a.index("--message-file") + 1]).read_text(encoding="utf-8"), encoding="utf-8")
+    led.write_text(re.sub(r"- \[ \]", "- [x]", s, count=1), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["git", "commit", "-qm", "stub"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); sys.exit(0)
 src = pathlib.Path("widget.py"); src.write_text((src.read_text() if src.exists() else "") + "VALUE = 1\n")
 led.write_text(re.sub(r"- \[ \]", "- [x]", s, count=1), encoding="utf-8")       # one step in each session
 subprocess.run(["git", "commit", "-qam", "stub"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -48,6 +60,7 @@ function Start-Kit([string]$name, [hashtable]$options) {
     $b.ollama | Add-Member keep_models_loaded $false -Force
     if ($b.PSObject.Properties.Name -contains "speed") { $b.speed | Add-Member keep_ready $false -Force }   # the ready Aider does not go through the stub
     $b.tests | Add-Member open_step_sessions $options.open -Force; $b.audit | Add-Member accept_plain_report $options.plain -Force
+    if ($options.best) { $b.tests | Add-Member keep_best_attempt $true -Force; $b.tests | Add-Member fix_sessions 1 -Force; $b.tests | Add-Member fix_output_chars 2000 -Force }
     $budget = Join-Path $kit ("config\budget-" + [guid]::NewGuid().ToString("N") + ".tmp.json")   # beside the files it names
     [IO.File]::WriteAllText($budget, ($b | ConvertTo-Json -Depth 12), $noMark)
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
@@ -72,6 +85,14 @@ try {
     Remove-Item (Join-Path $stub "reviews.txt") -ErrorAction SilentlyContinue
     $off = Start-Kit "without options" @{ open = 0; plain = $false }
     Check "options off: the plan is dropped with its open step, as before" ($off.Text -match "steps remain unticked" -and $off.Text -notmatch "still open")
-} finally { $env:PATH = $path; if ($script:bad) { "kept for reading: $root"; $on.Text | Out-File (Join-Path $root "on.txt") } else { Remove-Item -LiteralPath $root -Recurse -Force } }
+    Remove-Item (Join-Path $stub "reviews.txt") -ErrorAction SilentlyContinue
+    $env:STUB_LOST = "1"
+    $on = Start-Kit "a step lost" @{ open = 3; plain = $true; best = $true }
+    $order = if (Test-Path (Join-Path $stub "order.txt")) { [IO.File]::ReadAllText((Join-Path $stub "order.txt")) } else { "" }
+    Check "the step whose code was taken away is open again" ($on.Text -match "restored: True" -and $on.Text -match "1 step\(s\) open again")
+    Check "its session is told which step to write, not that the suite fails" ($order -match "- \[ \] Test/test_widget\.py" -and $order -match "was removed" -and $order -match "1 != 2")
+    Check "the step is written before the plan ends" ((Get-Content (Join-Path $root "a step lost\widget.py") -Raw -ErrorAction SilentlyContinue) -match "GOOD" -and $on.Text -match "== Done" -and $on.Text -notmatch "FullyQualifiedErrorId")
+} finally { $env:STUB_LOST = $null; $env:PATH = $path; if ($script:bad) { "kept for reading: $root"; $on.Text | Out-File (Join-Path $root "on.txt") } else { Remove-Item -LiteralPath $root -Recurse -Force } }
 if ($script:bad) { "$($script:bad) check(s) failed"; exit 1 }
 "all checks pass"; exit 0
+} finally { $env:RT_ENGINE_HOME = $ownEngineHome }

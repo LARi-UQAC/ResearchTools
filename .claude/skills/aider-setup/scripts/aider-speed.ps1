@@ -66,12 +66,11 @@ function Enable-AiderSpeed($budget) {
         if (-not (Test-Path -LiteralPath (Join-Path $folder "sitecustomize.py"))) { throw "speed options need $folder\sitecustomize.py, which is missing" }
         if (@("$env:PYTHONPATH" -split ";") -notcontains $folder) { $env:PYTHONPATH = (@($folder) + @("$env:PYTHONPATH" -split ";" | Where-Object { $_ })) -join ";" }
     }
-    if ($on["stable_prompt"]) { $env:AIDER_STABLE_PROMPT = "1" }
-    if ($on["plain_commit"]) { $env:AIDER_PLAIN_COMMIT = "1" }
-    if ($on["short_tests"]) { $env:AIDER_SHORT_TESTS = "1" }
-    if ($on["short_ledger"]) { $env:AIDER_SHORT_LEDGER = "1" }
-    if ($on["keep_edits"]) { $env:AIDER_KEEP_EDITS = "1" }
-    if ($on["no_browser"]) { $env:AIDER_NO_BROWSER = "1" }
+    # Taken away when off: a run before this one, in the same window, may have had other settings.
+    foreach ($key in "stable_prompt", "plain_commit", "short_tests", "short_ledger", "keep_edits", "no_browser") {
+        $name = "AIDER_" + $key.ToUpper()
+        if ($on[$key]) { Set-Item "env:$name" "1" } else { Remove-Item "env:$name" -ErrorAction SilentlyContinue }
+    }
     return [bool]$on["keep_ready"]
 }
 

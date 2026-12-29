@@ -160,6 +160,19 @@ class KitTest(ChoiceCase):
         self.back("coding")
         self.back("coding")  # nothing left to take away
 
+    def test_a_choice_made_from_older_files_of_the_repository_is_not_in_force(self):
+        self.use("coding", "coder", "model-a")
+        mark = json.loads((self.root / "config/aider/choice.json").read_text(encoding="utf-8"))
+        self.assertIn("rules.md", mark["sources"])
+        rules = self.repo / ".claude/skills/aider-setup/config/rules.md"
+        rules.write_text("new rules", encoding="utf-8")
+        self.assertFalse([a for a in self.active() if "coding" in a], "the buttons are offered again")
+        ctx, _ = self.context()
+        self.assertTrue(ctx["kit"]["stale"])
+        self.use("coding", "coder", "model-a")
+        self.assertEqual("new rules", (self.root / "config/aider/rules.md").read_text(encoding="utf-8"))
+        self.assertIn("use.coding.coder.model-a", self.active())
+
     def test_a_folder_that_the_dashboard_did_not_write_is_not_touched(self):
         (self.root / "config/aider").mkdir()
         before = self.files()
@@ -188,8 +201,13 @@ class RoleTest(ChoiceCase):
         self.assertEqual(["--adopt-role", "ugs-grader", "model-a:card"], argv[:3])
         self.assertEqual(["--num-ctx", "6000"], argv[-2:], "the window of the role does not change")
         self.assertEqual("http://127.0.0.1:11444", server)
-        self.assertEqual({"of": "the card"}, json.loads(
-            (self.root / "config/ugs_config.json").read_text(encoding="utf-8")))
+        self.assertFalse((self.root / "config/ugs_config.json").exists(),
+                         "the settings of the card wait for the last role")
+        self.assertEqual(["ugs-vision"], self.use("grading", "ugs-grader", "model-b",
+                                                  dry_run=True)["waits_for"])
+        self.use("grading", "ugs-vision", "model-b")
+        self.assertEqual("ugs_config.rtx8000.json", json.loads(
+            (self.root / "config/ugs_config.json").read_text(encoding="utf-8"))["settings"])
         self.assertIn("use.grading.ugs-grader.model-a", self.active())
         self.assertNotIn("ollama.grading", self.active())
 
@@ -231,6 +249,12 @@ class RoleTest(ChoiceCase):
 
 
 class RefusalTest(ChoiceCase):
+    def test_a_role_with_no_model_of_its_own_is_refused_before_anything_is_written(self):
+        self.state({"ugs-grader": OLD["ugs-grader"]})
+        with self.assertRaisesRegex(model_choice.Refused, "has no model of its own"):
+            self.use("grading", "ugs-vision", "model-a")
+        self.assertEqual([], self.calls, "or the way back would be closed")
+
     def test_what_is_refused_and_writes_nothing(self):
         before = self.files()
         cases = [

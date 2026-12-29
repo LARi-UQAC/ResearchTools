@@ -101,6 +101,26 @@ try {
     Save "calc.py" "an edit nobody committed"; $known["HEAD"] = "Ran 9 tests in 0.1s`n`nOK"
     Check "reuse: a result for uncommitted files is never given to a commit" ($null -eq (Restore-BestAttempt $root $before @("progress.md") $counted $known) -and -not ($known.GetEnumerator() | Where-Object { $_.Key -ne "HEAD" -and $_.Value -match "Ran 9" }))
     $null = Invoke-ProjectGit $root @("checkout", "HEAD", "--", "calc.py")
+    # 2026-12-29 (Issue #154): the ledger of the driver is in a sub-folder, and a restore must not leave a step ticked without its code.
+    $null = New-Item -ItemType Directory (Join-Path $root "docs\plans") -Force
+    $ledger = Join-Path $root "docs\plans\progress.md"; $e = [string][char]0xE9
+    function Ledger([string]$one, [string]$two, [string]$three) { [IO.File]::WriteAllText($ledger, "# P`r`n`r`n## plan1.md`r`n- [$one] first $e`r`n- [$two] second`r`n- [$three] third`r`n`r`n## plan2.md`r`n- [x] other`r`n") }
+    Ledger " " " " " "; Commit "ledger"; $before = @(Invoke-ProjectGit $root @("rev-parse", "HEAD"))[0]; $start = "- [ ] first $e`n- [ ] second`n- [ ] third"
+    Save "calc.py" "def add(a, b): return a + b`ndef sub(a, b): return a - b`ndef one(): return 1`n"; Ledger "x" " " " "; Commit "step 1"
+    Ledger "x" "x" " "; Commit "tick only"
+    Save "calc.py" "def add(a, b) return`n"; Save "late.py" "x = 1`n"; Ledger "x" "x" "x"; Commit "step 3 breaks the suite"
+    $r = Restore-BestAttempt $root $before @("docs/plans/progress.md") $run
+    Check "the ledger of a sub-folder is kept too" ($r.Restored -and (Get-Content -LiteralPath $ledger -Raw) -match "\[x\] third")
+    $lost = Reset-LostSteps $root $ledger "plan1.md" $r.Best $start
+    $now = [IO.File]::ReadAllText($ledger)
+    Check "the step whose code is gone is open again, and only this one" ("$lost" -eq "- [ ] third" -and $now.Contains("- [x] first $e`r`n- [x] second`r`n- [ ] third`r`n") -and $now.Contains("## plan2.md`r`n- [x] other"))
+    Ledger "x" "x" "x"; $null = Invoke-ProjectGit $root @("rm", "-q", "--cached", "docs/plans/progress.md"); $null = Invoke-ProjectGit $root @("commit", "-q", "-m", "not in git")
+    $head = @(Invoke-ProjectGit $root @("rev-parse", "HEAD"))[0]
+    $lost = Reset-LostSteps $root $ledger "plan1.md" $head ($start -replace "\[ \] first", "[x] first")
+    Check "a ledger that is not in git: every step ticked since the start of the round is open again" ($lost.Count -eq 2 -and $lost[0] -eq "- [ ] second")
+    Check "nothing lost: the file is not written" ((Reset-LostSteps $root $ledger "plan1.md" $head "- [x] first $e").Count -eq 0)
+    $m = Get-LostStepsMessage "plan1.md" $lost (("a" * 100) + "RED END") 50
+    Check "the order names the lost steps and gives the red output as what to avoid" ($m -match "- \[ \] third" -and $m.EndsWith("RED END") -and $m -notmatch "a{60}" -and $m -match "removed" -and $m -notmatch "still fails after several attempts")
     Check "a wrong git order is an error, not a silence" (Fails { Invoke-ProjectGit $root @("checkout", "0000000", "--", "calc.py") })
 } finally { Remove-Item -LiteralPath $root -Recurse -Force }
 if ($script:bad) { "$($script:bad) check(s) failed"; exit 1 }

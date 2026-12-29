@@ -93,6 +93,8 @@ function Get-RtUnregisteredRequirements([string]$Root, [object[]]$Environments) 
     if (-not (Test-Path $skills)) { return @() }
     foreach ($f in @(Get-ChildItem $skills -Recurse -Filter "requirements.txt" -File)) {
         $rel = $f.FullName.Substring($Root.TrimEnd('\').Length + 1) -replace '\\', '/'
+        # The projects of the coding bench are test material, never installed (same rule as python_libs.py).
+        if ($rel -match '/scripts/engine/bench/') { continue }
         if (-not $named.ContainsKey($rel.ToLowerInvariant())) { $rel }
     }
 }

@@ -45,7 +45,15 @@ Checks: `scripts/Test/test_aider_fast.py` and `scripts/Test/verify-aider-speed.p
 **Two sets of settings.** `config/` is the default, on Ollama. `config/rtx8000/` is the set for the fast engines of
 `opt-local-vram-llm`, with both models kept on a large card. The dashboard copies the chosen set in `config\aider` of the
 folder named by `RT_ENGINE_HOME`. The kit reads that folder when it exists, else `config/`: no variable, no change. "Back
-to Ollama" in the dashboard removes the choice.
+to Ollama" in the dashboard removes the choice. A copy made from an older version of the settings stops the run (exit 2)
+and asks to choose again.
+
+**Best attempt.** When the tests stay red, the driver goes back to the best attempt. The steps whose code went with that
+return are opened again and coded in the next fix session (`verify-attempts-driver.ps1`).
+
+**Second Ollama.** When `.claude/local-model-servers.json` gives a role its own Ollama on the same card, its model is
+unloaded before the kit loads one there (`model_server.py --release`). The other way is not covered: `local-writer` asked
+during a run may find no room for its model.
 
 **Licence comment.** The plans, the spec and the progress file of a kit project are in no repository, and the models read
 them at each call. `plan_clean.py` removes their licence comment (key `strip_licence_header` of `plan-clean.json`), the

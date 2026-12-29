@@ -40,7 +40,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$ownEngineHome = $env:RT_ENGINE_HOME
 $env:RT_ENGINE_HOME = ""   # the settings chosen in rt-dashboard on this computer are not those of the tests (R21)
+try {   # given back at the end: a variable of this window outlives the script
 # Resolved sibling-first: this file's own parent directory (the repo's
 # scripts/) holds the canonical driver once this suite runs from inside
 # ResearchTools. A student's installed copy has no such sibling - setup.ps1
@@ -80,7 +82,7 @@ if (-not (Test-Path -LiteralPath $core)) {
 if (-not (Test-Path -LiteralPath $core)) { throw "aider-plan-core.ps1 not found: $core" }
 . $core
 
-foreach ($required in @("Get-RunRecordDir", "Initialize-RunRecord", "Update-RunRecord", "Get-BlockReport", "Convert-TestLogToUtf8Bom", "Get-LogText", "Get-PlanReads", "Get-PathsInText", "Get-PlanText", "Remove-LicenceHeader", "Get-AuditPlanBlock", "Get-ReopenReport", "Get-QualityPrompt", "Get-QualityScore", "Format-QualityReport", "Get-TestCounts", "Get-TestInterpreter", "Get-MarkCounts", "Get-KitConfigDir", "Resolve-ConfigPath", "Restart-WatchdogIfEnded")) {
+foreach ($required in @("Get-RunRecordDir", "Initialize-RunRecord", "Update-RunRecord", "Get-BlockReport", "Convert-TestLogToUtf8Bom", "Get-LogText", "Get-PlanReads", "Get-PathsInText", "Get-PlanText", "Remove-LicenceHeader", "Get-AuditPlanBlock", "Get-ReopenReport", "Get-QualityPrompt", "Get-QualityScore", "Format-QualityReport", "Get-TestCounts", "Get-TestInterpreter", "Get-MarkCounts", "Get-KitConfigDir", "Get-StaleChoice", "Clear-SecondServer", "Resolve-ConfigPath", "Restart-WatchdogIfEnded")) {
     if (-not (Get-Command $required -CommandType Function -ErrorAction SilentlyContinue)) {
         throw "$required is not defined by aider-plan-core.ps1"
     }
@@ -814,6 +816,37 @@ Check "Get-KitConfigDir: the settings chosen in rt-dashboard win over the kit's,
     ($chosen -like "*\own\config\aider") -and ($kit -like "*\config" -and $kit -notlike "*own*")
 }
 
+Check "Get-StaleChoice: the settings chosen in rt-dashboard are refused by name once a source file has changed" {
+    $tmp = Join-Path $env:TEMP ("stc-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path (Join-Path $tmp "scripts"), (Join-Path $tmp "config\rtx8000"), (Join-Path $tmp "own"), (Join-Path $tmp "bin") -Force | Out-Null
+    foreach ($f in "rules.md", "rtx8000\a.yml") { Set-Content -LiteralPath (Join-Path $tmp "config\$f") "one" }
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $tmp "config\rules.md")).Hash.ToLower()
+    try {
+        $none = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "scripts"))   # no mark: not a choice of the dashboard
+        Set-Content -LiteralPath (Join-Path $tmp "own\choice.json") ('{"sources": {"rules.md": "' + $hash + '", "rtx8000/a.yml": "' + $hash + '"}}')
+        $same = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "scripts"))
+        $installed = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "own\scripts"))   # no config folder beside: nothing to compare
+        Set-Content -LiteralPath (Join-Path $tmp "config\rtx8000\a.yml") "two"
+        $old = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "scripts"))
+    } finally { Remove-Item $tmp -Recurse -Force }
+    ($none.Count + $same.Count + $installed.Count) -eq 0 -and "$old" -eq "rtx8000/a.yml"
+}
+
+Check "Clear-SecondServer: nothing without its settings, the answer when a model left, an error when it stays" {
+    $tmp = Join-Path $env:TEMP ("sec-" + [guid]::NewGuid().ToString("N"))
+    $scripts = Join-Path $tmp ".claude\skills\aider-setup\scripts"; $tool = Join-Path $tmp ".claude\skills\loop-engineer\scripts\model_server.py"
+    New-Item -ItemType Directory -Path $scripts, (Split-Path $tool -Parent) -Force | Out-Null
+    try {
+        Set-Content -LiteralPath $tool -Encoding ASCII "import sys; print('unloaded: writer', sys.argv[3]); sys.exit(0)"
+        $none = Clear-SecondServer "http://127.0.0.1:11434" $scripts "python" 1 1 1
+        Set-Content -LiteralPath (Join-Path $tmp ".claude\local-model-servers.json") "{}"
+        $left = Clear-SecondServer "http://127.0.0.1:11434" $scripts "python" 1 1 1
+        Set-Content -LiteralPath $tool -Encoding ASCII "import sys; print('still on the card', file=sys.stderr); sys.exit(1)"
+        $error1 = ""; try { $null = Clear-SecondServer "http://127.0.0.1:11434" $scripts "python" 1 1 1 } catch { $error1 = "$_" }
+    } finally { Remove-Item $tmp -Recurse -Force }
+    $none -eq "" -and $left -eq "unloaded: writer http://127.0.0.1:11434" -and $error1 -match "still on the card"
+}
+
 Check "the settings of the kit stay on Ollama, and those of the RTX 8000 only change values" {
     $dir = Join-Path $PSScriptRoot "..\..\config"
     $kit = Get-Content -LiteralPath (Join-Path $dir "context-budget.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -961,4 +994,4 @@ Check "NEGATIVE CONTROL: the leak check can actually report" {
 Write-Host ""
 Write-Host ("passed {0}, failed {1}" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { "Red" } else { "Green" })
 exit $(if ($script:fail) { 1 } else { 0 })
-
+} finally { $env:RT_ENGINE_HOME = $ownEngineHome }

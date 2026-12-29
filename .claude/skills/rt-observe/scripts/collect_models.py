@@ -638,6 +638,9 @@ def board(root, data, choices, settings, ranked, runs, now, config, cards=(), ro
         if task["writes"] == "kit":
             if not ctx["kit"]["chosen"]:
                 return "Ollama, settings of the skill"
+            if ctx["kit"]["stale"]:
+                return ("a choice made before the last change of the skill, which the kit refuses: "
+                        "choose again")
             held = ctx["kit"]
         else:
             held = {role: (ctx["roles"].get(role) or {}).get("tag") for role in task["roles"]}

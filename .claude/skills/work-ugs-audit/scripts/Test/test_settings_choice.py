@@ -32,6 +32,13 @@ class SettingsChoiceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"RT_ENGINE_HOME": folder}):
             chosen = Path(folder) / "config" / "ugs_config.json"
             chosen.parent.mkdir()
+            chosen.write_text('{"settings": "ugs_config.rtx8000.json"}', encoding="utf-8")
+            self.assertEqual(ugs_config.default_path(), ASSETS / "ugs_config.rtx8000.json",
+                             "the file of the skill itself, so an update of the skill is never missed")
+            for name in ("missing.json", "../SKILL.md", 3):
+                chosen.write_text(json.dumps({"settings": name}), encoding="utf-8")
+                with self.assertRaises(ugs_config.ConfigError):
+                    ugs_config.default_path()
             chosen.write_bytes((ASSETS / "ugs_config.rtx8000.json").read_bytes())
             self.assertEqual(ugs_config.default_path(), chosen)
             self.assertTrue(ugs_config.load(ugs_config.default_path())["driver.keep_models_loaded"])

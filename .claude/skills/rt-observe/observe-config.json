@@ -343,7 +343,7 @@
           "scored": false,
           "writes": "roles",
           "set": "grading",
-          "note": "With models of the card, all four roles must use them, and the window of the grading needs RT_OLLAMA_URL = the address of these models.",
+          "note": "Give all four roles a model of the card before a batch: the settings of the card come with the last one, and the window of the grading needs RT_OLLAMA_URL = the address of these models.",
           "roles": {
             "ugs-grader": {
               "title": "Grader"
@@ -373,7 +373,7 @@
           "label": "Review",
           "scored": false,
           "writes": "roles",
-          "note": "With a model of the card, the window of the review needs RT_OLLAMA_URL = the address of this model.",
+          "note": "With a model of the card, the window of the review needs RT_OLLAMA_URL = the address of this model. claude-ollama uses the same role and does not reach this address: name an Ollama model with -Model.",
           "roles": {
             "session": {
               "title": "Reviewer"

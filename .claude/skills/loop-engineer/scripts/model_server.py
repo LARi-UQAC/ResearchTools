@@ -14,14 +14,16 @@ Purpose:
     requests, the same tag and the same window.
 
 Pipeline stage:
-    Called by ollama_bridge._post_generate before each request.
+    Called by ollama_bridge._post_generate before each request. `release` is called before a load
+    on the installed Ollama by the grading (Residency, formula OCR) and by aider-plan.ps1.
 
 Settings:
     .claude/local-model-servers.json, machine-local like local-model-config.json.
     models.<tag>: url, program, arguments, environment, start_timeout_s, log.
     No file, or no entry for the tag: the installed Ollama answers, as before.
 
-Exit codes (command line): 0 the server answers, 1 it does not, 2 bad settings.
+Exit codes (command line): 0 the server answers, 1 it does not, 2 bad settings. With --release:
+    0 the card has room, 1 a model did not leave in time, 2 bad settings.
 --------------------------------------------------------------------------
 """
 
@@ -44,6 +46,7 @@ from bridge_text import BridgeError
 DEFAULT_SERVERS_PATH = Path(__file__).resolve().parents[3] / "local-model-servers.json"
 REQUIRED_KEYS = ("url", "program", "arguments", "environment", "start_timeout_s", "log")
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+OLLAMA_PORT = 11434  # port of the installed Ollama, chosen by its maker (specified: its documentation)
 
 
 def server_for(model: str, path: Path | None = None) -> dict[str, Any] | None:
@@ -170,23 +173,99 @@ def base_url(model: str, default: str, path: Path | None = None) -> str:
     return entry["url"].rstrip("/")
 
 
+def _call(url: str, timeout: float, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Purpose: one request in JSON. Inputs: url (str), timeout (float), body (dict | None, None for a
+    GET). Outputs: dict, the reply. Raises: OSError, ValueError."""
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as reply:  # nosec - server_for allows this computer only
+        return json.loads(reply.read().decode("utf-8") or "{}")
+
+
+def release(host: str, timeout_s: float, wait_s: float, poll_s: float, path: Path | None = None) -> list[str]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Make room on the small card: unload the models that the declared servers hold, before the
+        installed Ollama loads another one there.
+
+    Inputs:
+        host (str): the address that is about to load a model.
+        timeout_s (float): limit of each request, in seconds.
+        wait_s (float): time a model has to leave the list of loaded models, in seconds.
+        poll_s (float): pause between two readings of that list, in seconds.
+        path (Path | None): settings file; None reads DEFAULT_SERVERS_PATH.
+
+    Outputs:
+        result (list[str]): the models unloaded. Empty without a settings file, when no declared
+        server runs (none is started for this), and when `host` is not the installed Ollama: the
+        models of the large card do not need this room.
+
+    Raises:
+        BridgeError: bad settings, a server that refuses, or a model still loaded after wait_s.
+    --------------------------------------------------------------------------
+    """
+    file = DEFAULT_SERVERS_PATH if path is None else Path(path)
+    parts = urllib.parse.urlsplit(host)
+    if not file.exists() or parts.hostname not in LOOPBACK or parts.port != OLLAMA_PORT:
+        return []
+    try:
+        tags = list(json.loads(file.read_text(encoding="utf-8-sig"))["models"])
+    except (json.JSONDecodeError, KeyError, TypeError, OSError) as exc:
+        raise BridgeError(f"[SERVER] {file} is not usable: {exc!r}") from exc
+    gone: list[str] = []
+    for url in dict.fromkeys(server_for(tag, file)["url"].rstrip("/") for tag in tags):
+        if not answers(url, timeout_s):
+            continue
+        try:
+            held = [m["name"] for m in _call(url + "/api/ps", timeout_s).get("models") or []]
+            for name in held:
+                _call(url + "/api/generate", timeout_s, {"model": name, "keep_alive": 0})
+            end = time.monotonic() + wait_s
+            while held and _call(url + "/api/ps", timeout_s).get("models"):
+                if time.monotonic() >= end:
+                    raise BridgeError(f"[SERVER] {', '.join(held)} at {url} is still on the card {wait_s:g} s after "
+                                      "the request to leave it")
+                time.sleep(poll_s)
+        except (OSError, ValueError, KeyError) as exc:
+            raise BridgeError(f"[SERVER] {url} did not unload its model: {exc!r}") from exc
+        gone += held
+    return gone
+
+
 def main(argv: list[str] | None = None) -> int:
     """
     --------------------------------------------------------------------------
     Purpose:
-        Command line: start the server of a model, or only say whether it runs.
+        Command line: start the server of a model, only say whether it runs, or make room on the card.
 
     Inputs:
         argv (list[str] | None): arguments; None reads sys.argv.
 
     Outputs:
-        result (int): 0 the server answers, 1 it does not, 2 bad settings.
+        result (int): 0 the server answers, 1 it does not, 2 bad settings (see the module for --release).
     --------------------------------------------------------------------------
     """
     parser = argparse.ArgumentParser(description="Server of one local model.")
-    parser.add_argument("model")
+    parser.add_argument("model", nargs="?")
     parser.add_argument("--start", action="store_true", help="start the server when it does not answer")
+    parser.add_argument("--release", action="store_true", help="unload what the declared servers hold")
+    parser.add_argument("--for", dest="host", help="with --release: the address that is about to load a model")
+    for name, text in (("--timeout", "limit of a request"), ("--wait", "time to leave"), ("--poll", "pause")):
+        parser.add_argument(name, type=float, help=f"with --release: {text}, in seconds")
     args = parser.parse_args(argv)
+    if args.release:
+        if None in (args.host, args.timeout, args.wait, args.poll):
+            parser.error("--release needs --for, --timeout, --wait and --poll")
+        try:
+            gone = release(args.host, args.timeout, args.wait, args.poll)
+        except BridgeError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(f"unloaded: {', '.join(gone)}" if gone else "nothing to unload")
+        return 0
+    if args.model is None:
+        parser.error("name a model, or use --release")
     try:
         entry = server_for(args.model)
     except BridgeError as exc:

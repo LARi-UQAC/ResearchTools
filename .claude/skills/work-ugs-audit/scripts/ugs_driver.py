@@ -206,8 +206,10 @@ def _residency(config: Dict[str, Any]) -> Optional[Residency]:
     if config["driver.keep_models_loaded"]:
         return None
     import ollama_bridge
-    guard = Residency(ollama_bridge.OLLAMA_HOST, config["driver.evict_request_timeout_s"], config["driver.evict_wait_s"],
-                      config["driver.evict_poll_s"], notify=lambda text: _say(text))
+    import model_server
+    bounds = [config[f"driver.evict_{key}_s"] for key in ("request_timeout", "wait", "poll")]
+    guard = Residency(ollama_bridge.OLLAMA_HOST, *bounds, notify=lambda text: _say(text),
+                      others=lambda: model_server.release(ollama_bridge.OLLAMA_HOST, *bounds))
     atexit.register(_release_card, guard)  # the card is left free when the process ends, whatever the way it ends
     return guard
 
@@ -1485,10 +1487,17 @@ def _ocr_service(settings: Dict[str, Any]) -> "formula_ocr.Service":
     except Exception as error:  # noqa: BLE001 - named, never a silent default (R3)
         raise DriverError(f"equation OCR: the pdf2md pipeline port cannot be read ({type(error).__name__})") from None
     def free_gpu() -> int:
-        if ugs_config.load(ugs_config.default_path())["driver.keep_models_loaded"]:
+        config = ugs_config.load(ugs_config.default_path())
+        if config["driver.keep_models_loaded"]:
             return 0  # the card holds the models of the run and the MinerU server together
         import ollama_bridge  # the owner of the daemon address (R2); on the path since the bridge deps were built
+        import model_server
         unloaded = formula_ocr.unload_ollama(ollama_bridge.OLLAMA_HOST, settings["ocr_timeout_s"])
+        try:  # the MinerU server loads on the small card, where a second Ollama may hold the model of local-writer
+            unloaded += len(model_server.release(ollama_bridge.OLLAMA_HOST, *(
+                config[f"driver.evict_{key}_s"] for key in ("request_timeout", "wait", "poll"))))
+        except RuntimeError as error:
+            raise formula_ocr.OcrUnavailable(str(error)) from error
         if unload_notice(unloaded):
             _say(unload_notice(unloaded))
         return unloaded

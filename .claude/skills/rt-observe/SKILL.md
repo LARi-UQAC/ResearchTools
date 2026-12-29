@@ -83,7 +83,7 @@ each on the card, and the buttons Optimize, Bench, Start and Stop of the fast en
 | Button | Written in | Read by |
 |---|---|---|
 | Use M as Coder, Auditor | `config\aider\` of the data folder | `aider-setup` |
-| Use M as Grader, Vision, Reviewer... | the role, through `model_resolver.py --adopt-role`, and `config\ugs_config.json` for the grading | `work-ugs-audit`, reviews |
+| Use M as Grader, Vision, Reviewer... | the role, through `model_resolver.py --adopt-role`, and `config\ugs_config.json`, which names the set of settings, once every grading role has a model of the card | `work-ugs-audit`, reviews |
 | Thinking: off, low, high, xhigh | `config\model-efforts.json`, one value per model | `ollama_bridge.py` |
 | Speech recognition | `.claude/local-voice-stt.json` | the voice panel, at its next start |
 | Back to Ollama | removes the choice and gives back the roles held before | |
@@ -93,6 +93,8 @@ and thinking stays off. The page sends an identifier only. The server builds the
 confirmation, then reads the file again: a choice that is not in the file is shown as not done. `model_choice.py` refuses
 (exit 2) a model that is not optimized, does not fit, has the other role of the pair, has a smaller window than its role
 needs, or whose card is absent. The replaced files are kept beside the new ones, with `previous` in their name.
+The settings of the kit are a copy: when `aider-setup/config` changes later, the choice is shown as out of date, the kit
+refuses to run on it (exit 2), and the choice is made again.
 
 `start_long.py` starts and stops the comparison of the engines and the bench of the speech models. `tuning_history.py`
 keeps one line per optimization in `results\tuning-history.jsonl`, and in PostgreSQL when the journal uses it.

@@ -195,6 +195,54 @@ function Get-FixMessage([string]$planName, [string]$output, [int]$maxChars) {
            "Output of the test command:`n$text"
 }
 
+function Get-LostStepsMessage([string]$planName, [string[]]$steps, [string]$output, [int]$maxChars) {
+    <#
+    Purpose: the order given to a session after Restore-BestAttempt took away the code of some steps.
+    Details: the suite is often green at that moment, so the session is never told that it fails: measured 2026-12-28, a
+             model given a green output ticked five steps again and wrote no code.
+    Inputs: plan name; steps - from Reset-LostSteps; output - the red output of the version that was taken away; largest
+            number of its characters to send (the end is kept). Outputs: string.
+    #>
+    $text = $output.Trim()
+    if ($text.Length -gt $maxChars) { $text = "(start of the output removed)`n" + $text.Substring($text.Length - $maxChars) }
+    return "A previous session wrote the steps below for $planName and broke the test suite. Its code was removed and the " +
+           "earlier files, with more passing tests, are back. These steps are open again:`n" + ($steps -join "`n") + "`n`n" +
+           "For each one, compare the plan with the files as they are now, and write the code and the tests that are missing. " +
+           "Tick a step in the '## $planName' section of progress.md only in the reply that writes its code, or when you " +
+           "found its code in the files. Keep every passing test green. Do not read or act on any other plan, and do not " +
+           "move or rename any file.`n`nThe removed version failed like this. Do not repeat its error:`n$text"
+}
+
+function Reset-LostSteps([string]$root, [string]$ledger, [string]$planName, [string]$commit, [string]$sectionBefore) {
+    <#
+    Purpose: after a restore, open again the steps that were ticked after the version that came back.
+    Details: a step stays ticked when it was ticked in that commit, or before the round. When the ledger is not in git,
+             only the second is known, so every step ticked in the round is open again.
+    Inputs: root - project; ledger - full path of progress.md; planName; commit - the version that is back;
+            sectionBefore - the section of the plan when the round started.
+    Outputs: array of the lines open again, empty when there is none. The file is written only when there is one.
+    #>
+    $ticked = '^\s*-\s*\[[xX~]\]\s*(.+?)\s*$'
+    $info = New-Object System.Diagnostics.ProcessStartInfo "git", ('-C "{0}" show "{1}:./{2}"' -f $root.TrimEnd('\'), $commit, $ledger.Substring($root.TrimEnd('\').Length + 1).Replace('\', '/'))
+    $info.UseShellExecute = $false; $info.CreateNoWindow = $true; $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = New-Object System.Text.UTF8Encoding $false   # the console code page would change the accents
+    $git = [System.Diagnostics.Process]::Start($info); $then = $git.StandardOutput.ReadToEnd(); $null = $git.StandardError.ReadToEnd(); $git.WaitForExit()
+    $kept = @($sectionBefore -split "`r?`n")
+    if ($git.ExitCode -eq 0) { $kept += (Get-PlanSection $then $planName) }   # no @( ): it would add one item, the whole list
+    $kept = @($kept | Where-Object { $_ -match $ticked } | ForEach-Object { $Matches[1] })
+    $lines = [System.IO.File]::ReadAllText($ledger) -split "`n"
+    $inside = $false; $lost = @()
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*##\s+(\S+)\s*$') { $inside = $Matches[1] -eq $planName; continue }
+        if ($inside -and $lines[$i] -match $ticked -and $kept -notcontains $Matches[1]) {
+            $lines[$i] = $lines[$i] -replace '^(\s*-\s*)\[[xX~]\]', '$1[ ]'
+            $lost += $lines[$i].Trim()
+        }
+    }
+    if ($lost.Count -gt 0) { [System.IO.File]::WriteAllText($ledger, ($lines -join "`n"), (New-Object System.Text.UTF8Encoding $false)) }
+    return ,$lost
+}
+
 function Invoke-ProjectGit([string]$root, [string[]]$arguments) {
     <# Purpose: run git in the project. Inputs: folder, arguments. Outputs: the lines, to wrap in @(). Raises: git fails. #>
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"

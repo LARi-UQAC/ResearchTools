@@ -222,6 +222,16 @@
       "unit": "seconds",
       "provenance": "chosen 2026-12-28 - nvidia-smi answers in less than one second here; read once, when the page starts"
     },
+    "role_change": {
+      "value": 60,
+      "unit": "seconds for one call of model_resolver.py",
+      "provenance": "chosen 2026-12-29 - the resolver itself waits for one 'ollama list'"
+    },
+    "long_start": {
+      "value": 60,
+      "unit": "seconds until a comparison or a speech bench has begun, or is stopped",
+      "provenance": "chosen 2026-12-29 - same limit as Start-LlmDetached of the scripts"
+    },
     "engine_detach": {
       "value": 90,
       "unit": "seconds until a measurement has begun, or a stop is finished",
@@ -316,6 +326,9 @@
         "coding": {
           "label": "Coding",
           "scored": true,
+          "writes": "kit",
+          "set": "coding",
+          "note": "Before the kit starts, start the models: coding.",
           "roles": {
             "coder": {
               "title": "Coder"
@@ -328,6 +341,9 @@
         "grading": {
           "label": "Grading",
           "scored": false,
+          "writes": "roles",
+          "set": "grading",
+          "note": "With models of the card, all four roles must use them, and the window of the grading needs RT_OLLAMA_URL = the address of these models.",
           "roles": {
             "ugs-grader": {
               "title": "Grader"
@@ -356,6 +372,8 @@
         "review": {
           "label": "Review",
           "scored": false,
+          "writes": "roles",
+          "note": "With a model of the card, the window of the review needs RT_OLLAMA_URL = the address of this model.",
           "roles": {
             "session": {
               "title": "Reviewer"
@@ -363,8 +381,18 @@
           }
         }
       },
-      "unit": "task -> roles of model_resolver.py, in the order of the page; scored means that the coding bench gives the roles",
+      "unit": "task -> roles of model_resolver.py, in the order of the page; scored means that the coding bench gives the roles. writes: what a choice changes, kit (settings of aider-setup) or roles (model_resolver.py), absent when the task keeps its model; set: the set of gateway.json that serves the task",
       "provenance": "specified: Issue #154, zone 2, and the owner on 2026-12-28. Card of the writer: owner, 2026-12-26"
+    },
+    "efforts": {
+      "value": [
+        "off",
+        "low",
+        "high",
+        "xhigh"
+      ],
+      "unit": "efforts that the engines accept (llmserve.py), off first",
+      "provenance": "owner, 2026-12-28: off for coding, xhigh for general use. off is what the skills send today"
     },
     "role_level": {
       "value": "full",

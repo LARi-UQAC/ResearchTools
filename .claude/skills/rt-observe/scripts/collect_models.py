@@ -21,7 +21,13 @@ settings files of the scripts, on the server. The page sends an identifier, and 
 is not in the list is refused by rt_actions, so no value of a request ever reaches a command line.
 A name of a settings file that is not a plain name is refused too, because it goes into an argv.
 
-A clone without the scripts folder has no action and an `unavailable` section WITH ITS REASON (R8, R11).
+The settings of the scripts are in their folder. What belongs to this computer (engines, results,
+progress, machine.json) is in the data folder named by RT_ENGINE_HOME. Without the scripts or without
+that variable there is no action and an `unavailable` section WITH ITS REASON (R8, R11): the engines
+are not installed, and every skill works on Ollama.
+
+The buttons "Use" and "Back to Ollama" are entries of the same whitelist. model_choice.py writes the
+choice, and `active` in the section says which choices the files hold, read again after each write.
 """
 import importlib.util
 import json
@@ -33,18 +39,27 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import collect_meters
-from collect_local import _cfg
+import model_choice
+import tuning_history
+from collect_local import ConfigKeyError, _cfg
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 GROUP = "models"  # the tab that shows these actions; the Actions panel leaves them out
 BUSY = ("running", "auditing")
-RUN_FILES = {"optimizer": "tuning.json", "bench": "bench.json"}
+RUN_FILES = {"optimizer": "tuning.json", "bench": "bench.json", "comparison": "comparison.json",
+             "speech": "speech.json"}
+HOME_KEY = "RT_ENGINE_HOME"
+SPEECH_SETTINGS = ".claude/skills/opt-local-stt-vram/stt-bench-config.json"
 POWERSHELL = ["{powershell}", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
 # The one action the page names itself; the page contract test reads it here.
 STOP_ACTION = "measure.stop"
 OPTIMIZED_ENGINE = "strata"  # the engine of a report written before the engines were compared
 _BENCH = {}  # bench modules already loaded, by path
 _CARDS = []  # the cards of this machine, read once: a card does not appear while the page runs
+
+
+class NotInstalled(ValueError):
+    """The engines are not on this computer: the message is shown on the page."""
 
 
 def engine_root(config, repo_root):
@@ -62,6 +77,61 @@ def engine_root(config, repo_root):
     --------------------------------------------------------------------------
     """
     return (Path(repo_root) / _cfg(config, "paths", "engine_scripts")).resolve()
+
+
+def folders(config, repo_root):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The folder of the scripts and the folder of what belongs to this computer.
+
+    Inputs:
+        config (dict): parsed observe-config.json
+        repo_root (Path): the repository root
+
+    Outputs:
+        root, data (Path, Path)
+
+    Raises:
+        NotInstalled: one of them is missing, with the reason shown on the page.
+    --------------------------------------------------------------------------
+    """
+    root = engine_root(config, repo_root)
+    if not (root / "Bench-Model.ps1").is_file():
+        raise NotInstalled("the measuring scripts are not in the folder named by "
+                         "paths.engine_scripts in observe-config.json")
+    named = os.environ.get(HOME_KEY, "").strip()
+    if not named or not Path(named).is_absolute() or not Path(named).is_dir():
+        raise NotInstalled("the fast engines are not installed on this computer: the variable %s %s. "
+                         "The skills use Ollama." % (HOME_KEY, "names no folder" if named
+                                                     else "is not set"))
+    return root, Path(named).resolve()
+
+
+def _settings(root, data, name):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        One settings file, from the place where the scripts read it (gateway/home.py).
+
+    Inputs:
+        root (Path), data (Path): see folders
+        name (str): machine, gateway or another name, without .json
+
+    Outputs:
+        content (dict)
+
+    Raises:
+        OSError: the file is missing or does not parse.
+    --------------------------------------------------------------------------
+    """
+    own = data / "config" / ("%s.json" % name)
+    path = own if name == "machine" or (name == "gateway" and own.exists()) else (
+        root / "config" / ("%s.json" % name))
+    content = _read(path)
+    if content is None:
+        raise OSError("%s is missing or does not parse" % path)
+    return content
 
 
 def _read(path):
@@ -223,18 +293,19 @@ def run_state(path, born=_born):
     return {key: run[key] for key in keep if key in run}
 
 
-def _choices(root):
+def _choices(root, data):
     """
     --------------------------------------------------------------------------
     Purpose:
         What the owner can choose: models, engines of each model, levels, sets, card.
 
     Inputs:
-        root (Path): the scripts folder
+        root (Path), data (Path): see folders
 
     Outputs:
         choices (dict): models [{name, engines}], levels [{id, role, checks}], sets [{id, role}],
-        gpu (str), limits {temperature_c, shared_mib}, plus the parsed bench settings under `bench`
+        gpu (str), limits {temperature_c, shared_mib}, plus the parsed settings under `bench` and
+        `gateway`
 
     Raises:
         ValueError: a name that goes into a command line is not a plain name.
@@ -242,12 +313,11 @@ def _choices(root):
     --------------------------------------------------------------------------
     """
     bench = _bench(root)
-    settings = {}
-    for key in ("bench-coding", "gateway", "machine"):
-        settings[key] = _read(root / "config" / ("%s.json" % key))
-        if settings[key] is None:
-            raise OSError("config/%s.json is missing or does not parse" % key)
-    known = bench.known_models(settings["bench-coding"])
+    settings = {key: _settings(root, data, key) for key in ("bench-coding", "gateway", "machine")}
+    try:
+        known = bench.known_models(settings["bench-coding"])
+    except SystemExit as exc:  # how the scripts refuse; it must not end the dashboard
+        raise OSError(getattr(exc, "message", "the measuring scripts refused")) from exc
     order = list(settings["bench-coding"]["engines"])
     choices = {
         "models": [{"name": name, "engines": [e for e in order if e in found[2]]}
@@ -264,7 +334,7 @@ def _choices(root):
     for name in names:
         if not NAME.match(name):
             raise ValueError("%r in the settings of the scripts is not a plain name" % name)
-    return dict(choices, bench=settings["bench-coding"])
+    return dict(choices, bench=settings["bench-coding"], gateway=settings["gateway"])
 
 
 def _meters(config):
@@ -331,14 +401,14 @@ def card_choices(cards, target, need_mib, default=None):
     return out
 
 
-def optimized(root, known, sizes):
+def optimized(data, known, sizes):
     """
     --------------------------------------------------------------------------
     Purpose:
         The last finished optimization of each model.
 
     Inputs:
-        root (Path): the scripts folder
+        data (Path): the data folder
         known (iterable[str]): names of the models; the report of a set of models is left out
         sizes (dict): settings of the measures, see _meters
 
@@ -347,7 +417,7 @@ def optimized(root, known, sizes):
     --------------------------------------------------------------------------
     """
     found = {}
-    for path in sorted((root / "results" / "tuning").glob("*/report.json")):
+    for path in sorted((data / "results" / "tuning").glob("*/report.json")):
         report = _read(path)
         if not isinstance(report, dict) or report.get("model") not in known:
             continue
@@ -365,14 +435,14 @@ def optimized(root, known, sizes):
     return found
 
 
-def installed(root, settings):
+def installed(data, settings):
     """
     --------------------------------------------------------------------------
     Purpose:
         The models that Ollama keeps on the disk and that the measuring scripts do not know yet.
 
     Inputs:
-        root (Path): the scripts folder
+        data (Path): the data folder
         settings (dict): the bench settings; an engine option that names a tag links it to a model
 
     Outputs:
@@ -380,7 +450,7 @@ def installed(root, settings):
         Ollama is not called.
     --------------------------------------------------------------------------
     """
-    machine = _read(root / "config" / "machine.json") or {}
+    machine = _read(data / "config" / "machine.json") or {}
     if not machine.get("ollamaFolder"):
         return {}
     base = Path(os.path.expandvars(machine["ollamaFolder"])) / "manifests"
@@ -396,14 +466,14 @@ def installed(root, settings):
     return dict(sorted(found.items()))
 
 
-def progress(root, note, settings, now):
+def progress(root, data, note, settings, now):
     """
     --------------------------------------------------------------------------
     Purpose:
         How far a measurement is.
 
     Inputs:
-        root (Path): the scripts folder
+        root (Path), data (Path): see folders
         note (dict): content of its progress file, `folder` included
         settings (dict): the bench settings
         now (datetime): injected (R19)
@@ -422,7 +492,7 @@ def progress(root, note, settings, now):
         pass
     if note.get("folder"):
         folder = Path(note["folder"]).resolve()
-        if (root / "results").resolve() in folder.parents:
+        if (data / "results").resolve() in folder.parents:
             out["folder"] = folder
     if "measures" in note:
         out["text"] = "measure %d" % (note["measures"] + 1)
@@ -468,14 +538,14 @@ def assigned(path):
             if isinstance(entry, dict) and isinstance(entry.get("tag"), str)}
 
 
-def board(root, choices, settings, ranked, runs, now, config, cards=(), roles=None):
+def board(root, data, choices, settings, ranked, runs, now, config, cards=(), roles=None, ctx=None):
     """
     --------------------------------------------------------------------------
     Purpose:
         The table of the tab: one line per model, and what runs now with its live values.
 
     Inputs:
-        root (Path): the scripts folder
+        root (Path), data (Path): see folders
         choices (dict): see _choices
         settings (dict): the bench settings
         ranked (list[dict]): ranking of the level that gives the roles, best first
@@ -484,24 +554,26 @@ def board(root, choices, settings, ranked, runs, now, config, cards=(), roles=No
         config (dict): parsed observe-config.json
         cards (iterable[dict]): the cards of the machine, see _read_cards
         roles (dict | None): role -> tag of the resolver, see assigned
+        ctx (dict | None): what the choices need, see choice_context; None offers no choice
 
     Outputs:
-        board (dict): `level`, `tasks` [{id, label, scored, rows}], where rows is [{role, title, model, known, engine, cards, optimize, bench, audits,
-        testing, action {optimize, bench}, refused {optimize, bench}}], `running` {program, model,
+        board (dict): `level`, `tasks` [{id, label, scored, now, back, rows}], where rows is [{role, title, model, known, engine, cards, optimize, bench, audits,
+        testing, action {optimize, bench}, refused {optimize, bench}, use [{title, id, why}]}],
+        `running` {program, model,
         text, share, elapsed_s, remaining_s, live} or None, and `scales` of the meters.
     --------------------------------------------------------------------------
     """
     sizes, level = _meters(config), _cfg(config, "meters", "role_level")
     names = [m["name"] for m in choices["models"]]
-    tuned = optimized(root, names, sizes)
+    tuned = optimized(data, names, sizes)
     best = {}
     for record in ranked:  # one line per model, its best engine: the ranking is already in order
         best.setdefault(record["model"], record)
     program = next((k for k, run in runs.items() if run and run["state"] in BUSY), None)
     running = None
     if program:
-        note = _read(root / "state" / RUN_FILES[program]) or {}
-        part = progress(root, note, settings, now)
+        note = _read(data / "state" / RUN_FILES[program]) or {}
+        part = progress(root, data, note, settings, now)
         folder = part.pop("folder")
         running = dict(part, program=program, model=runs[program].get("model"),
                        state=runs[program]["state"], auditor=runs[program].get("auditor"),
@@ -513,7 +585,7 @@ def board(root, choices, settings, ranked, runs, now, config, cards=(), roles=No
     if running and program == "bench":
         judge = running["auditor"] or next((n for n in best if n != running["model"]), None)
 
-    others = installed(root, settings)
+    others = installed(data, settings)
 
     def line(name, role, title, task, card):
         """Purpose: one line. Inputs: name, role, title (str), task (dict), card (str): its card
@@ -529,7 +601,7 @@ def board(root, choices, settings, ranked, runs, now, config, cards=(), roles=No
         fit, record = tuned.get(name), best.get(name)
         values = None
         if record:
-            folder = root / "results" / "bench" / str(record["id"])
+            folder = data / "results" / "bench" / str(record["id"])
             values = dict(collect_meters.summary(
                 folder / ("%s-requests.csv" % level), sizes["short_tokens"],
                 sizes["long_tokens"]) or {}, score=record["score"], checks=record["checks"])
@@ -549,9 +621,33 @@ def board(root, choices, settings, ranked, runs, now, config, cards=(), roles=No
             out["refused"]["bench"] = "optimize this model first: its best engine is not known"
         return out
 
+    def uses(task_id, task, name):
+        """Purpose: the choices of one line. Inputs: task_id (str), task (dict), name (str).
+        Outputs: list of dict, one per role of the task."""
+        found = []
+        for role, spec in task["roles"].items() if ctx and name in names else ():
+            why = model_choice.offer(ctx, task_id, role, name)["why"]
+            found.append({"title": spec["title"], "why": why,
+                          "id": None if why else "use.%s.%s.%s" % (task_id, role, name)})
+        return found
+
+    def used(task):
+        """Purpose: what a task uses now, in words. Inputs: task (dict). Outputs: str."""
+        if not ctx or not task.get("writes"):
+            return ""
+        if task["writes"] == "kit":
+            if not ctx["kit"]["chosen"]:
+                return "Ollama, settings of the skill"
+            held = ctx["kit"]
+        else:
+            held = {role: (ctx["roles"].get(role) or {}).get("tag") for role in task["roles"]}
+        return ", ".join("%s: %s" % (spec["title"], held.get(role) or "none")
+                         for role, spec in task["roles"].items())
+
     tasks, by_tag = [], {}
     for name, engines in settings.get("models", {}).items():
         by_tag.update({str(option): name for options in engines.values() for option in options})
+    by_tag.update(model_choice.engine_tags(ctx["gateway"]) if ctx else {})
     for key, task in _cfg(config, "meters", "tasks").items():
         if task["scored"]:  # the bench gives the roles: best first
             holders = [name for name in order if name in best]
@@ -566,13 +662,158 @@ def board(root, choices, settings, ranked, runs, now, config, cards=(), roles=No
         held = {entry["model"] for entry in lines}
         lines += [line(name, "challenger", "Challenger", task, None)
                   for name in [*order, *others] if name not in held]
-        tasks.append({"id": key, "label": task["label"], "scored": task["scored"], "rows": lines})
-    machine = _read(root / "config" / "machine.json") or {}
+        for entry in lines:
+            entry["use"] = uses(key, task, entry["model"])
+        tasks.append({"id": key, "label": task["label"], "scored": task["scored"], "rows": lines,
+                      "now": used(task), "note": task.get("note", ""),
+                      "back": "ollama.%s" % key if ctx and task.get("writes") else None})
+    machine = _read(data / "config" / "machine.json") or {}
     scales = {key: _cfg(config, "meters", key) for key in ("speed", "power", "temperature")}
     scales["memory"] = [0, machine.get("vramMiB")]
     return {"level": level, "tasks": tasks, "running": running, "scales": scales,
             "marks": {"power": machine.get("powerLimitW"),
                       "temperature": choices["limits"]["temperature_c"]}}
+
+
+def model_names(config, repo_root):
+    """Purpose: the models of the measuring scripts. Inputs: config (dict), repo_root (Path).
+    Outputs: list[str]. Raises: ValueError, OSError, KeyError, see folders and _choices."""
+    return [m["name"] for m in _choices(*folders(config, repo_root))["models"]]
+
+
+def speech_models(config, repo_root):
+    """Purpose: the speech models that opt-local-stt-vram measures. Inputs: config (dict), not used,
+    repo_root (Path). Outputs: list[str], NAME:COMPUTE; empty when its settings are absent."""
+    listed = (_read(Path(repo_root) / SPEECH_SETTINGS) or {}).get("default_candidates", {})
+    return [name for name in listed.get("value", [])
+            if len(name.split(":")) == 2 and all(NAME.match(part) for part in name.split(":"))]
+
+
+def choice_context(config, repo_root, born=_born, cards=None):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Everything model_choice.offer looks at, read now.
+
+    Inputs:
+        config (dict): parsed observe-config.json
+        repo_root (Path): the repository root
+        born (callable), cards (list[dict] | None): injected for the tests, see collect
+
+    Outputs:
+        ctx, where (dict, dict): the context of model_choice.offer, then `data` (Path) and `server`
+        (address of the models of the card).
+
+    Raises:
+        ValueError, OSError, KeyError: see folders and _choices.
+        model_choice.Refused: a file of the choices cannot be read.
+    --------------------------------------------------------------------------
+    """
+    root, data = folders(config, repo_root)
+    choices = _choices(root, data)
+    if cards is None:
+        cards = _read_cards(_cfg(config, "timeouts_seconds", "card_list"))
+    names = [m["name"] for m in choices["models"]]
+    fit = optimized(data, names, _meters(config))
+    need = {name: (fit[name]["values"] or {}).get("vram_mib") for name in fit}
+    return ({"tasks": _cfg(config, "meters", "tasks"), "fit": fit, "gpu": choices["gpu"],
+             "cards": {name: card_choices(cards, choices["gpu"], need[name]) for name in fit},
+             "gateway": choices["gateway"], "running": _served(data, born),
+             "roles": model_choice.role_entries(repo_root, _cfg(config, "paths", "model_state")),
+             "kit": model_choice.kit_models(repo_root, data)},
+            {"data": data, "server": "http://127.0.0.1:%d" % choices["gateway"].get("frontPort", 0)})
+
+
+def _choice_actions(config, repo_root, choices):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The entries that write a choice, and the two long programs that have no page of their own.
+        A choice that is not possible now stays in the list: model_choice.py refuses it.
+
+    Inputs:
+        config (dict), repo_root (Path)
+        choices (dict | None): see _choices, None when the engines are not installed
+
+    Outputs:
+        entries (list[dict])
+    --------------------------------------------------------------------------
+    """
+    here = Path(__file__).resolve().parent
+    long_s = _cfg(config, "timeouts_seconds", "engine_detach")
+    change_s = 2 * _cfg(config, "timeouts_seconds", "role_change")
+
+    def entry(key, label, what, script, args, confirm, verify, timeout_s=change_s):
+        """Purpose: one whitelist entry. The interpreter is the one of the dashboard."""
+        return {"id": key, "label": label, "what": "%s: %s" % (" ".join([script, *args]), what),
+                "argv": [sys.executable, str(here / script), *args], "group": GROUP,
+                "destructive": True, "confirm": confirm, "verify": verify,
+                "invalidate": ["models"], "timeout_seconds": timeout_s}
+
+    entries = []
+    for name in speech_models(config, repo_root):
+        model, _, compute = name.partition(":")
+        entries.append(entry(
+            "speech.%s.%s" % (model, compute), "Speech: %s, %s" % (model, compute),
+            "writes the speech model of this computer. The dashboard reads it when it starts.",
+            "model_choice.py", ["--task", "speech", "--model", name],
+            "The voice panel will use %s after a restart of the dashboard. Write it?" % name,
+            "choice_active"))
+    entries.append(entry(
+        "speech.default", "Speech: model of the repository", "takes the choice away.",
+        "model_choice.py", ["--task", "speech", "--default"],
+        "The voice panel will use the model of the repository after a restart. Write it?",
+        "choice_active"))
+    if choices is None:
+        return entries
+    names = [m["name"] for m in choices["models"]]
+    for key, task in _cfg(config, "meters", "tasks").items():
+        if not task.get("writes"):
+            continue
+        for role, spec in task["roles"].items():
+            for name in names:
+                entries.append(entry(
+                    "use.%s.%s.%s" % (key, role, name),
+                    "%s, %s: use %s" % (task["label"], spec["title"], name),
+                    "writes the settings of this task. No model is started.",
+                    "model_choice.py", ["--task", key, "--role", role, "--model", name],
+                    "%s will use %s as %s from its next start. Write it?"
+                    % (task["label"], name, spec["title"]), "choice_active"))
+        entries.append(entry(
+            "ollama.%s" % key, "%s: back to Ollama" % task["label"],
+            "gives back the settings and the models used before.",
+            "model_choice.py", ["--task", key, "--default"],
+            "%s will use Ollama again from its next start. Write it?" % task["label"],
+            "choice_active",
+            _cfg(config, "timeouts_seconds", "role_change") * (len(task["roles"]) + 1)))
+    for name in sorted(set(model_choice.engine_tags(choices["gateway"]).values()) & set(names)):
+        for effort in _cfg(config, "meters", "efforts"):
+            entries.append(entry(
+                "effort.%s.%s" % (name, effort), "Thinking of %s: %s" % (name, effort),
+                "read by ollama_bridge.py, for the grading, the review and the plan checks. The kit "
+                "keeps its own setting.",
+                "model_choice.py", ["--model", name, "--effort", effort],
+                "The thinking takes a part of the length of the answer, and only 'off' was measured "
+                "with these skills. Write it?" if effort != model_choice.OFF else
+                "%s will answer without thinking first. Write it?" % name, "choice_active"))
+    for name in names:
+        entries.append(entry(
+            "compare.%s" % name, "Compare the engines: %s" % name,
+            "measures every engine and the effect of each setting, for a publication. After a stop "
+            "it continues where it was.", "start_long.py", ["comparison", "--model", name],
+            "This uses the %s for several hours. Run it?" % choices["gpu"],
+            "measurement_started", long_s))
+    entries.append(entry(
+        "speech.bench", "Bench of the speech models", "needs %s in the data folder. It downloads the "
+        "models that are missing." % "config/speech-reference.txt", "start_long.py", ["speech"],
+        "This downloads the speech models that are missing and uses the card of the voice panel. "
+        "Run it?", "measurement_started", long_s))
+    for name, label in (("comparison", "comparison"), ("speech", "speech bench")):
+        entries.append(entry(
+            "stop.%s" % name, "Stop the %s" % label, "with the programs it started, and nothing "
+            "else.", "start_long.py", [name, "--stop"], "Stop the %s?" % label,
+            "measurement_stopped", long_s))
+    return entries
 
 
 def actions(config, repo_root):
@@ -586,17 +827,20 @@ def actions(config, repo_root):
         repo_root (Path): the repository root
 
     Outputs:
-        entries (list[dict]): empty when the scripts are absent or cannot be read, which the
-        `models` section then explains.
+        entries (list[dict]): only the choice of the speech model when the scripts are absent or
+        cannot be read, which the `models` section then explains.
     --------------------------------------------------------------------------
     """
-    root = engine_root(config, repo_root)
     try:
-        choices = _choices(root)
+        root, data = folders(config, repo_root)
+        choices = _choices(root, data)
         level = _cfg(config, "meters", "role_level")
-        fit = optimized(root, [m["name"] for m in choices["models"]], _meters(config))
+        fit = optimized(data, [m["name"] for m in choices["models"]], _meters(config))
     except Exception:  # noqa: BLE001 - the section reports the reason, the other actions stay
-        return []
+        try:
+            return _choice_actions(config, repo_root, None)
+        except ConfigKeyError:  # settings of another version: the rest of the page stays
+            return []
     start_s = _cfg(config, "timeouts_seconds", "engine_start")
     detach_s = _cfg(config, "timeouts_seconds", "engine_detach")
 
@@ -644,24 +888,24 @@ def actions(config, repo_root):
         "engine.stop", "Stop the models", "stops what Start-Gateway.ps1 started, and nothing else.",
         "Stop-Gateway.ps1", [], "A request in progress fails. Stop the models?",
         "engine_stopped", detach_s))
-    return entries
+    return entries + _choice_actions(config, repo_root, choices)
 
 
-def _served(root, born):
+def _served(data, born):
     """
     --------------------------------------------------------------------------
     Purpose:
         The models kept in memory by Start-Gateway.ps1.
 
     Inputs:
-        root (Path): the scripts folder
+        data (Path): the data folder
         born (callable): process number -> start time or None
 
     Outputs:
         names (list[str]): the programs of the state file that still live, without the front.
     --------------------------------------------------------------------------
     """
-    parts = _read(root / "state" / "gateway.json") or []
+    parts = _read(data / "state" / "gateway.json") or []
     return [p["name"] for p in (parts if isinstance(parts, list) else [parts])
             if p.get("name") != "front" and born(p.get("pid", 0)) is not None]
 
@@ -682,19 +926,28 @@ def collect(config, repo_root, now, born=_born, cards=None):
     Outputs:
         section (dict): `status`, then `choices`, `runs` (optimizer and bench, now or last),
         `busy`, `served`, `board` (the table and the live values), `rankings` by level (place,
-        score, spread, time, speed, power, audit with its auditor) and `history`; or `status: unavailable` with the reason.
+        score, spread, time, speed, power, audit with its auditor), `history`, `tuning_history` (last
+        optimizations) and `active` (choices held by the files); or `status: unavailable` with the
+        reason.
     --------------------------------------------------------------------------
     """
-    root = engine_root(config, repo_root)
-    if not (root / "Bench-Model.ps1").is_file():
-        return {"status": "unavailable", "collected_at": now.isoformat(),
-                "reason": "the measuring scripts are not in the folder named by "
-                          "paths.engine_scripts in observe-config.json"}
-    choices = _choices(root)
+    speech = {"choices": speech_models(config, repo_root), "now": "%s, %s" % (
+        config["voice"]["stt"]["model_size"]["value"],
+        config["voice"]["stt"]["compute_type"]["value"]) if "voice" in config else ""}
+    try:
+        root, data = folders(config, repo_root)
+    except NotInstalled as exc:
+        return {"status": "unavailable", "collected_at": now.isoformat(), "reason": str(exc),
+                "speech": speech, "active": model_choice.speech_in_force(repo_root)}
+    if cards is None:
+        cards = _read_cards(_cfg(config, "timeouts_seconds", "card_list"))
+    ctx, _ = choice_context(config, repo_root, born, cards)
+    choices = _choices(root, data)
+    choices.pop("gateway")
     settings, bench = choices.pop("bench"), _bench(root)
-    records = _lines(root / settings["history"])
+    records = _lines(data / settings["history"])
     audits = {}
-    for audit in _lines(root / settings["audits"]):
+    for audit in _lines(data / settings["audits"]):
         audits[audit.get("run")] = audit
     shown = ("place", "id", "date", "level", "model", "engine", "gpu", "score", "scores", "spread",
              "checks", "seconds_per_repetition", "seconds_per_correct_program", "writing_tok_s",
@@ -709,16 +962,22 @@ def collect(config, repo_root, now, born=_born, cards=None):
             out.update(audit=audit.get("score"), auditor=audit.get("auditor"))
         return out
 
-    runs = {name: run_state(root / "state" / file, born) for name, file in RUN_FILES.items()}
+    runs = {name: run_state(data / "state" / file, born) for name, file in RUN_FILES.items()}
     cap = _cfg(config, "caps", "models_history")
     ranked = {level["id"]: bench.ranking(records, level["id"]) for level in choices["levels"]}
-    return {"board": board(root, choices, settings,
+    kept = tuning_history.read(data)
+    return {"board": board(root, data, choices, settings,
                            ranked.get(_cfg(config, "meters", "role_level"), []), runs, now, config,
-                           _read_cards(_cfg(config, "timeouts_seconds", "card_list"))
-                           if cards is None else cards,
-                           assigned(Path(repo_root) / _cfg(config, "paths", "model_state"))),
+                           cards, assigned(Path(repo_root) / _cfg(config, "paths", "model_state")),
+                           ctx),
+            "active": model_choice.in_force(ctx, repo_root, data), "speech": speech,
+            "efforts": {"levels": _cfg(config, "meters", "efforts"), "models": sorted(
+                set(model_choice.engine_tags(ctx["gateway"]).values()) & {
+                    m["name"] for m in choices["models"]})},
+            "tuning_history": [{key: r.get(key) for key in ("finished", "model", "accepted")}
+                               for r in reversed(kept[-cap:])],
             "status": "ok", "collected_at": now.isoformat(), "choices": choices, "runs": runs,
             "busy": any(run and run["state"] in BUSY for run in runs.values()),
-            "served": _served(root, born),
+            "served": _served(data, born),
             "rankings": {key: [row(r) for r in found] for key, found in ranked.items()},
             "history": [row(r) for r in reversed(records[-cap:])], "history_total": len(records)}

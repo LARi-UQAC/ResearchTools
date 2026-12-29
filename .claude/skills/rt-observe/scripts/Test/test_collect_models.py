@@ -18,6 +18,7 @@ Run:
     python .claude/skills/rt-observe/scripts/Test/test_collect_models.py
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -54,8 +56,10 @@ def value(content):
 CONFIG = {"paths": {"engine_scripts": value("engine"), "model_state": value("roles.json")},
           "caps": {"models_history": value(2)},
           "timeouts_seconds": {"engine_start": value(480), "engine_detach": value(90),
-                               "card_list": value(1)},
-          "meters": {"window_s": value(10), "instant_s": value(1.5), "silent_s": value(5),
+                               "card_list": value(1), "role_change": value(7),
+                               "long_start": value(1)},
+          "meters": {"efforts": value(["off", "xhigh"]),
+                     "window_s": value(10), "instant_s": value(1.5), "silent_s": value(5),
                      "tail_bytes": value(4096), "short_tokens": value(1000),
                      "long_tokens": value(10000), "role_level": value("full"),
                      "speed": value([0, 350]), "power": value([0, 300]),
@@ -66,6 +70,8 @@ CONFIG = {"paths": {"engine_scripts": value("engine"), "model_state": value("rol
                          "grading": {"label": "Grading", "scored": False, "roles": {
                              "grader": {"title": "Grader"},
                              "vision": {"title": "Vision", "card": "Card Y"}}}})}}
+# Entries of the choices and of the long programs, tested in test_model_choice.py.
+OTHERS = ("speech.", "stop.", "compare.")
 CARDS = [{"name": "Maker Card X", "vram_mib": 48000}, {"name": "Maker Card Y", "vram_mib": 6000}]
 HEAD = ("prompt_tokens,reused_tokens,prompt_ms,first_token_ms,output_tokens,decode_ms,decode_tok_s,"
         "total_ms,temp_max_c,temp_mean_c,power_max_w,power_mean_w,jitter_ms,joules_per_token,"
@@ -80,6 +86,15 @@ class ScriptsCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name)
         self.root = self.repo / "engine"
+        # One folder stands for the scripts and for the data; HomeTest separates them.
+        home = mock.patch.dict(os.environ, {"RT_ENGINE_HOME": str(self.root)})
+        home.start()
+        self.addCleanup(home.stop)
+        kit = self.repo / ".claude/skills/aider-setup/config/rtx8000"
+        kit.mkdir(parents=True)
+        (kit / "aider.conf.yml").write_text("model: ollama_chat/model-a:card\n", encoding="utf-8")
+        (kit / "context-budget.json").write_text(json.dumps(
+            {"audit": {"model": "ollama_chat/model-b:card"}}), encoding="utf-8")
         for name in ("config", "gateway", "state", "results"):
             (self.root / name).mkdir(parents=True)
         for name in ("Bench-Model", "Optimize-Gateway", "Stop-Measurement", "Start-Gateway",
@@ -93,7 +108,8 @@ class ScriptsCase(unittest.TestCase):
                        "full": {"role": "one application", "checks": 25}},
             "models": {"model-a": {"ollama": []}, "model-b": {}}}
         self.write("config/bench-coding.json", self.settings)
-        self.write("config/gateway.json", {"sets": {"coding": {"description": "two models"}}})
+        self.write("config/gateway.json", {"frontPort": 11444, "sets": {
+            "coding": {"description": "two models"}}})
         self.write("config/machine.json", {"gpuName": "Card X", "maxTemperatureC": 65,
                                            "maxSharedMemoryMiB": 400})
 
@@ -135,7 +151,7 @@ class ActionsTest(ScriptsCase):
              "bench.full.model-a.strata", "bench.quick.model-a.ollama",
              "bench.full.model-a.ollama", "bench.quick.model-b.strata",  # b is not optimized
              "measure.stop", "engine.start.coding", "engine.stop"},
-            set(self.actions()))
+            {key for key in self.actions() if not key.startswith(OTHERS)})
         argv = self.actions()["bench.quick.model-a.ollama"]["argv"]
         self.assertEqual(["-Model", "model-a", "-Engine", "ollama", "-Level", "quick", "-Detach"],
                          argv[-7:])
@@ -148,13 +164,13 @@ class ActionsTest(ScriptsCase):
         for name in ("a b", "x;calc", "-Apply", "../up", "{repo_root}"):
             with self.subTest(name=name):
                 self.write("config/bench-coding.json", dict(self.settings, models={name: {}}))
-                self.assertEqual({}, self.actions())
+                self.assertEqual({"speech.default"}, set(self.actions()))
                 with self.assertRaisesRegex(ValueError, "not a plain name"):
                     self.collect()
 
     def test_a_clone_without_the_scripts_offers_nothing(self):
         shutil.rmtree(self.root)
-        self.assertEqual({}, self.actions())
+        self.assertEqual({"speech.default"}, set(self.actions()))
         section = self.collect()
         self.assertEqual("unavailable", section["status"])
         self.assertIn("paths.engine_scripts", section["reason"])
@@ -191,6 +207,38 @@ class ActionsTest(ScriptsCase):
         self.assertEqual(("failed", False), (answer["status"], answer["verified"]))
         answer = self.runner(True, []).run({"id": "measure.stop", "confirm": True})
         self.assertEqual("failed", answer["status"], "still busy after the stop")
+
+
+class HomeTest(ScriptsCase):
+    def test_without_the_data_folder_the_engines_are_not_installed(self):
+        for named, reason in ((None, "is not set"), ("Z:/no/such/folder", "names no folder"),
+                              ("relative", "names no folder")):
+            with self.subTest(named=named), mock.patch.dict(os.environ):
+                os.environ.pop("RT_ENGINE_HOME")
+                if named:
+                    os.environ["RT_ENGINE_HOME"] = named
+                section = self.collect()
+                self.assertEqual("unavailable", section["status"])
+                self.assertIn("RT_ENGINE_HOME " + reason, section["reason"])
+                self.assertIn("The skills use Ollama", section["reason"])
+                self.assertEqual({"speech.default"}, set(self.actions()))
+
+    def test_the_files_of_the_computer_are_read_in_the_data_folder(self):
+        data = self.repo / "data"
+        (data / "config").mkdir(parents=True)
+        os.replace(self.root / "config/machine.json", data / "config/machine.json")
+        with mock.patch.dict(os.environ, {"RT_ENGINE_HOME": str(data)}):
+            self.assertEqual(["coding"], [s["id"] for s in self.collect()["choices"]["sets"]])
+            (data / "config/gateway.json").write_text(json.dumps(
+                {"sets": {"own": {"description": "set of this computer"}}}), encoding="utf-8")
+            self.assertEqual(["own"], [s["id"] for s in self.collect()["choices"]["sets"]])
+
+    def test_a_refusal_of_the_scripts_does_not_end_the_dashboard(self):
+        (self.root / "gateway" / "bench.py").write_text(
+            "def known_models(settings):\n    raise SystemExit(2)\n", encoding="utf-8")
+        self.assertEqual({"speech.default"}, set(self.actions()))
+        with self.assertRaises(OSError):
+            self.collect()
 
 
 class SectionTest(ScriptsCase):
@@ -429,7 +477,7 @@ class PageTest(unittest.TestCase):
                       + re.search(r"^var METER_COLOURS.*$", page, re.M).group(0) + "\n") + "\n".join(
             re.search(r"^function %s\(.*?^\}" % name, page, re.S | re.M).group(0)
             for name in ("currentChoice", "runText", "benchRows", "boardNumber", "boardCells",
-                         "currentTask", "chosenCard", "boardButton", "meterShape", "duration"))
+                         "currentTask", "chosenCard", "boardButton", "choiceButtons", "meterShape", "duration"))
 
     def run_js(self, code):
         """Run code after the page functions and return what it prints as JSON."""
@@ -480,6 +528,24 @@ class PageTest(unittest.TestCase):
         small = [{"name": "small", "refused": "does not fit", "chosen": True}]
         answer = self.button("optimizer", cards=small)
         self.assertEqual((None, "a on small: does not fit"), (answer["id"], answer["why"]))
+
+    def test_the_choices_of_the_ticked_model(self):
+        section = {"active": ["use.grading.g.a", "effort.a.off"],
+                   "efforts": {"models": ["a"], "levels": ["off", "xhigh"]}}
+        task = {"id": "grading", "back": "ollama.grading", "rows": [{"model": "a", "use": [
+            {"id": "use.grading.g.a", "title": "Grader", "why": None},
+            {"id": None, "title": "Vision", "why": "start the models first"}]}]}
+
+        def shown(tick, **more):
+            return [(b["id"], b["text"], b["on"]) for b in self.run_js("choiceButtons(%s, %s, %s)" % (
+                json.dumps(section), json.dumps(dict(task, **more)), json.dumps(tick)))]
+        self.assertEqual([("use.grading.g.a", "Use a as Grader", True), (None, "Use a as Vision", False),
+                          ("effort.a.off", "Thinking: off", True),
+                          ("effort.a.xhigh", "Thinking: xhigh", False),
+                          ("ollama.grading", "Back to Ollama", False)], shown("a"))
+        self.assertEqual(["ollama.grading"], [b[0] for b in shown(None)])
+        self.assertNotIn("effort.a.off", [b[0] for b in shown("a", id="coding")])
+        self.assertEqual([], shown("a", back=None), "a task that keeps its model")
 
     def test_live_values_replace_the_old_ones_of_the_running_program_only(self):
         row = {"testing": True, "bench": {"score": 7, "checks": 10, "jitter_ms": 9},

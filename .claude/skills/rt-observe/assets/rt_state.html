@@ -686,6 +686,9 @@ table.bd .bd-live { font-weight: 700; }
   border-radius: var(--rt-radius); cursor: pointer; }
 .bd-button:disabled { background: var(--rt-sunken); color: var(--rt-muted);
   border-color: var(--rt-hatch); cursor: not-allowed; }
+.bd-choice { margin: var(--rt-s2) 0; }
+.bd-choice .act-row { flex-wrap: wrap; }
+.bd-choice .btn[aria-pressed="true"] { background: var(--rt-blueprint); color: var(--rt-ground); opacity: 1; }
 .bd-button:focus-visible { outline: 2px solid var(--rt-blueprint); outline-offset: 2px; }
 .bd-bar { position: relative; display: flex; align-items: center; justify-content: center;
   height: 24px; border: 1px solid var(--rt-line); background: var(--rt-ground); }
@@ -3756,7 +3759,72 @@ function renderBoard(next, section) {
       next.appendChild(el("div", "act-why", state.text + " refused. " + state.why));
     });
   }
+  var choice = el("div", "bd-choice");
+  if (task.now) { choice.appendChild(el("div", "act-what", "Now: " + task.now)); }
+  var line = el("div", "act-row"), reasons = [];
+  choiceButtons(section, task, tick).forEach(function (state) {
+    var entry = state.id && actionById(state.id);
+    if (!entry) {
+      reasons.push(state.text + ": " + (state.why || "restart the dashboard to offer it"));
+      return;
+    }
+    var button = el("button", "btn", state.text);
+    button.type = "button";
+    button.setAttribute("aria-pressed", state.on ? "true" : "false");
+    button.title = entry.available ? entry.what : "unavailable here: " + entry.reason;
+    if (state.on || !entry.available || running) { button.disabled = true; }
+    else { button.setAttribute("data-act-arm", entry.id); }
+    line.appendChild(button);
+    if (chosen.indexOf(entry) === -1
+        && (actionArmed[entry.id] || actionRunning[entry.id] || actionResult[entry.id])) {
+      chosen.push(entry);
+    }
+  });
+  choice.appendChild(line);
+  reasons.forEach(function (text) { choice.appendChild(el("div", "act-why", text)); });
+  if (task.note && (section.active || []).indexOf(task.back) === -1) {
+    choice.appendChild(el("div", "act-why", task.note));
+  }
+  if (task.back) { next.appendChild(choice); }
   chosen.forEach(function (entry) { next.appendChild(actionEntry(entry)); });
+}
+
+function choiceButtons(section, task, tick) {
+  /* The choices of the ticked model, then the way back: {id, text, why, on}.
+     `on` is read from the files by the server, never remembered here. */
+  var active = section.active || [], out = [];
+  function add(id, text, why) {
+    out.push({ id: id, text: text, why: why || null, on: active.indexOf(id) !== -1 });
+  }
+  if (!task.back) { return out; }
+  var row = task.rows.filter(function (r) { return tick && r.model === tick; })[0];
+  ((row && row.use) || []).forEach(function (use) {
+    add(use.id, "Use " + tick + " as " + use.title, use.why);
+  });
+  var efforts = section.efforts || {};
+  if (task.id !== "coding" && (efforts.models || []).indexOf(tick) !== -1) {
+    (efforts.levels || []).forEach(function (level) {
+      add("effort." + tick + "." + level, "Thinking: " + level);
+    });
+  }
+  add(task.back, "Back to Ollama");
+  return out;
+}
+
+function renderSpeech(next, section) {
+  /* The speech model does not need the engines, so this part is always there. */
+  var speech = section.speech || {};
+  if (!(speech.choices || []).length) { return; }
+  var box = el("div");
+  box.appendChild(el("div", "mx-group-head", "Speech recognition"));
+  box.appendChild(el("div", "act-what", "Now: " + speech.now));
+  var active = section.active || [];
+  speech.choices.map(function (name) { return "speech." + name.replace(":", "."); })
+    .concat(["speech.default", "speech.bench", "stop.speech"]).forEach(function (id) {
+      var entry = actionById(id);
+      if (entry && active.indexOf(id) === -1) { box.appendChild(actionEntry(entry)); }
+    });
+  next.appendChild(box);
 }
 
 function renderModels(state) {
@@ -3766,6 +3834,7 @@ function renderModels(state) {
   var section = state.models || { status: "collecting", reason: "first collection" };
   if (section.status !== "ok") {
     unavailable(next, "Models unavailable", section);
+    renderSpeech(next, section);
     morph(host, next);
     return;
   }
@@ -3804,7 +3873,10 @@ function renderModels(state) {
       "one measurement at a time: the next one waits for the end of this one"));
   } else {
     act(run, "bench." + pick.level + "." + pick.model + "." + pick.engine);
+    act(run, "compare." + pick.model);
   }
+  var comparison = (section.runs || {}).comparison;
+  if (comparison && comparison.state === "running") { act(run, "stop.comparison"); }
 
   var rank = part("Coding bench, level " + pick.level);
   var rows = (section.rankings || {})[pick.level] || [];
@@ -3830,6 +3902,19 @@ function renderModels(state) {
   } else {
     past.appendChild(el("div", "act-why", "nothing measured yet"));
   }
+  var tuned = part("Last optimizations");
+  (section.tuning_history || []).forEach(function (t) {
+    tuned.appendChild(el("div", "act-what", t.finished + "  " + t.model + ": "
+      + (t.accepted ? "settings accepted" : "settings refused")));
+  });
+  if (!(section.tuning_history || []).length) {
+    tuned.appendChild(el("div", "act-why", "none finished yet"));
+  }
+  if (section.history_database && section.history_database !== "ok"
+      && section.history_database !== "not configured") {
+    tuned.appendChild(el("div", "act-why", "kept in the file only: " + section.history_database));
+  }
+  renderSpeech(next, section);
   morph(host, next);
   /* The attribute does not move a box that was already clicked. */
   Array.prototype.forEach.call(host.querySelectorAll("input[data-md=tick]"), function (box) {

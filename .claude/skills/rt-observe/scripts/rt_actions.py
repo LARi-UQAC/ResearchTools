@@ -95,7 +95,13 @@ VERIFIERS = {
         bool(s.get("served")), "served=%s" % ", ".join(s.get("served", [])))),
     "engine_stopped": ("models", lambda s: (
         not s.get("served"), "served=%s" % ", ".join(s.get("served", [])))),
+    # Issue #154, 2026-12-29: the choice is in force when the files, read again, hold it.
+    "choice_active": ("models", lambda s, action: (
+        action["id"] in s.get("active", []), "active=%s" % ", ".join(s.get("active", [])))),
 }
+# These predicates also receive the action, and accept a section that is unavailable: the choice of
+# the speech model does not need the engines.
+WITH_ACTION = ("choice_active",)
 
 
 class ActionsError(RuntimeError):
@@ -392,13 +398,15 @@ class Runner:
         except Exception as exc:                        # noqa: BLE001
             return None, ("the %s section could not be re-read: %s: %s"
                           % (section_name, type(exc).__name__, exc))
-        if not isinstance(section, dict) or section.get("status") not in (
-                "ok", None):
+        if not isinstance(section, dict) or (
+                section.get("status") not in ("ok", None)
+                and not (name in WITH_ACTION and "active" in section)):
             return None, ("the %s section is %s, so the effect could not be "
                           "checked: %s" % (section_name, section.get("status"),
                                            section.get("reason")))
         try:
-            ok, detail = predicate(section)
+            ok, detail = (predicate(section, action) if name in WITH_ACTION
+                          else predicate(section))
         except Exception as exc:                        # noqa: BLE001
             return None, "the effect check raised: %s: %s" % (
                 type(exc).__name__, exc)

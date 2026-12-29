@@ -45,7 +45,7 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 REQUIRED_KEYS = ("host", "port", "dbname", "user")
 PASSWORD_ENV_VAR = "RT_PG_PASSWORD"
 
-# The three tables Phase 2 asks for, at most. Mutable, relational, correctable -
+# The three tables Phase 2 asks for, then the history of the optimizations. Mutable, relational, correctable -
 # the opposite of the immutable audit stream, which lives in OpenObserve instead
 # (rt_openobserve.py), never here (section 2.2 of the plan).
 SCHEMA_STATEMENTS = [
@@ -74,6 +74,15 @@ SCHEMA_STATEMENTS = [
             container_id    TEXT,
             taken_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
             summary         JSONB NOT NULL
+        )
+    """),
+    # Issue #154, 2026-12-29: one line per finished optimization of a local model.
+    ("tuning_history", """
+        CREATE TABLE IF NOT EXISTS rt_tuning_history (
+            run_key     TEXT PRIMARY KEY,
+            model       TEXT NOT NULL,
+            finished    TEXT NOT NULL,
+            report      JSONB NOT NULL
         )
     """),
 ]
@@ -111,6 +120,9 @@ class NullStore:
         return {"status": "unavailable", "reason": self.reason}
 
     def migrate(self, dry_run=True):
+        raise StoreUnavailable(self.reason)
+
+    def keep_tuning(self, records):
         raise StoreUnavailable(self.reason)
 
     def close(self):
@@ -213,11 +225,42 @@ class PostgresStore:
                 "people": [{"person_id": r[0], "display_name": r[1],
                            "email": r[2]} for r in rows]}
 
+    def keep_tuning(self, records):
+        """
+        ----------------------------------------------------------------------
+        Purpose:
+            Keep finished optimizations. A line already there is left as it is.
+
+        Inputs:
+            records (list[tuple[str, dict]]): key and report of each optimization
+
+        Outputs:
+            None
+
+        Raises:
+            StoreUnavailable: the database did not take them.
+        ----------------------------------------------------------------------
+        """
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                for run_key, report in records:
+                    cur.execute(
+                        "INSERT INTO rt_tuning_history (run_key, model, finished, report) "
+                        "VALUES (%s, %s, %s, %s) ON CONFLICT (run_key) DO NOTHING",
+                        (run_key, report["model"], str(report["finished"]), json.dumps(report)))
+            conn.commit()
+        except Exception as exc:                          # noqa: BLE001
+            self.close()
+            raise StoreUnavailable(
+                "the optimizations could not be kept: %s: %s. Has `rt_store.py --migrate --yes` "
+                "been run?" % (type(exc).__name__, exc))
+
     def migrate(self, dry_run=True):
         """
         ----------------------------------------------------------------------
         Purpose:
-            Create the three tables if absent. Idempotent (CREATE TABLE IF NOT
+            Create the tables if absent. Idempotent (CREATE TABLE IF NOT
             EXISTS), dry-run by default (R16), machine-readable report (R17).
 
         Inputs:
@@ -338,7 +381,7 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true",
                         help="report whether a store is configured and reachable")
     parser.add_argument("--migrate", action="store_true",
-                        help="create the three tables if absent")
+                        help="create the tables if absent")
     parser.add_argument("--yes", action="store_true",
                         help="apply the migration (default is --dry-run, R16)")
     parser.add_argument("--json", action="store_true")

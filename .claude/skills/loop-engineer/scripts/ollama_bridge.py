@@ -629,6 +629,35 @@ def resolve_model(role: str | None = None) -> str:
 
 
 
+def chosen_effort(model: str) -> bool | str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        How much a model thinks before it answers, as chosen in rt-dashboard
+        (Issue #154, 2026-12-29). Only the models of the fast engines have a
+        choice, so a model of the installed Ollama gets false, as before.
+
+    Inputs:
+        model (str): the resolved tag.
+
+    Outputs:
+        result (bool | str): False without a choice, else the effort.
+
+    Raises:
+        BridgeError: the file of the choices exists and cannot be read.
+    --------------------------------------------------------------------------
+    """
+    home = os.environ.get("RT_ENGINE_HOME", "").strip()
+    path = Path(home) / "config" / "model-efforts.json"
+    if not home or not path.is_file():
+        return False
+    try:
+        effort = json.loads(path.read_text(encoding="utf-8-sig")).get(model, False)
+    except (OSError, ValueError, AttributeError) as exc:
+        raise BridgeError(f"[BRIDGE] {path} cannot be read: {exc}") from exc
+    return effort if isinstance(effort, str) and effort != "off" else False
+
+
 def build_payload(prompt: str, model: str, seed: int, num_ctx: int,
                   fmt: "dict[str, Any] | str | None" = None, *,
                   num_predict: int | None = None) -> dict[str, Any]:
@@ -668,7 +697,8 @@ def build_payload(prompt: str, model: str, seed: int, num_ctx: int,
         the daemon, not merely assumed by check_budget's arithmetic.
 
     Raises:
-        BridgeError: num_predict is None and the budget file is unusable.
+        BridgeError: num_predict is None and the budget file is unusable, or
+        the file of the chosen efforts cannot be read.
     --------------------------------------------------------------------------
     """
     payload: dict[str, Any] = {
@@ -685,7 +715,8 @@ def build_payload(prompt: str, model: str, seed: int, num_ctx: int,
         # the field is safe for a model that does no thinking either - checked on
         # ornith:9b-gpu and qwen2.5-coder:7b, both accepted it and answered normally - and
         # a daemon too old to know the field is handled explicitly in _post_generate.
-        "think": False,
+        # The one exception is a model of the fast engines whose effort was chosen in rt-dashboard.
+        "think": chosen_effort(model),
         "options": {
             "seed": seed,
             "num_ctx": num_ctx,

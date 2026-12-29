@@ -168,9 +168,9 @@ class PostgresStoreTest(unittest.TestCase):
         store = self._store()
         report = store.migrate(dry_run=True)
         self.assertFalse(report["applied"])
-        self.assertEqual(len(report["statements"]), 3)
+        self.assertEqual(len(report["statements"]), 4)
 
-    def test_migrate_yes_creates_the_three_tables_idempotently(self):
+    def test_migrate_yes_creates_the_tables_idempotently(self):
         store = self._store()
         report = store.migrate(dry_run=False)
         self.assertTrue(report["applied"])

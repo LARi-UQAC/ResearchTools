@@ -37,6 +37,8 @@ import collect_local  # noqa: E402
 import collect_rex  # noqa: E402
 import collect_mirrors  # noqa: E402
 import collect_models  # noqa: E402
+import model_choice  # noqa: E402
+import tuning_history  # noqa: E402
 import collect_progress  # noqa: E402
 import collect_rounds  # noqa: E402
 import collect_registry  # noqa: E402
@@ -48,6 +50,7 @@ import rt_actions  # noqa: E402
 import rt_openobserve  # noqa: E402
 import rt_redact  # noqa: E402
 import rt_server  # noqa: E402
+import rt_store  # noqa: E402
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = SKILL_ROOT.parent.parent.parent
@@ -587,6 +590,45 @@ def action_runner(args, config, cache, builders, clock):
         return None
 
 
+def keeping_history(build, config, repo_root):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Make the server keep every finished optimization each time it reads the models. The one-shot
+        report does not use it and writes nothing.
+
+    Inputs:
+        build (callable): the builder of the models section
+        config (dict): parsed observe-config.json
+        repo_root (Path): the repository root
+
+    Outputs:
+        build (callable): same argument, same section, with `history_database` added.
+    --------------------------------------------------------------------------
+    """
+    state = {"first": True}
+
+    def built(now):
+        """Purpose: keep the history, then build. Inputs: now (datetime). Outputs: dict."""
+        try:
+            data = collect_models.folders(config, repo_root)[1]
+        except collect_models.NotInstalled:
+            return build(now)
+        store = None
+        try:
+            store = rt_store.get_store(config)
+            kept = tuning_history.keep(data, store, everything=state["first"])
+            state["first"] = False
+            said = kept["database"]
+        except (rt_store.StoreError, OSError) as exc:
+            said = str(exc)
+        finally:
+            if store is not None:
+                store.close()
+        return dict(build(now), history_database=said)
+    return built
+
+
 def start_stt_warmup(config, warm=None, spawn=None):
     """
     --------------------------------------------------------------------------
@@ -699,6 +741,9 @@ def serve(args, config, out=None, err=None, clock=None,
     token = secrets.token_urlsafe(
         int(config_value(config, "server", "token_bytes")))
     builders = section_builders(args.repo_root, args.home, config)
+    if "models" in builders:
+        builders["models"] = keeping_history(builders["models"], config,
+                                             args.repo_root or REPO_ROOT)
     cache = rt_server.SnapshotCache(
         builders, _ttls(config), floors=_ttl_floors(config),
         envelope=lambda: {"repo": {"root": str(repo_root),
@@ -778,8 +823,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        config = load_config()
-    except ConfigError as exc:
+        # The speech model of this computer is read here only, so no test depends on it (R21).
+        config = model_choice.with_speech(load_config(), args.repo_root or REPO_ROOT)
+    except (ConfigError, model_choice.Refused) as exc:
         sys.stderr.write("%s\n" % exc)
         return 2
 

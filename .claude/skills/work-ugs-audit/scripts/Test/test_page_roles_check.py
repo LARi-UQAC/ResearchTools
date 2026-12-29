@@ -22,7 +22,7 @@ import fitz
 import page_roles_check as prc
 from ugs_bridge import NotRun
 
-SETTINGS = {"dpi": 60, "retries": 1}
+SETTINGS = {"dpi": 60, "retries": 1, "late_pages": 4}
 FIT = {"max_long_edge": 800, "photo_colors": 256, "jpeg_quality": 80}
 
 
@@ -179,6 +179,43 @@ class CheckReportTests(unittest.TestCase):
         self.assertTrue(Path(seen[0][0]).is_file())
 
 
+class LateListTests(unittest.TestCase):
+    """A summary or a foreword stands before the table of contents (measured 2026-12-28: five reports of five)."""
+
+    setUp, run_check = CheckReportTests.setUp, CheckReportTests.run_check
+
+    SUMMARY, LATE_TOC, NEXT, FIGURES = "SSS resume executif", "TTT Table des matieres", "NNN suite", "FFF Table des figures"
+
+    def test_a_contents_page_and_its_next_page_after_the_summary_are_asked_and_kept(self):
+        doc, model = self.run_check([COVER, self.SUMMARY, self.LATE_TOC, self.NEXT, BODY1, BODY2],
+                                    {"AAA": says("cover"), "SSS": says("content"), "TTT": says("table_of_contents"),
+                                     "NNN": says("list_of_figures", "list_of_tables"), "DDD": says("content")})
+        self.assertEqual(model.asked, ["AAA", "SSS", "TTT", "NNN", "DDD"])  # the page after a list is asked, the one after content is not
+        self.assertEqual(doc["first_content"], 2)
+        roles, _excluded, _changed = prc.settle(doc, SettleTests.SCRIPT, [], 6)
+        self.assertEqual((roles["table_of_contents"], roles["list_of_figures"], roles["list_of_tables"]), ([3], [4], [4]))
+        self.assertEqual(roles["body_start"], 5)
+
+    def test_a_body_page_that_names_a_list_stays_content_when_the_model_says_so(self):
+        doc, _model = self.run_check([BODY1, self.FIGURES], {"DDD": says("content"), "FFF": says("content")})
+        roles, _excluded, _changed = prc.settle(doc, SettleTests.SCRIPT, [], 2)
+        self.assertIsNone(roles["list_of_figures"])
+        self.assertEqual(roles["body_start"], 1)
+
+    def test_a_late_page_with_no_usable_answer_stays_content_and_the_check_goes_on(self):
+        doc, _model = self.run_check([BODY1, self.LATE_TOC, self.FIGURES],
+                                     {"DDD": says("content"), "TTT": {"roles": []}, "FFF": says("list_of_figures")})
+        self.assertTrue(doc["complete"])
+        self.assertEqual(doc["pages"]["2"]["status"], "not_run")
+        roles, _excluded, _changed = prc.settle(doc, SettleTests.SCRIPT, [], 3)
+        self.assertIsNone(roles["table_of_contents"])
+        self.assertEqual(roles["list_of_figures"], [3])
+
+    def test_a_list_far_after_the_first_content_page_is_not_asked(self):
+        _doc, model = self.run_check([BODY1] + [BODY2] * SETTINGS["late_pages"] + [self.LATE_TOC], {"DDD": says("content")})
+        self.assertEqual(model.asked, ["DDD"])
+
+
 class SettleTests(unittest.TestCase):
 
     SCRIPT = {"cover": [1], "version_signature": None, "table_of_contents": None, "list_of_figures": None, "list_of_tables": None,
@@ -301,6 +338,7 @@ class SettingsTests(unittest.TestCase):
         settings = prc.read_settings()
         self.assertGreater(settings["dpi"], 0)
         self.assertGreater(settings["retries"], 0)
+        self.assertGreater(settings["late_pages"], 0)
 
     def test_a_missing_key_is_named(self):
         import json

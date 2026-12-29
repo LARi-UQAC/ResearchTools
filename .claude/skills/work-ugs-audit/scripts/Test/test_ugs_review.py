@@ -11,6 +11,7 @@ The model calls are injected and the reports are fictitious (R34), so no model a
 asserted beside the happy paths (R20).
 """
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -44,8 +45,14 @@ class Call:
     def __init__(self, *answers):
         self.answers = list(answers)
         self.prompts, self.images = [], []
+        self.one = lambda sentence, wanted: sentence  # answer to a request on one sentence: by default it does not help
+        self.ones = 0
 
     def __call__(self, prompt, schema, images=None):
+        single = re.search(r"Rewrite the sentence below .* about (\d+) words(?s:.*)\n(.*)\Z", prompt)
+        if single:
+            self.ones += 1
+            return {"sentences": [self.one(single[2], int(single[1]))]}
         self.prompts.append(prompt)
         self.images.append(images)
         answer = self.answers.pop(0)
@@ -373,7 +380,7 @@ class SummaryTests(unittest.TestCase):
                 "project_management": {"positive": ["a schedule"], "improve": ["risks"]}}]
 
     def settings(self, rewrites=2):
-        return dict(ugs_review.load_settings(), max_rewrites=rewrites)
+        return dict(ugs_review.load_settings(), max_rewrites=rewrites, count_by_spaces=False, words_per_sentence=0, sentence_list=False, edit_to_length=False, leave_out_sentence=False)
 
     def test_the_text_in_range_is_written_audited_and_reworked(self):
         grader = Call({"text": words(220)}, {"text": words(230)})
@@ -388,11 +395,176 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual((result["first_words"], result["rewrites"]), (210, 1))
         self.assertIn("120 words", grader.prompts[1])
 
+    def test_with_the_option_the_next_ask_is_scaled_by_the_length_received(self):
+        # Measured 2026-12-27 on real reviews: naming the count gave 382, 385, 384, 413 words; the scaled ask gave 382, 225.
+        grader = Call({"text": words(450)}, {"text": words(210)}, {"text": words(215)})
+        result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", dict(self.settings(), words_per_sentence=25))
+        self.assertEqual((result["first_words"], result["rewrites"]), (210, 1))
+        self.assertIn("100 to 125 words", grader.prompts[1])  # half of 200 to 250, because the text was twice too long
+        self.assertIn("Write exactly 4 sentences", grader.prompts[1])
+        self.assertIn("200 to 250 words", grader.prompts[2])  # the next text starts from the real range again
+
+    def sentence_settings(self, rewrites=2):
+        return dict(self.settings(rewrites), words_per_sentence=25, sentence_list=True)
+
+    def test_with_the_list_the_number_of_sentences_follows_the_length_received(self):
+        # Measured 2026-12-27 on the 8 real reviews: a list of sentences whose number is corrected ended in range 8 times of 8.
+        grader = Call({"sentences": [words(40)] * 9}, {"sentences": [words(42)] * 5}, {"sentences": [words(25)] * 9})
+        result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", self.sentence_settings())
+        self.assertEqual((result["first_words"], result["words"], result["rewrites"]), (210, 225, 1))
+        self.assertIn("exactly 9 strings", grader.prompts[0])
+        self.assertIn("exactly 6 strings", grader.prompts[1])  # 9 sentences of 40 words give 360: 225 needs 6
+        self.assertIn("40 words on average", grader.prompts[1])
+        self.assertIsInstance(result["text"], str)
+
+    def test_with_the_list_a_text_that_stays_out_of_range_still_blocks(self):
+        grader = Call(*[{"sentences": [words(60)] * 9}] * 3)
+        with self.assertRaises(ugs_review.ReviewError) as caught:
+            ugs_review.write_summary(self.REVIEWS, grader, Call(), make_ctx(), "en", self.sentence_settings())
+        self.assertEqual(caught.exception.code, "summary_out_of_range")
+
+    def test_the_closest_text_is_corrected_instead_of_written_again(self):
+        # 4 general texts of 18 were blocked on 2026-12-27: a new text at each try went from one side of the range to the other.
+        settings = dict(self.sentence_settings(3), edit_to_length=True, count_by_spaces=True)
+        far, near, good = [words(60)] * 9, ["near " + words(29)] * 9, [words(25)] * 9
+        grader = Call({"sentences": far}, {"sentences": near}, {"sentences": good}, {"sentences": good})
+        result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", settings)
+        self.assertEqual((result["words"], result["rewrites"]), (225, 2))
+        self.assertNotIn("already written", grader.prompts[0])
+        self.assertIn("540 words in all", grader.prompts[1])
+        self.assertIn("remove about 45 words", grader.prompts[2])  # 270 words, 225 wanted
+        self.assertIn("(30 words, must have 25) near", grader.prompts[2])
+        self.assertNotIn("already written", grader.prompts[3])  # the second text starts from nothing
+
+    def test_each_sentence_keeps_the_version_nearest_to_the_length(self):
+        # One report stayed at 284 words on 2026-12-27: the model shortened some sentences and lengthened the others.
+        settings = dict(self.sentence_settings(1), edit_to_length=True, count_by_spaces=True)
+        good = [words(25)] * 9
+        grader = Call({"sentences": [words(32)] * 9}, {"sentences": [words(22), words(22), words(52)] * 3}, {"sentences": good})
+        result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", settings)
+        self.assertEqual((result["first_words"], result["rewrites"]), (228, 1))  # 6 corrected sentences of 22, 3 kept at 32
+        before = ["a b c", "d e f"]
+        self.assertEqual(ugs_review._best_versions(before, ["a b c d", ""], 4), before)  # longer or empty: the first text stays
+
+    def test_after_a_correction_that_does_not_help_a_new_text_is_asked(self):
+        # Three reports stayed blocked three times on 2026-12-27: the model gave back the same length at each correction.
+        settings = dict(self.sentence_settings(4), edit_to_length=True, count_by_spaces=True)
+        long, good = [words(40)] * 9, [words(25)] * 9
+        grader = Call({"sentences": long}, {"sentences": long}, {"sentences": [words(45)] * 6}, {"sentences": good}, {"sentences": good})
+        result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", settings)
+        self.assertEqual((result["words"], result["rewrites"]), (225, 3))
+        self.assertIn("already written", grader.prompts[1])
+        self.assertNotIn("already written", grader.prompts[2])
+        self.assertIn("exactly 6 strings", grader.prompts[2])  # 9 sentences gave 360 words
+        self.assertIn("270 words in all", grader.prompts[3])  # the new text is the closest one: it is corrected in its turn
+
+    def test_a_correction_too_slow_to_reach_the_range_is_replaced_by_a_new_text(self):
+        # Two reports of nine stopped at 267 and 285 words on 2026-12-28 after gains of 5, 1 and 4 words.
+        settings = dict(self.sentence_settings(4), edit_to_length=True, count_by_spaces=True)
+        for length, slow, fast in ((33, 32, 29), (16, 17, 19)):  # too long, then too short
+            grader = Call({"sentences": [words(length)] * 9}, {"sentences": [words(slow)] * 9}, {"sentences": [words(25)] * 9}, {"sentences": [words(25)] * 9})
+            grader.one = lambda sentence, wanted: sentence
+            result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", settings)
+            self.assertEqual((result["words"], result["rewrites"]), (225, 2))
+            self.assertIn("already written", grader.prompts[1])
+            self.assertNotIn("already written", grader.prompts[2])
+            grader = Call({"sentences": [words(length)] * 9}, {"sentences": [words(fast)] * 9}, {"sentences": [words(25)] * 9}, {"sentences": [words(25)] * 9})
+            grader.one = lambda sentence, wanted: sentence
+            ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", settings)
+            self.assertIn("already written", grader.prompts[2])  # a pace that reaches the range goes on
+
+    def test_a_text_that_keeps_its_length_is_corrected_one_sentence_at_a_time(self):
+        # One report stayed at 255 to 326 words for a limit of 250 after three passes on 2026-12-27.
+        settings = dict(self.sentence_settings(1), edit_to_length=True, count_by_spaces=True)
+        for length, ones in ((29, 2), (20, 1)):  # 261 words: too long; 180 words: too short
+            stays, good = [words(length)] * 9, [words(25)] * 9
+            grader = Call({"sentences": stays}, {"sentences": stays}, {"sentences": good})
+            grader.one = lambda sentence, wanted: words(wanted)
+            result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", settings)
+            self.assertTrue(200 <= result["first_words"] <= 250, result["first_words"])
+            self.assertLessEqual(grader.ones, ones)  # it stops as soon as the text is in range
+
+    def test_one_sentence_never_moves_the_text_away_from_its_range(self):
+        settings = dict(self.sentence_settings(1), edit_to_length=True, count_by_spaces=True)
+        stays = [words(29)] * 9
+        for bad in (lambda s, n: words(40), lambda s, n: ""):  # longer, or empty
+            grader = Call({"sentences": stays}, {"sentences": stays})
+            grader.one = bad
+            with self.assertRaises(ugs_review.ReviewError) as caught:
+                ugs_review.write_summary(self.REVIEWS, grader, Call(), make_ctx(), "en", settings)
+            self.assertEqual((caught.exception.code, grader.ones), ("summary_out_of_range", 9))
+
+    def test_a_text_too_short_is_lengthened_and_a_text_never_in_range_is_refused(self):
+        settings = dict(self.sentence_settings(1), edit_to_length=True, count_by_spaces=True)
+        grader = Call(*[{"sentences": [words(20)] * 9}] * 2)
+        with self.assertRaises(ugs_review.ReviewError) as caught:
+            ugs_review.write_summary(self.REVIEWS, grader, Call(), make_ctx(), "en", settings)
+        self.assertEqual(caught.exception.code, "summary_out_of_range")
+        self.assertIn("add about 45 words", grader.prompts[1])
+
+    def test_a_text_still_too_long_after_the_tries_loses_the_sentence_the_model_chooses(self):
+        # Real report of 2026-12-28: 335, 307, 294, 283, 277, 265, 252 words for a limit of 250, and no annex.
+        settings = dict(self.sentence_settings(0), edit_to_length=True, count_by_spaces=True, leave_out_sentence=True)
+        text = [f"s{i} " + words(27) for i in range(1, 10)]  # 9 sentences of 28 words: 252
+        grader = Call({"sentences": text}, {"sentence": 4}, {"sentences": [words(25)] * 9})
+        result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", settings)
+        self.assertEqual(result["first_words"], 224)
+        self.assertIn("among the numbers 1, 2, 3, 4, 5, 6, 7, 8, 9 only", grader.prompts[1])
+        kept = ugs_review._leave_out(text, 200, 250, Call({"sentence": 4}), make_ctx())
+        self.assertEqual(kept, text[:3] + text[4:])  # the others are unchanged and in order
+
+    def test_a_much_longer_text_loses_several_sentences_and_a_wrong_number_is_asked_again(self):
+        text = [words(35)] * 9  # 315 words: two sentences go
+        call = Call({"sentence": 12}, {"sentence": 1}, {"sentence": 2})
+        self.assertEqual(ugs_review._leave_out(text, 200, 250, call, make_ctx()), [words(35)] * 7)
+        self.assertEqual(len(call.prompts), 3)
+
+    def test_no_sentence_is_left_out_when_the_text_would_be_too_short_or_none_is_named(self):
+        self.assertIsNone(ugs_review._leave_out([words(90)] * 3, 200, 250, Call(), make_ctx()))
+        self.assertIsNone(ugs_review._leave_out([words(28)] * 9, 200, 250, Call({"sentence": 0}, {"sentence": "4"}), make_ctx()))
+        settings = dict(self.sentence_settings(0), edit_to_length=True, count_by_spaces=True, leave_out_sentence=True)
+        with self.assertRaises(ugs_review.ReviewError) as caught:  # a text too short has nothing to leave out
+            ugs_review.write_summary(self.REVIEWS, Call({"sentences": [words(15)] * 9}), Call(), make_ctx(), "en", settings)
+        self.assertEqual(caught.exception.code, "summary_out_of_range")
+
+    def test_with_the_list_an_answer_without_sentences_is_not_a_text(self):
+        grader = Call({"text": words(225)}, {"sentences": [words(25)] * 9}, {"sentences": [words(25)] * 9})
+        result = ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", self.sentence_settings())
+        self.assertEqual(result["words"], 225)
+
+    def test_the_list_needs_the_words_per_sentence(self):
+        with self.assertRaises(ugs_review.ReviewError):
+            ugs_review.write_summary(self.REVIEWS, Call(), Call(), make_ctx(), "en", dict(self.sentence_settings(), words_per_sentence=0))
+
+    def test_with_the_option_the_accepted_range_does_not_move(self):
+        grader = Call({"text": words(450)}, {"text": words(110)}, {"text": words(300)})
+        with self.assertRaises(ugs_review.ReviewError):  # 110 words answer the scaled ask, not the range of the professor
+            ugs_review.write_summary(self.REVIEWS, grader, Call(), make_ctx(), "en", dict(self.settings(2), words_per_sentence=25))
+
+    def test_with_the_option_an_empty_text_is_asked_again_with_the_real_range(self):
+        grader = Call({"text": ""}, {"text": words(210)}, {"text": words(215)})
+        ugs_review.write_summary(self.REVIEWS, grader, Call({"notes": "n"}), make_ctx(), "en", dict(self.settings(), words_per_sentence=25))
+        self.assertIn("200 to 250 words", grader.prompts[1])
+
     def test_a_text_that_stays_out_of_range_blocks_with_its_code_and_is_never_cut(self):
         grader = Call(*[{"text": words(300)}] * 3)
         with self.assertRaises(ugs_review.ReviewError) as caught:
             ugs_review.write_summary(self.REVIEWS, grader, Call(), make_ctx(), "en", self.settings(2))
         self.assertEqual(caught.exception.code, "summary_out_of_range")
+
+    def test_a_french_elision_is_one_word_when_words_are_counted_by_spaces(self):
+        text = " ".join(["l'analyse"] * 220)
+        kept = ugs_review.write_summary(self.REVIEWS, Call({"text": text}, {"text": text}), Call({"notes": "n"}), make_ctx(), "fr",
+                                        dict(self.settings(), count_by_spaces=True))
+        self.assertEqual((kept["words"], kept["rewrites"]), (220, 0))
+        with self.assertRaises(ugs_review.ReviewError):  # the former count: 440 words
+            ugs_review.write_summary(self.REVIEWS, Call(*[{"text": text}] * 3), Call(), make_ctx(), "fr", self.settings())
+
+    def test_punctuation_alone_is_not_a_word_when_words_are_counted_by_spaces(self):
+        text = " ".join(["mot :"] * 220)
+        kept = ugs_review.write_summary(self.REVIEWS, Call({"text": text}, {"text": text}), Call({"notes": "n"}), make_ctx(), "fr",
+                                        dict(self.settings(), count_by_spaces=True))
+        self.assertEqual(kept["words"], 220)
 
     def test_no_page_of_the_report_is_in_any_prompt(self):
         grader = Call({"text": words(220)}, {"text": words(230)})

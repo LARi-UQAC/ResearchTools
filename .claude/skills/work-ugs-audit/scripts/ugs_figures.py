@@ -13,6 +13,7 @@ shared criteria file is never sent to a model. A model answer naming an id that 
 the call repeated. Unretryable NotRun kinds propagate.
 """
 import copy
+import logging
 import re
 import sys
 from pathlib import Path
@@ -34,6 +35,8 @@ from ugs_text import StepContext, fill, prompt_section
 from ugs_bridge import NotRun
 from ugs_tables import figure_records
 
+_LOG = logging.getLogger(__name__)
+
 SCOPE = "undergraduate"
 RETRYABLE_KINDS = ("unparsable", "invalid")
 VERDICTS = ("pass", "fail", "not_applicable")
@@ -46,6 +49,7 @@ POINTS_PER_INCH = 72.0  # points per inch, the unit of a PDF rectangle
 
 
 NEARBY_CHARS_KEY = "figures.nearby_text_chars"
+RETRY_WITH_FAULT_KEY = "figures.retry_with_fault"  # None in a test is the former behaviour
 NEARBY_NOTE_KEY = "figures.nearby_note"
 
 
@@ -282,8 +286,22 @@ def _valid_figure_answer(answer: Any, sent_ids: List[str]) -> bool:
     return all(isinstance(i, dict) and i.get("id") in sent_ids and i.get("verdict") in VERDICTS for i in items)
 
 
+def _retry_with_fault() -> bool:
+    """Say whether a refused answer is asked again with its fault (figures.retry_with_fault); a missing key is an error (R3)."""
+    return bool(RETRY_WITH_FAULT_KEY and ugs_config.load(ugs_config.default_path())[RETRY_WITH_FAULT_KEY])
+
+
+def _figure_fault(answer: Any, sent_ids: List[str]) -> str:
+    """Say in one sentence what a refused figure answer lacks: criterion ids only, never report text."""
+    items = answer.get("criteria") if isinstance(answer, dict) else None
+    ids = [str(i.get("id")) for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+    missing = [i for i in sent_ids if i not in ids]
+    return f"it must hold each criterion exactly once, {len(sent_ids)} in all, also those that do not apply" + (
+        "; missing: " + ", ".join(missing) if missing else "")
+
+
 def _ask(call: Callable, prompt: str, schema: Any, images: List[str], retries: int,
-         accepts: Callable[[Any], bool]) -> Optional[Dict[str, Any]]:
+         accepts: Callable[[Any], bool], fault: Optional[Callable[[Any], str]] = None) -> Optional[Dict[str, Any]]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -294,6 +312,8 @@ def _ask(call: Callable, prompt: str, schema: Any, images: List[str], retries: i
         prompt, schema, images: the call arguments
         retries (int): the number of repeats after the first call
         accepts (Callable): the check an answer must pass to be kept
+        fault (Callable | None): fault(answer) -> what the refused answer lacks; when given, the next ask says it, because the
+            bridge is seeded and the same prompt gives the same refused answer. None asks the same question again.
 
     Outputs:
         answer (dict | None): the accepted answer, or None when every attempt was invalid.
@@ -302,15 +322,22 @@ def _ask(call: Callable, prompt: str, schema: Any, images: List[str], retries: i
         NotRun: a kind that is not retryable propagates.
     --------------------------------------------------------------------------
     """
+    note = ""
     for _ in range(retries + 1):
         try:
-            answer = call(prompt, schema, images)
+            answer = call(prompt + note, schema, images)
         except NotRun as exc:
             if exc.kind in RETRYABLE_KINDS:
+                _LOG.warning("[FIGURE] answer refused by the bridge: %s, %s", exc.kind, exc.reason)  # schema paths and types only
+                if fault is not None:  # the reason holds schema paths and types only, never reply text
+                    note = f"\n\nYour previous answer was refused: {exc.reason}; {fault(None)}. Answer again."
                 continue
             raise
         if accepts(answer):
             return answer
+        if fault is not None:
+            _LOG.warning("[FIGURE] answer refused: %s", fault(answer))  # criterion ids only
+            note = f"\n\nYour previous answer was refused: {fault(answer)}. Answer again."
     return None
 
 
@@ -380,7 +407,8 @@ def _judge_figure(record: Dict[str, Any], fig: Dict[str, Any], criteria: List[Di
     })
     answer = _ask(call, prompt, figure_item_schema(ctx.schemas["figure"], sent_ids),
                   [str(report_dir / "model_images" / fitted["file"])],
-                  ctx.grade_retries, lambda a: _valid_figure_answer(a, sent_ids))
+                  ctx.grade_retries, lambda a: _valid_figure_answer(a, sent_ids),
+                  (lambda a: _figure_fault(a, sent_ids)) if _retry_with_fault() else None)
     if answer is None:
         for cid in sent_ids:
             record["criteria"][cid] = {"verdict": "not_run", "reason": "invalid_answer"}
@@ -592,6 +620,9 @@ def figures_report(
             for crit in criteria:
                 if crit["level"] == "figure" and crit["judged_by"] == "model":
                     record["criteria"][crit["id"]] = {"verdict": "not_run", "reason": "vision_not_validated"}
+        for criterion_id, result in record["criteria"].items():
+            if result.get("verdict") == "not_run":  # its reason is a fixed text of the toolkit, never of the model or the report
+                _LOG.warning("[FIGURE] %s not judged on %s: %s", figure_id, criterion_id, result.get("reason"))
         figures.append(record)
         if on_figure:
             on_figure(figure_id, record)

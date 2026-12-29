@@ -27,6 +27,8 @@ HEADINGS_FILE = Path(__file__).resolve().parent.parent / "assets" / "section_hea
 TEXT_CHARS_KEY = "sections.item_text_chars"
 SNIPPET_CHARS_KEY = "sections.heading_text_chars"
 PAGES_CHARS_KEY = "sections.uncovered_text_chars"
+HOW_TEXT = "text"  # no heading of its own: the pages were found from the text of the report, and may be shared
+HOW_WHOLE = "whole_report"  # no section found and no owner to ask: the item is read on every content page
 HOW_CONTENT = "content"  # the pages were given to the item by what their text is about, with no heading
 SUBTITLE_RE = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.M)
 END = "END"
@@ -554,7 +556,7 @@ def entry_segments(headings: List[Dict[str, Any]], entry: Dict[str, Any]) -> Dic
         return {}
     by_id = {heading["id"]: heading for heading in headings}
     segments: Dict[int, List[Tuple[int, Optional[int]]]] = {}
-    whole: set = set()
+    whole: set = set(entry.get("whole_pages", []))  # given whole by evidence_coverage.complete_sections
     for found in entry.get("ranges", []):
         start = by_id.get(found["start"])
         stop = None if found["stop"] == END else by_id.get(found["stop"])
@@ -1096,6 +1098,106 @@ def needs_review(result: Dict[str, Any]) -> bool:
     """True when an item has no section or a content page is held by no item, and the owner has not yet confirmed
     that (`confirmed` is set by the driver)."""
     return bool(unresolved(result) or uncovered_pages(result)) and not result.get("confirmed")
+
+
+def _open_items(result: Dict[str, Any]) -> List[str]:
+    """The items without a section, but not those the owner left without one on purpose (`none`)."""
+    return [item_id for item_id in unresolved(result) if result["items"][item_id].get("how") != HOW_USER]
+
+
+def _pages_text(pages: List[str], numbers: List[int], fits: Callable[[str], bool]) -> str:
+    """The text of the pages with their numbers, every page cut by the same length until `fits` accepts it."""
+    limit = max(len(pages[number - 1]) for number in numbers)
+    while True:
+        text = "\n\n".join(f"### Page {number}\n{pages[number - 1][:limit]}" for number in numbers)
+        if limit <= 1 or fits(text):
+            return text
+        limit = limit * 3 // 4
+
+
+def locate_by_text(result: Dict[str, Any], rubric: dict, pages: List[str], content_pages: List[int], calls: List[Callable],
+                   ctx: StepContext) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give an item that no heading holds the pages whose text, figures or tables answer it, so the run needs no choice
+        of the owner. A heading belongs to one item only, but a page may be read for several items.
+
+    Details:
+        Measured 2026-12-27: the grader gave a heading to one item as an extra, and the item it belonged to was left with
+        nothing, since only pages held by no item were ever read. The models are asked in order; the first sure answer
+        (`close` with at least one page) is kept.
+
+    Inputs:
+        result (dict): the sections of the report; never changed.
+        rubric (dict): the rubric.
+        pages (List[str]): the page texts.
+        content_pages (List[int]): the content pages of the report, the only ones an answer may name.
+        calls (List[Callable]): the model calls in the order they are asked, call(prompt, schema) -> dict.
+        ctx (StepContext): prompt and schema `sections_item_pages`, the window, the reply reserve, count and grade_retries.
+
+    Outputs:
+        new (dict): a copy with the items found (`how` is text). An item without a sure answer stays as it was.
+
+    Raises:
+        NotRun: a model refusal that is not retryable, or a retryable one repeated until the attempts are used.
+    --------------------------------------------------------------------------
+    """
+    new = json.loads(json.dumps(result))
+    limit, allowed = read_settings()["item_text_chars"], set(content_pages)
+    for item in (item for item in rubric["items"] if item["id"] in _open_items(result)):
+        def ask_text(note: str, text: str, item: dict = item) -> str:
+            return fill(ctx.prompts["sections_item_pages"], {"FEEDBACK": note, "PAGES": text, "ITEM": _item_block(item, limit)})
+
+        text = _pages_text(pages, sorted(allowed), lambda t: ctx.count(ask_text("", t)) + ctx.reserve_tokens <= ctx.window_tokens)
+
+        def validate(answer: Any) -> Tuple[Any, Optional[str]]:
+            found = answer.get("pages") if isinstance(answer, dict) else None
+            if not isinstance(found, list) or not all(isinstance(page, int) and not isinstance(page, bool) for page in found):
+                return None, "`pages` must be a list of page numbers"
+            outside = sorted(set(found) - allowed)
+            if outside:
+                return None, "not a page shown: " + ", ".join(map(str, outside))
+            if answer.get("match") not in (MATCH_CLOSE, MATCH_WEAK) or (answer["match"] == MATCH_CLOSE and not found):
+                return None, "`match` must be close with at least one page, or weak"
+            return (sorted(set(found)), answer["match"]), None
+
+        for call in calls:
+            answer = _ask_validated(lambda note: ask_text(note, text), validate, call, ctx.schemas["sections_item_pages"], ctx, "")
+            if answer and answer[1] == MATCH_CLOSE:
+                new["items"][item["id"]] = _ok_entry(new["headings"], {}, [], len(pages), HOW_TEXT, answer[0])
+                break
+    return new
+
+
+def settle_alone(result: Dict[str, Any], content_pages: List[int], page_count: int) -> Dict[str, Any]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Settle a report with no question to the owner: an item without a section is read on every content page, so a
+        heading that was not recognised never costs points, and the pages no item holds stop waiting.
+
+    Inputs:
+        result (dict): the result of locate_sections; never changed.
+        content_pages (List[int]): the content pages of the report.
+        page_count (int): the number of pages of the report.
+
+    Outputs:
+        new (dict): a copy with those items ok (`how` is whole_report), `confirmed` true and `settled_by` program, so the
+        files never say that the owner confirmed it.
+
+    Raises:
+        ValueError: an item has no section and the report has no content page.
+    --------------------------------------------------------------------------
+    """
+    left = _open_items(result)
+    if left and not content_pages:
+        raise ValueError(f"no content page to read for {', '.join(left)}")
+    new = apply_assignments(result, {item_id: [f"p{page}" for page in content_pages] for item_id in left}, page_count, content_pages)
+    for item_id in left:
+        new["items"][item_id]["how"] = HOW_WHOLE
+    new.update(confirmed=True, settled_by="program")
+    return new
 
 
 def _targets(target: Any) -> List[str]:

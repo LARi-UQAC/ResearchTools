@@ -13,6 +13,7 @@
   "figure_list_markers": {
     "fr": [
       "liste des figures",
+      "table des figures",
       "tables des figures"
     ],
     "en": [
@@ -22,7 +23,8 @@
   },
   "table_list_markers": {
     "fr": [
-      "liste des tableaux"
+      "liste des tableaux",
+      "table des tableaux"
     ],
     "en": [
       "list of tables"
@@ -81,8 +83,8 @@
     "provenance": "Issue 126 plan 5, E1: the word that opens a printed table entry in each language"
   },
   "entry_number_pattern": {
-    "value": "\\d+(?:[.\\-]\\d+)*|[A-Z]\\.\\d+",
-    "provenance": "Issue 126 plan 5, E1 and N2: a printed number kept as a string (12, 2.1, A.1); a dot after it ends the number"
+    "value": "\\d+(?:[.\\-]\\d+)*|[A-Z][.\\-]\\d+(?:[.\\-]\\d+)*",
+    "provenance": "Issue 126 plan 5, E1 and N2: a printed number kept as a string (12, 2.1, A.1); a dot after it ends the number. 2026-12-28: the appendix numbers A-1 and A.1.2 are read too"
   },
   "appendix_markers": {
     "fr": [

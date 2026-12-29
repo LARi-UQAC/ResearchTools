@@ -16,7 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "figure-review" / "scripts" / "Test"))
@@ -93,6 +93,12 @@ def answer_for_points(points):
     return {"status": "rated", "elements": elements, "exceptional": points >= 9.5}
 
 
+_LOAD_CONFIG = ugs_driver._load_config
+# The suites below prove the behaviour of always; the suites of the new options turn them on themselves.
+OLD_DEFAULTS = (patch("evidence_coverage.enabled", return_value=False),
+                patch("ugs_driver._load_config", lambda: dict(_LOAD_CONFIG(), **{"sections.wait_for_owner": True})))
+
+
 class FakeModel:
     """A kind-aware call: a valid answer for every schema, the score read from `SCORE=` in the prompt."""
 
@@ -135,6 +141,12 @@ class FakeModel:
             return {"verdicts": []}
         if properties == {"text"}:
             return {"text": " ".join(["word"] * 220)}
+        if properties == {"pages", "match"}:  # the pages of an item that no heading holds
+            return {"pages": [1], "match": "close"}
+        if properties == {"sentences"}:
+            # 220 words in all, spread over the number of sentences asked.
+            count = schema["properties"]["sentences"]["minItems"]
+            return {"sentences": [" ".join(["word"] * (220 // count + (i < 220 % count))) for i in range(count)]}
         if properties == {"notes"}:
             return {"notes": "n"}
         raise AssertionError("unexpected schema")
@@ -189,11 +201,13 @@ def setUpModule():
     ]
     for patcher in _PATCHES:
         patcher.start()
+    for patcher in OLD_DEFAULTS:
+        patcher.start()
 
 
 def tearDownModule():
     """Stop the patches started by setUpModule."""
-    for patcher in _PATCHES:
+    for patcher in (*_PATCHES, *OLD_DEFAULTS):
         patcher.stop()
 
 
@@ -747,7 +761,7 @@ class TestUgsDriver(unittest.TestCase):
     def test_a_failed_replace_removes_the_temporary_marker(self):
         work = self.tmp / "w"
         work.mkdir()
-        with patch("ugs_driver.os.replace", side_effect=OSError("planted replace failure")):
+        with patch("file_replace.os.replace", side_effect=OSError("planted replace failure")):
             with self.assertRaises(OSError):
                 ugs_driver.write_run_done(work, {key: 0 for key in ugs_driver.RUN_DONE_KEYS})
         self.assertEqual(sorted(p.name for p in work.iterdir()), [])
@@ -1078,6 +1092,34 @@ class PageRolesCallTests(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 ugs_driver._page_roles_call(ugs_driver._load_config(), self.work, None)
         self.assertNotIsInstance(caught.exception, ugs_driver.DriverError)
+
+
+class AuditorCountTests(unittest.TestCase):
+    """2026-12-28: the audit prompt is counted with the model that receives it, and only when an audit runs."""
+
+    def test_the_counter_is_built_once_at_its_first_use(self):
+        with patch("ugs_driver._real_deps", return_value={"audit_count": lambda text: 7}) as deps:
+            count = ugs_driver._auditor_count({})
+            deps.assert_not_called()
+            self.assertEqual((count("a"), count("b")), (7, 7))
+            deps.assert_called_once()
+
+    def test_the_real_counters_name_each_model(self):
+        seen = []
+        fake = MagicMock()
+        fake.tag.side_effect = lambda role: "tag-" + role
+        fake.window.side_effect = lambda tag, role: {"tag-g": 100, "tag-a": 90}[tag]
+        fake.count.side_effect = lambda text, tag, window: seen.append((tag, window)) or 1
+        with patch("ugs_driver.OllamaDeps", return_value=fake), patch("ugs_driver._residency"):
+            real = ugs_driver._real_deps({"driver.count_timeout_s": 1, "roles.grader": "g", "roles.auditor": "a"})
+            real["count"]("x")
+            real["audit_count"]("x")
+        self.assertEqual(seen, [("tag-g", 90), ("tag-a", 90)])
+
+    def test_an_unreachable_server_is_still_named_at_the_first_count(self):
+        with patch("ugs_driver._real_deps", side_effect=NotRun("unreachable", "down")):
+            with self.assertRaises(NotRun):
+                ugs_driver._auditor_count({})("a")
 
 
 class RunProbesBeforeItReadsTheVerdictTests(unittest.TestCase):
@@ -2142,6 +2184,34 @@ class ElementsCommandTests(unittest.TestCase):
         self.assertEqual(lines[0]["status"], "refused")
 
 
+class WholeReportTests(unittest.TestCase):
+    """grade.whole_report from end to end (owner, 2026-12-27): prepare, run, and the check of what was really sent."""
+
+    def test_an_item_with_a_loss_is_searched_in_the_whole_report_and_every_part_was_read(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        reports, work = tmp / "reports", tmp / "reports" / "_correction"
+        reports.mkdir()
+        rubric = tmp / "rubric.json"
+        rubric.write_text(json.dumps(RUBRIC), encoding="utf-8")
+        make_report(reports / "student1.pdf", [{"text": "SCORE=4 Introduction text of the fictitious report."}, {"text": "Annex text, no heading."}])
+        model = FakeModel()
+
+        def drv(*argv):
+            with contextlib.redirect_stdout(io.StringIO()):
+                return ugs_driver.main(list(argv), call=model, fetch=None, window=100000, count=lambda text: len(text.split()))
+        with patch("evidence_coverage.enabled", return_value=True), patch("ugs_driver.time.sleep"), \
+                patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author"):
+            self.assertEqual(drv("prepare", "--reports", str(reports), "--rubric", str(rubric), "--type", "lab_report"), 0)
+            drv("run", "--work", str(work), "--reports", str(reports), "--loop", "1")
+        folder = work / "loop-1" / "R01"
+        found = json.loads((folder / "evidence_coverage.json").read_text(encoding="utf-8"))
+        self.assertEqual((found["complete"], found["characters"]["unread"], found["unread_pages"]), (True, 0, []))
+        record = json.loads((folder / "grade.json").read_text(encoding="utf-8"))["items"][0]
+        self.assertEqual(record["completed_pages"], [1, 2])
+        self.assertTrue(any("You look for proof that a first reader could have missed" in prompt for _kind, prompt in model.calls))
+
+
 class SectionsCommandTests(unittest.TestCase):
     """Plan 41 (owner, 2026-12-07): the owner sees the map of item to section and confirms it before any grading."""
 
@@ -2159,7 +2229,10 @@ class SectionsCommandTests(unittest.TestCase):
             self.locate_calls.append(1)
             return _located_with_a_gap(rubric, pages, call, ctx)
 
-        for patcher in (patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author"),
+        self.wait = True  # the default of the skill: a report with a gap waits for the owner
+        load = ugs_driver._load_config
+        for patcher in (patch("ugs_driver._load_config", lambda: dict(load(), **{"sections.wait_for_owner": self.wait})),
+                        patch("ugs_driver.ugs_config.annotation_author", return_value="Fictitious Author"),
                         patch("ugs_driver.time.sleep"), patch("ugs_run.locate_sections", counting)):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -2182,6 +2255,21 @@ class SectionsCommandTests(unittest.TestCase):
 
     def run_all(self, *extra):
         return self.drv(["run", "--work", str(self.work), "--reports", str(self.reports), "--loop", "1", *extra])
+
+    def test_with_the_option_off_a_gap_never_stops_the_run(self):
+        self.wait = False
+        code, lines, text = self.run_all()
+        self.assertEqual(code, 0)
+        entry = self.saved()["items"]["I02"]
+        self.assertEqual((entry["status"], entry["how"], entry["pages"]), ("ok", "text", [1]))
+        settled = [line for line in lines if line.get("step") == "sections" and line.get("status") == "settled"]
+        self.assertEqual([(line["report_id"], line["unresolved"]) for line in settled], [("R01", ["I02"]), ("R02", ["I02"])])
+        self.assertNotIn(MARKER, text)
+
+    def test_with_the_option_on_a_gap_stops_the_run(self):
+        code, lines, _ = self.run_all()
+        self.assertEqual(code, 2)
+        self.assertIn("sections-review", json.dumps(lines[-1]))
 
     def test_no_content_excludes_the_pages_and_says_so_with_numbers_only(self):
         # owner 2026-12-12: the annexes of R01 hold nothing to evaluate

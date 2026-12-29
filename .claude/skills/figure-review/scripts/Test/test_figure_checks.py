@@ -199,6 +199,30 @@ class TestFigureChecks(unittest.TestCase):
         crit_id = "source_cited"
         self.assertEqual(results[0]["criteria"][crit_id]["verdict"], "pass")
 
+    def test_the_number_is_found_whatever_the_case_of_the_word_figure(self):
+        # Measured 2026-12-27: a report whose captions read "figure 3" had eight figures not_run, a block no rerun can lift.
+        def verdict(caption, second_page):
+            figures = [{"figure_id": "F01", "page": 1, "rect": [0, 0, 10, 10], "source": "raster", "pixel_size": [10, 10],
+                        "drawing_area_ratio": 0.8, "caption": caption}]
+            return figure_checks.check(figures, ["Page 1", second_page], 10.0, self.criteria_doc)[0]["criteria"]["called_before_appearing"]["verdict"]
+        self.assertEqual(verdict("figure 1: A", "See figure 1 here"), "fail")  # called after it appears
+        self.assertEqual(verdict("Fig. 1: A", "nothing"), "fail")
+        self.assertEqual(verdict("Figure: A", "See Figure 1"), "not_applicable")  # no number: nothing to look for, never a block
+
+    def test_the_whole_number_is_compared_and_a_table_in_a_picture_is_looked_for_as_a_table(self):
+        # Real report of 2026-12-28: two figures blocked for good, and any Figure 4.x counted as a call of Figure 4.6.
+        def called(caption, first_page):
+            figures = [{"figure_id": "F01", "page": 2, "rect": [0, 0, 10, 10], "source": "raster", "pixel_size": [10, 10],
+                        "drawing_area_ratio": 0.8, "caption": caption}]
+            return figure_checks.check(figures, [first_page, "nothing"], 10.0, self.criteria_doc)[0]["criteria"]["called_before_appearing"]
+        for caption, text in (("Figure 4.6: A", "See Figure 4.6."), ("Figure A-1: A", "see figure A-1"), ("Fig. 4.6-5 A", "See Fig. 4.6-5"),
+                              ("Tableau 4.6-5: A", "le tableau 4.6-5 donne"), ("Table B.2", "Table B.2 gives")):
+            self.assertEqual(called(caption, text)["verdict"], "pass", caption)
+        for caption, text in (("Figure 4.6: A", "See Figure 4.2"), ("Figure A-1: A", "See Figure A-2"), ("Tableau 3: A", "See Figure 3"),
+                              ("Figure 3: A", "Tableau 3")):
+            self.assertEqual(called(caption, text)["verdict"], "fail", caption)
+        self.assertEqual(called("Tableau 3: A", "")["reason"], "Table 3 not called in text")
+
     def test_missing_caption_makes_the_caption_dependent_checks_not_applicable(self):
         # Plan 31 (R01 acceptance, 2026-12-06): an untitled figure (F-u01, F-u02) left two criteria not_run for
         # "No caption" and blocked its ledger line for good, a block no rerun can lift. Like numbered_in_sequence,

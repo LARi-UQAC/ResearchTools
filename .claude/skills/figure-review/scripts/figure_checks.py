@@ -169,6 +169,38 @@ def _figure_title_pattern() -> "re.Pattern":
     return re.compile("(?:" + alternatives + r")\s*\.?\s*(" + load_number_pattern() + ")", re.IGNORECASE)
 
 
+def _element_number_pattern() -> "re.Pattern":
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Build the pattern that reads a call or a title of a figure or a table: the word (group `figure` or `table`), then the whole
+        printed number (group `number`), so that Figure 4.6 is not Figure 4.
+
+    Inputs:
+        None.
+
+    Outputs:
+        re.Pattern: a case-insensitive pattern.
+
+    Raises:
+        NumberPatternError: when element_markers.json or the number pattern cannot be read.
+    --------------------------------------------------------------------------
+    """
+    markers_path = Path(__file__).resolve().parents[1] / "assets" / "element_markers.json"
+    try:
+        markers = json.loads(markers_path.read_text(encoding="utf-8"))
+        words = {kind: "|".join(re.escape(w) for w in markers[f"{kind}_prefixes"]) for kind in ("figure", "table")}
+    except (OSError, json.JSONDecodeError, KeyError) as exc:
+        raise NumberPatternError(f"cannot read figure_prefixes and table_prefixes from {markers_path}: {exc}") from exc
+    return re.compile(rf"\b(?:(?P<figure>{words['figure']})|(?P<table>{words['table']}))\s*\.?\s*(?P<number>{load_number_pattern()})",
+                      re.IGNORECASE)
+
+
+def _element_key(match: "re.Match") -> tuple:
+    """Purpose: The identity of a called or titled element. Inputs: match, from _element_number_pattern. Outputs: tuple, its kind and its number key."""
+    return ("figure" if match["figure"] else "table", _number_key(match["number"]))
+
+
 def _number_key(number: str) -> tuple:
     """
     --------------------------------------------------------------------------
@@ -309,16 +341,13 @@ def check(figures: List[Dict], pages: List[str], body_font_size: float, criteria
     # Per-figure numbering (plan 21, R01 case 1): each titled figure is judged against the one before it
     sequence = _sequence_verdicts(figures, criteria_doc)
 
-    # Pre-calculate first mention page for each figure number
-    # We need to find the first page where "Figure N" or "Fig. N" appears
+    # Pre-calculate the first page where each "Figure N", "Fig. N" or "Tableau N" appears (a table can be a picture). The whole
+    # number is read: with its first digits only, Figure 4.6 was called as soon as any Figure 4.x was (2026-12-28).
+    pattern = _element_number_pattern()
     first_mention_page = {}
     for page_idx, page_text in enumerate(pages):
-        # Search for Figure N or Fig. N
-        matches = re.findall(r"(?:Figure|Fig\.)\s*(\d+)", page_text)
-        for num_str in matches:
-            num = int(num_str)
-            if num not in first_mention_page:
-                first_mention_page[num] = page_idx + 1 # 1-based page number
+        for mention in pattern.finditer(page_text):
+            first_mention_page.setdefault(_element_key(mention), page_idx + 1)  # 1-based page number
 
     for i, fig in enumerate(figures):
         result_fig = fig.copy()
@@ -390,20 +419,21 @@ def check(figures: List[Dict], pages: List[str], body_font_size: float, criteria
         crit_id = "called_before_appearing"
         caption = fig.get("caption")
         if caption:
-            match = re.search(r"Figure\s+(\d+)", caption)
+            match = pattern.search(caption)
             if match:
-                num = int(match.group(1))
+                name = f"{'Figure' if match['figure'] else 'Table'} {match['number']}"
                 fig_page = fig.get("page")
-                mention_page = first_mention_page.get(num)
+                mention_page = first_mention_page.get(_element_key(match))
                 
                 if mention_page is None:
-                    result_fig["criteria"][crit_id] = {"verdict": "fail", "reason": f"Figure {num} not called in text"}
+                    result_fig["criteria"][crit_id] = {"verdict": "fail", "reason": f"{name} not called in text"}
                 elif mention_page > fig_page:
-                    result_fig["criteria"][crit_id] = {"verdict": "fail", "reason": f"Figure {num} called on page {mention_page}, appears on page {fig_page}"}
+                    result_fig["criteria"][crit_id] = {"verdict": "fail", "reason": f"{name} called on page {mention_page}, appears on page {fig_page}"}
                 else:
-                    result_fig["criteria"][crit_id] = {"verdict": "pass", "reason": f"Figure {num} called on page {mention_page}, appears on page {fig_page}"}
+                    result_fig["criteria"][crit_id] = {"verdict": "pass", "reason": f"{name} called on page {mention_page}, appears on page {fig_page}"}
             else:
-                result_fig["criteria"][crit_id] = {"verdict": "not_run", "reason": "No figure number in caption"}
+                # As without a caption, below: nothing to check against, and a not_run would block the line for good.
+                result_fig["criteria"][crit_id] = {"verdict": "not_applicable", "reason": "No figure number in caption"}
         else:
             # Plan 31: no caption means nothing to check against, as for numbered_in_sequence: not_applicable, because
             # a not_run here blocks the figure's ledger line for good and no rerun can lift it.

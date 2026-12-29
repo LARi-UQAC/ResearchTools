@@ -355,6 +355,15 @@
       }
     }
   },
+  "sections_item_pages": {
+    "type": "object",
+    "required": ["pages", "match"],
+    "properties": {
+      "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+      "match": {"type": "string", "enum": ["close", "weak"]}
+    },
+    "additionalProperties": false
+  },
   "sections_uncovered": {
     "type": "object",
     "required": [

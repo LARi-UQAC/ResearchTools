@@ -71,6 +71,9 @@ class TestRunReport(unittest.TestCase):
         self.ctx = MagicMock()
         self.call = MagicMock()
         self.fetch = MagicMock()
+        self.whole = patch("evidence_coverage.enabled", return_value=False)  # the behaviour of always; WholeReportTests turns it on
+        self.whole.start()
+        self.addCleanup(patch.stopall)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -552,6 +555,35 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(mocks["grade"].call_count, 1)
 
 
+class WholeReportTests(unittest.TestCase):
+    """Owner, 2026-12-27: with grade.whole_report no part of the report stays outside the grading."""
+    setUp, tearDown, run_it, steps, ledger = (getattr(TestRunReport, name) for name in ("setUp", "tearDown", "run_it", "steps", "ledger"))
+
+    def whole_run(self, grade, **patches):
+        self.whole.stop()
+        self.ctx.prompts = {"evidence_note": "EVIDENCE NOTE"}
+        with self.steps(grade=grade) as m, patch("evidence_coverage.enabled", return_value=True), \
+                patch("ugs_revise.describe_pictures", return_value={"notes": {}, "missing": {}}) as pictures, \
+                patch("evidence_coverage.search_whole_report", side_effect=lambda item, record, *rest: record) as search:
+            result = self.run_it()
+        return m, pictures, search, result
+
+    def test_pictures_are_described_the_rest_is_searched_and_the_check_is_saved(self):
+        m, pictures, search, result = self.whole_run(grade_doc(dict(grade_record(), pages_sent=[1])))
+        self.assertEqual(result["status"], "done")
+        self.assertEqual((pictures.call_count, search.call_count), (1, 1))
+        self.assertIn("EVIDENCE NOTE", m["grade"].call_args.args[7])
+        saved = json.loads((self.work_dir / "loop-1" / "R01" / "evidence_coverage.json").read_text(encoding="utf-8"))
+        self.assertTrue(saved["complete"])
+        self.assertEqual(saved["characters"]["unread"], 0)
+
+    def test_a_part_that_was_never_sent_blocks_the_audit(self):
+        m, _, _, result = self.whole_run(grade_doc(dict(grade_record(), pages_sent=[])))
+        self.assertEqual(result["steps"]["audit"], "blocked")
+        self.assertEqual(m["audit"].call_count, 0)
+        self.assertIn("- [!] audit - unread=14", self.ledger())
+
+
 class SectionsCarryForwardTests(unittest.TestCase):
     """Review round 1 (2026-12-07): a new loop reads the sections of the earlier one, with the owner's choices."""
 
@@ -826,6 +858,39 @@ class TestRevisionLoop(TestRunReport):
         with self.steps() as m, self.revision():
             self.run_it(loop=2)
         self.assertEqual(m["figures"].call_count, 1)
+
+    def figure_records(self, folder, verdict):
+        """Two figures of a loop: F1 judged, F2 with the given verdict."""
+        records = [{"figure_id": "F1", "criteria": {"title": {"verdict": "pass"}}}, {"figure_id": "F2", "criteria": {"title": {"verdict": verdict}}}]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "figures.json").write_text(json.dumps({"report_id": "R01", "figures": records, "report_criteria": {}}), encoding="utf-8")
+
+    def test_a_figure_not_judged_in_loop_1_is_judged_in_loop_2_and_the_others_are_kept(self):
+        # Real report of 2026-12-28: two figures stayed blocked, every try of loop 2 copied the blocked records of loop 1 again.
+        self.carried_files()
+        self.figure_records(self.previous, "not_run")
+        with self.steps() as m, self.revision(), patch("ugs_run._run_figure_check", return_value=None):
+            self.run_it(loop=2)
+        self.assertEqual(m["figures"].call_count, 1)
+        existing = next(value for value in m["figures"].call_args.args if isinstance(value, dict) and "F1" in value)
+        self.assertEqual(list(existing), ["F1"])
+
+    def test_the_figures_loop_2_already_has_are_never_copied_over(self):
+        self.carried_files()
+        self.figure_records(self.previous, "pass")
+        self.figure_records(self.work_dir / "loop-2" / "R01", "fail")
+        with self.steps() as m, self.revision(), patch("ugs_run._run_figure_check", return_value=None):
+            self.run_it(loop=2)
+        existing = next(value for value in m["figures"].call_args.args if isinstance(value, dict) and "F2" in value)
+        self.assertEqual(existing["F2"]["criteria"]["title"]["verdict"], "fail")
+
+    def test_figures_all_judged_in_loop_1_are_still_carried(self):
+        self.carried_files()
+        self.figure_records(self.previous, "fail")
+        with self.steps() as m, self.revision():
+            self.run_it(loop=2)
+        self.assertEqual(m["figures"].call_count, 0)
+        self.assertIn("- [x] figures - carried", self.ledger())
 
     def test_nothing_is_carried_in_loop_1_or_when_the_revision_is_off(self):
         self.carried_files()

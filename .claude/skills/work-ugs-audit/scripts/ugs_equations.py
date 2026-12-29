@@ -246,7 +246,17 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
         return markdown, {"status": PAGE_DONE, "equations": [], "candidates": 0}
     indexes = [e["index"] for e in equations]
     prompt = fill(ctx.prompts["equation_transcribe"], {"EQUATIONS": _equation_block(equations), "LANGUAGE_OF_REPORT": language})
-    answer = ugs_ask.ask(call, prompt, ctx.schemas["equation_transcribe"], [image], ctx, lambda a: _validate_transcription(a, indexes))
+    code = None
+    try:
+        answer = ugs_ask.ask(call, prompt, ctx.schemas["equation_transcribe"], [image], ctx, lambda a: _validate_transcription(a, indexes))
+    except NotRun as error:
+        if error.kind not in PAGE_REFUSAL_KINDS or not (ocr or second):
+            raise
+        answer = None
+    if answer is None and equations and (ocr or second):
+        # Measured 2026-12-28 on 3 dense pages of 19: the transcription of the whole page is unusable, the readings of each
+        # equation by the independent readers are not. They settle the page alone, with the same confirmations as always.
+        answer, code = {"equations": [], "extra": []}, CODE_INVALID
     if answer is None:
         return markdown, {"status": PAGE_NOT_RUN, "code": CODE_INVALID, "equations": [], "candidates": len(candidates)}
     by_index = {entry["index"]: entry for entry in answer["equations"]}
@@ -329,7 +339,10 @@ def settle_page(page_dict: dict, page_number: int, markdown: str, image: str, ca
     new_markdown, placements = equation_text.apply_to_markdown(markdown, written, page_number, settings)
     for record, placement in zip(records, placements):
         record["placement"] = placement["placement"]
-    return new_markdown, {"status": PAGE_DONE, "equations": records, "candidates": len(candidates)}
+    record = {"status": PAGE_DONE, "equations": records, "candidates": len(candidates)}
+    if code:
+        record["transcription"] = code  # the page was settled without the transcription of the vision role
+    return new_markdown, record
 
 
 def second_reader(call: Callable, ctx: StepContext, settings: Dict[str, Any], pdf_path: Path, report_dir: Path,

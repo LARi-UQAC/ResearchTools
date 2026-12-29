@@ -13,18 +13,19 @@ report. A model that cannot run (NotRun) propagates and leaves the step open for
 marks that step blocked, stops this report only and is returned as status failed.
 """
 import json
-import os
 import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import file_replace
 from ugs_ledger import read, write, set_mark, parse, add_figures, add_step_line
 from ugs_text import StepContext, read_pages, detect_language, LanguageUndecidable, PromptError
 from ugs_grade import grade_report
 from ugs_audit import audit_report
-from ugs_sections import (build_headings, locate_sections, locate_uncovered, locate_uncovered_pages, apply_assignments, unresolved, needs_review,
+import evidence_coverage
+from ugs_sections import (build_headings, settle_alone, locate_by_text, locate_sections, locate_uncovered, locate_uncovered_pages, apply_assignments, unresolved, needs_review,
                           uncovered_pages)
 from ugs_language import language_report
 import figure_check
@@ -234,7 +235,7 @@ def _write_json(path: Path, data: Any) -> None:
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
     try:
-        os.replace(temporary, path)
+        file_replace.replace(temporary, path)
     except OSError:
         temporary.unlink(missing_ok=True)
         raise
@@ -445,9 +446,19 @@ def _write_sections(path: Path, result: dict, ctx: StepContext, report_id: str) 
         ctx.emit("write", path.name, report_id=report_id, detail=None)
 
 
+def _complete(result: dict, work_dir: Path, report_id: str, loop_dir: Path, pages: List[str], content_pages: List[int],
+              ctx: StepContext) -> dict:
+    """The sections with no text of a content page outside every item (evidence_coverage.complete_sections), saved when they changed."""
+    elements = {element.get("page") for element in evidence_coverage.load_elements(work_dir, report_id)}
+    full = evidence_coverage.complete_sections(result, pages, content_pages, elements)
+    if full != result:
+        _write_sections(loop_dir / SECTIONS_NAME, full, ctx, report_id)
+    return full
+
+
 def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: dict, call: Callable, ctx: StepContext,
                             assignments: Optional[Dict[str, str]] = None, confirm: bool = False,
-                            check_headings: Optional[Callable] = None) -> dict:
+                            check_headings: Optional[Callable] = None, alone: bool = False, second: Optional[Callable] = None) -> dict:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -464,6 +475,9 @@ def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: d
         assignments (dict or None): item id to a heading id or `none`, applied with ugs_sections.apply_assignments.
         confirm (bool): True records that the owner has seen what is left unresolved.
         check_headings (Callable | None): the heading validation, see load_or_locate_sections.
+        alone (bool): True settles what is left with no question to the owner: the models find the pages from the text
+            (ugs_sections.locate_by_text), and only then every content page is read (ugs_sections.settle_alone).
+        second (Callable | None): the model asked when the first one is not sure of the pages.
 
     Outputs:
         summary (dict): report_id, status (`ok` when every item has a section, `confirmed` when some have none and
@@ -496,6 +510,17 @@ def prepare_report_sections(work_dir: Path, report_id: str, loop: int, rubric: d
     if confirm and not result.get("confirmed"):
         result["confirmed"] = True
         _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
+    if alone and needs_review(result):
+        left, unused = unresolved(result), uncovered_pages(result)
+        if left and content_pages:
+            result = locate_by_text(result, rubric, pages, content_pages, [call] + ([second] if second else []), ctx)
+        result = settle_alone(result, content_pages or [], len(pages))
+        if content_pages and evidence_coverage.enabled():
+            result = _complete(result, work_dir, report_id, loop_dir, pages, content_pages, ctx)
+        _write_sections(loop_dir / SECTIONS_NAME, result, ctx, report_id)
+        return {"report_id": report_id, "status": "settled", "unresolved": left, "uncovered": unused, "sections": result}
+    if content_pages and evidence_coverage.enabled():
+        result = _complete(result, work_dir, report_id, loop_dir, pages, content_pages, ctx)
     left = unresolved(result)
     unused = uncovered_pages(result)
     status = "ok" if not left and not unused else ("needs_review" if needs_review(result) else "confirmed")
@@ -531,9 +556,16 @@ def _step_grade(job: _Job) -> str:
         announced.add(item_id)
 
     sections = _ensure_sections(job)
-    result = grade_report(job.services["rubric"], job.pages, job.report_id, job.loop, job.call_for("grade"), job.ctx,
-                          job.language, job.calibration_note, existing, on_item, sections=sections)
+    whole = evidence_coverage.enabled()
+    pages, note = job.pages, job.calibration_note
+    if whole:
+        pages, note = _described_pages(job), "\n\n".join(p for p in (note, job.ctx.prompts[evidence_coverage.NOTE_PROMPT]) if p)
+    result = grade_report(job.services["rubric"], pages, job.report_id, job.loop, job.call_for("grade"), job.ctx,
+                          job.language, note, existing, on_item, sections=sections)
     job.save(grade_path, result)
+    if whole:
+        _search_the_rest(job, result, pages, sections, on_item)
+        job.save(grade_path, result)
     for record in result["items"]:  # an item saved before an interruption still gets its mark, once
         if record["item_id"] not in announced:
             job.mark("grade " + record["item_id"], *_grade_mark(record))
@@ -543,6 +575,52 @@ def _step_grade(job: _Job) -> str:
 def _previous_dir(job: _Job) -> Path:
     """The folder of this report in the previous loop."""
     return job.work_dir / f"loop-{job.loop - 1}" / job.report_id
+
+
+def _described_pages(job: _Job) -> List[str]:
+    """
+    Purpose: The page texts with the description of every picture on its own line, asked to the vision role once per loop 1.
+    Inputs: job (_Job): the shared state.
+    Outputs: list: the page texts; unchanged when the vision role was not validated.
+    Raises: NotRun: the vision role could not run.
+    """
+    if not job.services["vision_ok"]:
+        return job.pages
+    report_dir, dpi = job.work_dir / job.report_id, int(figure_check.read_settings()["dpi"])
+    found = ugs_revise.describe_pictures(job.loop_dir, job.pages, range(1, len(job.pages) + 1), job.call_for("figures"),
+                                         lambda number: ugs_revise.render_page_image(report_dir, number, job.src_pdf, dpi),
+                                         ugs_revise.load_settings(), job.ctx)
+    return ugs_revise.augment_pages(job.pages, found["notes"], inline=True)
+
+
+def _search_the_rest(job: _Job, result: dict, pages: List[str], sections: dict, on_item: Callable) -> None:
+    """
+    Purpose: Search the whole report for the proof an item with a loss is missing (evidence_coverage.search_whole_report).
+    Inputs: job (_Job); result (dict): the grade document, its items replaced in place; pages (list): the described pages;
+        sections (dict): the section map; on_item (Callable): saves and marks an item.
+    Outputs: None.
+    Raises: NotRun: the grader could not run; the items already searched are saved.
+    """
+    by_id = {item["id"]: item for item in job.services["rubric"]["items"]}
+    for index, record in enumerate(result["items"]):
+        entry = sections["items"].get(record["item_id"]) or {}
+        found = evidence_coverage.search_whole_report(by_id[record["item_id"]], record, pages, entry.get("pages") or [], job.call_for("grade"),
+                                                      job.ctx, job.language, job.calibration_note, job.report_id)
+        if found is not record:
+            result["items"][index] = found
+            on_item(record["item_id"], found)
+
+
+def _coverage_gap(job: _Job) -> Optional[str]:
+    """
+    Purpose: Check that every part of the report was given to the grader, and save the numbers in evidence_coverage.json.
+    Inputs: job (_Job): the shared state, after the grade step.
+    Outputs: str or None: the note of the blocked audit line (`unread=N characters`), None when nothing was left.
+    Raises: OSError or ValueError: the grade or the sections cannot be read.
+    """
+    found = evidence_coverage.check_saved(job.work_dir, job.report_id, job.loop, job.pages)
+    _write_json(job.loop_dir / evidence_coverage.COVERAGE_NAME, found)
+    return None if found["complete"] else f"unread={found['characters']['unread']}"
 
 
 def _revision_applies(job: _Job) -> bool:
@@ -589,6 +667,10 @@ def _step_revise(job: _Job) -> str:
     previous = json.loads((_previous_dir(job) / "grade.json").read_text(encoding="utf-8"))
     report_dir = job.work_dir / job.report_id
     described = {"notes": {}}
+    earlier_notes, notes_path = _previous_dir(job) / ugs_revise.PICTURE_NOTES_NAME, job.loop_dir / ugs_revise.PICTURE_NOTES_NAME
+    if evidence_coverage.enabled() and earlier_notes.is_file() and not notes_path.exists():
+        job.loop_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(earlier_notes, notes_path)  # the pictures did not change since loop 1
     if job.services["vision_ok"]:  # a vision role that was not validated describes nothing (the figures line says so)
         described = ugs_revise.describe_pictures(
             job.loop_dir, job.pages, range(1, len(job.pages) + 1), job.call_for("figures"),
@@ -677,20 +759,24 @@ def _carry_over(job: _Job, step: str) -> bool:
     Details:
         Carried only when the loop revises, the previous output is complete, and the prepared file the step depends on is
         not newer than the main output of the step (CARRY_FRESH_AGAINST: a report prepared again, by `prepare --only`, must
-        be judged again).
+        be judged again). Figures: one that was not judged is left out of the copy and judged by the step, and a figure file
+        this loop already has is never copied over (a retry in loop 2 got the blocked figures of loop 1 back each time and
+        judged none of them, real report, 2026-12-28).
 
     Inputs:
         job (_Job): the shared state.
         step (str): `language` or `figures`.
 
     Outputs:
-        bool: True when the files were copied and the lines marked; False when the step must run.
+        bool: True when the files were copied and the lines marked; False when the step must run, on what is left to judge.
 
     Raises:
         None.
     --------------------------------------------------------------------------
     """
     if not _revision_applies(job):
+        return False
+    if step == "figures" and (job.loop_dir / "figures.json").is_file():
         return False
     previous = _previous_dir(job)
     if not _previous_complete(step, previous):
@@ -704,6 +790,10 @@ def _carry_over(job: _Job, step: str) -> bool:
         shutil.copyfile(path, job.loop_dir / path.name)
     if step == "figures":
         saved = _load_json(job.loop_dir / "figures.json") or {}
+        judged = [record for record in saved.get("figures", []) if _figure_mark(record)[0] != "!"]
+        if len(judged) < len(saved.get("figures", [])):
+            job.save(job.loop_dir / "figures.json", dict(saved, figures=judged))
+            return False
         job.ensure_figure_lines([f["figure_id"] for f in saved.get("figures", [])])
         for record in saved.get("figures", []):
             job.mark("figure " + record["figure_id"], *_figure_mark(record))
@@ -912,6 +1002,11 @@ def _step_figures(job: _Job) -> str:
 def _step_audit(job: _Job) -> str:
     """Audit the saved grade with the second model; the grade file is rewritten, flagged items block the line."""
     grade_path = job.loop_dir / "grade.json"
+    whole = evidence_coverage.enabled()
+    gap = _coverage_gap(job) if whole else None
+    if gap is not None:  # a part of the report was never graded: no grade leaves this step (owner, 2026-12-27)
+        job.mark("audit", "!", gap)
+        return "blocked"
     grade = json.loads(grade_path.read_text(encoding="utf-8"))
 
     def on_item(item_id: str, record: dict) -> None:
@@ -919,7 +1014,8 @@ def _step_audit(job: _Job) -> str:
         job.save(grade_path, grade)
 
     # Loop 2 and later: the auditor and the arbitration read the pages with the picture descriptions the reviser read.
-    pages = ugs_revise.load_augmented_pages(job.loop_dir, job.pages) if _revision_applies(job) else job.pages
+    revising = _revision_applies(job)
+    pages = ugs_revise.load_augmented_pages(job.loop_dir, job.pages, inline=not revising) if revising or whole else job.pages
     result = audit_report(job.services["rubric"], pages, grade, job.call_for("audit"), job.ctx, job.language,
                           job.calibration_note, on_item, sections=_ensure_sections(job),
                           grade_call=job.call_for("grade"))

@@ -7,6 +7,7 @@ import json
 import logging
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -349,6 +350,7 @@ class OllamaDeps:
             residency (Residency | None): when given, every request first makes room on the card for its model.
         """
         self._bridge = None
+        self._log_lock = threading.Lock()
         self.count_timeout_s = count_timeout_s
         self.residency = residency
 
@@ -381,7 +383,8 @@ class OllamaDeps:
             OSError: when the log file cannot be written.
         """
         bridge = self._get_bridge()
-        bridge.append_log(bridge.DEFAULT_LOG_PATH, record)
+        with self._log_lock:  # questions asked together (parallel_units) write to the same file
+            bridge.append_log(bridge.DEFAULT_LOG_PATH, record)
 
     def count(self, prompt: str, tag: str, window: int) -> int:
         """

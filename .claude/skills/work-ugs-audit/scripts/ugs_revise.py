@@ -245,7 +245,7 @@ def picture_markers(page_text: str) -> int:
     return len(PICTURE_MARKER.findall(page_text))
 
 
-def augment_pages(pages: List[str], notes: Dict[int, List[dict]]) -> List[str]:
+def augment_pages(pages: List[str], notes: Dict[int, List[dict]], inline: bool = False) -> List[str]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -255,6 +255,8 @@ def augment_pages(pages: List[str], notes: Dict[int, List[dict]]) -> List[str]:
     Inputs:
         pages (list): the page texts, not changed.
         notes (dict): 1-based page number to the list of {kind, description}, one entry per picture in page order.
+        inline (bool): True writes each description on the line of its picture, so no line moves and a page cut at a
+            heading keeps the descriptions of its own part.
 
     Outputs:
         pages (list): new page texts. A page with no note, or no picture marker, is returned as it is.
@@ -268,6 +270,17 @@ def augment_pages(pages: List[str], notes: Dict[int, List[dict]]) -> List[str]:
         entries = notes.get(number)
         if not entries or not picture_markers(text):
             out.append(text)
+            continue
+        if inline:
+            left = iter(enumerate(entries, start=1))
+
+            def described(match: Any) -> str:
+                index, entry = next(left, (0, None))
+                if entry is None:
+                    return match.group(0)
+                return (f"{match.group(0)} Picture {index} ({entry.get('kind', 'other')}, described by a vision model, not by the "
+                        f"student): {' '.join(str(entry.get('description', '')).split())}")
+            out.append(PICTURE_MARKER.sub(described, text))
             continue
         lines = [f"Picture {index} ({entry.get('kind', 'other')}): {entry.get('description', '').strip()}"
                  for index, entry in enumerate(entries, start=1)]
@@ -577,6 +590,27 @@ def revise_report(rubric: dict, pages: List[str], previous: dict, report_id: str
 PAGE_IMAGE_PATTERN = "figure_check_p{number:03d}_raw.png"
 
 
+def render_page_image(report_dir: Path, number: int, pdf: Path, dpi: int) -> Optional[Path]:
+    """
+    Purpose: The image of a page for the vision role, drawn from the PDF when the figure check has not made it yet (loop 1).
+    Inputs: report_dir (Path): the prepared folder; number (int): the 1-based page; pdf (Path): the report; dpi (int): the
+        resolution of the figure check, so both write the same image.
+    Outputs: Path or None: the image, None when the page is not in the PDF.
+    Raises: RuntimeError or ValueError of the PDF library when the file cannot be opened.
+    """
+    path = page_image_path(report_dir, number)
+    if path is not None:
+        return path
+    import fitz  # imported here: only this function draws a page
+    with fitz.open(str(pdf)) as document:
+        if not 1 <= number <= document.page_count:
+            return None
+        path = report_dir / "model_images" / PAGE_IMAGE_PATTERN.format(number=number)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        document[number - 1].get_pixmap(dpi=dpi).save(str(path))
+    return path
+
+
 def page_image_path(report_dir: Path, number: int) -> Optional[Path]:
     """
     --------------------------------------------------------------------------
@@ -599,7 +633,7 @@ def page_image_path(report_dir: Path, number: int) -> Optional[Path]:
     return path if path.is_file() else None
 
 
-def load_augmented_pages(loop_dir: Path, pages: List[str]) -> List[str]:
+def load_augmented_pages(loop_dir: Path, pages: List[str], inline: bool = False) -> List[str]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -621,7 +655,7 @@ def load_augmented_pages(loop_dir: Path, pages: List[str]) -> List[str]:
     saved = _read_notes(loop_dir / PICTURE_NOTES_NAME)
     notes = {int(number): entry["pictures"] for number, entry in saved["pages"].items()
              if str(number).isdigit() and isinstance(entry, dict) and "pictures" in entry}
-    return augment_pages(pages, notes)
+    return augment_pages(pages, notes, inline)
 
 
 def context_note(work_dir: Path, previous_loop: int, rubric: dict, report_id: str, previous_grade: dict,

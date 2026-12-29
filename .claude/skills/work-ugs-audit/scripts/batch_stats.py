@@ -30,11 +30,12 @@ Outputs:
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from string import Template
 from statistics import mean, stdev
+
+import file_replace
 
 class LoopStateError(RuntimeError):
     """Raised when loop_state.json exists but cannot be read as a loop counter (review round 2 F: never reset)."""
@@ -61,7 +62,7 @@ def write_json_atomic(path: Path, data: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     try:
         tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, path)
+        file_replace.replace(tmp, path)
     finally:
         if tmp.exists():
             tmp.unlink()

@@ -142,6 +142,10 @@
     "value": 1,
     "provenance": "starting value, adjustable by the professor (re-asks of the auditor role after a refusal)"
   },
+  "audit.max_left_out_share": {
+    "value": 0.25,
+    "provenance": "added 2026-12-28: 7 items of 2 real reports were not audited in loop 2. The grader reads there every page that fits its window (85 to 87 pages) and the auditor reads the same pages plus the grade and its quotes, 1149 to 3436 tokens too many for 61440. The audit then leaves out the pages farthest from the section of the item and from the quoted pages, never one of these, and tells the auditor which ones. Chosen by the session: the measured excess is 6 percent at most, 0.25 leaves room for smaller windows. 0: the item is not audited, as before"
+  },
   "driver.request_timeout_s": {
     "value": 600,
     "provenance": "starting value, adjustable by the professor (seconds per bridge call, a local model is slow)"
@@ -177,6 +181,22 @@
   "driver.evict_poll_s": {
     "value": 2,
     "provenance": "chosen by the session 2026-12-17: seconds between two reads of the loaded models while an unload is awaited"
+  },
+  "driver.keep_models_loaded": {
+    "value": true,
+    "provenance": "owner 2026-12-27: the models of every role stay on the card together (Quadro RTX 8000, 48 GB). False keeps one model at a time, for a smaller card"
+  },
+  "driver.parallel_calls": {
+    "value": 1,
+    "provenance": "2026-12-27: independent questions sent together (items of a grade, of an audit, of a review). 1 asks them one after the other. Above 1 needs driver.keep_models_loaded and an engine that serves several requests"
+  },
+  "files.replace_attempts": {
+    "value": 10,
+    "provenance": "chosen 2026-12-27: attempts to put a finished file in place while another program reads the old one, 1 s in all"
+  },
+  "files.replace_pause_s": {
+    "value": 0.1,
+    "provenance": "chosen 2026-12-27: pause between two attempts"
   },
   "driver.count_timeout_s": {
     "value": 1200,
@@ -282,6 +302,7 @@
     "value": 4,
     "provenance": "starting value, unmeasured, 2026-12-08 (owner: every citation stands in at least one sentence), adjustable by the professor: a text with at least this many words of two letters or more is a sentence, so \"See Figure 3\" is not one"
   },
+  "figures.retry_with_fault": {"value": true, "provenance": "measured 2026-12-27: the bridge is seeded, so an incomplete figure answer came back unchanged at the second ask (288 tokens twice). true names the missing criteria in the second ask, false repeats the same question"},
   "figures.nearby_text_chars": {
     "value": 1500,
     "provenance": "starting value, unmeasured, 2026-12-08 (owner: a figure or table the text names without its number, such as the figure below, still needs its text judged), adjustable by the professor: the most characters of running text of the element's page sent to the model"
@@ -298,8 +319,8 @@
     "provenance": "starting value, unmeasured, 2026-12-08, adjustable by the professor: a citation range such as [3-5] is expanded number by number up to this span, a wider one keeps its two ends only"
   },
   "rubric.section_heading_regex": {
-    "value": "^##\\s+(?P<n>\\d+)\\.\\s+(?P<title>.+?)\\s*\\(/\\s*(?P<points>\\d+(?:[.,]\\d+)?)\\)\\s*$",
-    "provenance": "chosen 2026-11-15 from the professor's own rubric, whose sections are headed `## 3. Title (/10)`; adjustable by the professor for another heading style (named groups n, title and points)"
+    "value": "^##\\s+(?P<n>\\d+)(?:\\.\\s+|\\s*[-):]\\s*)(?P<title>.+?)\\s*\\(/\\s*(?P<points>\\d+(?:[.,]\\d+)?)\\)\\s*$",
+    "provenance": "chosen 2026-11-15 from the professor's own rubric, whose sections are headed `## 3. Title (/10)`; since 2026-12-28 `## 3-Title (/10)`, `## 3) Title (/10)` and `## 3: Title (/10)` are read too (a rubric of the owner mixes `2. ` and `3-`); adjustable by the professor for another heading style (named groups n, title and points)"
   },
   "rubric.total_regex": {
     "value": "\\*\\*Total\\s*:\\s*(?P<total>\\d+(?:[.,]\\d+)?)\\s*points?\\*\\*",
@@ -365,8 +386,8 @@
     "provenance": "owner rubric format, 2026-11-27: the first rule is the checklist line of the rubric, the second the top-level numbered point (its bold label kept as the element name, the number dropped); bullets without a checkbox are not elements; the first rule that matches at least one line of a section gives that section its elements, in rubric order"
   },
   "rubric.loose_heading_regex": {
-    "value": "^#{1,2}\\s+\\d+\\.\\s+\\S",
-    "provenance": "chosen 2026-11-15, narrowed to the heading levels 1 and 2 after review round 2 (a numbered sub-heading of level 3 or more inside a section is part of that section): a heading that starts with a number and a point is a section of the rubric, so one the strict heading pattern did not read (no points, another way to write them) is refused instead of being absorbed into the previous item; adjustable by the professor"
+    "value": "^#{1,2}\\s+\\d+(?:\\.\\s+|\\s*[-):]\\s*)\\S",
+    "provenance": "chosen 2026-11-15, narrowed to the heading levels 1 and 2 after review round 2 (a numbered sub-heading of level 3 or more inside a section is part of that section): a heading that starts with a number and a point, a hyphen, a parenthesis or a colon (widened 2026-12-28: seven sections headed `## 3-Title (/10)` were absorbed in silence, 2.5 points kept of 22) is a section of the rubric, so one the strict heading pattern did not read (no points, another way to write them) is refused instead of being absorbed into the previous item; adjustable by the professor"
   },
   "checks.right_zone_ratio": {
     "value": 0.8,
@@ -456,9 +477,21 @@
     "value": 130,
     "provenance": "taken from figure_check.dpi (plan 45), 2026-12-18: the resolution of the page image shown to the vision model to say what a page is (cover, contents, list, content); a page of a report is read at the size a picture is"
   },
+  "page_roles_check.late_pages": {
+    "value": 15,
+    "provenance": "chosen 2026-12-28 on five reports of 32 to 96 pages whose contents page comes 1 to 4 pages after the first content page (a summary or a foreword) and whose lists end on page 6 at the latest: pages after the first content page where a page naming a list is still asked about"
+  },
   "page_roles_check.retries": {
     "value": 2,
     "provenance": "taken from figure_check.retries (plan 45), 2026-12-18: asks again after an unusable answer; after them the check is not run for the report and the annex says so, never silent (R8, R10)"
+  },
+  "grade.whole_report": {
+    "value": true,
+    "provenance": "asked by the owner 2026-12-27: every part of the report is graded, and a figure, a table or an equation alone can prove an element. Loop 1 then describes the pictures, gives every line of the report to an item, searches the whole report for an item with a loss, and evidence_coverage.py checks it from what was really sent. false: the first loop reads the pages of the section only, as before"
+  },
+  "sections.wait_for_owner": {
+    "value": false,
+    "provenance": "chosen by the owner 2026-12-27: the models match every item with its pages and nothing stops. No heading for an item: the grader reads the text of the report, then the auditor, then the item is read on every content page. The choices of sections_owner.txt stay possible and always win. true: the run stops and asks, as before"
   },
   "sections.uncovered_text_chars": {
     "value": 6000,
@@ -491,7 +524,12 @@
   "equations.dpi": {"value": 150, "provenance": "taken from the pdf2md skill (pdf2md-vlmcheck.json dpi, set with the owner 2026-10-11): the resolution of the page image the vision role reads"},
   "review.summary_min_words": {"value": 200, "provenance": "specified by the owner 2026-12-07 (Issue #126 plan 44): the general text of the review has about 200 to 250 words"},
   "review.summary_max_words": {"value": 250, "provenance": "specified by the owner 2026-12-07 (Issue #126 plan 44): the general text of the review has about 200 to 250 words"},
-  "review.max_rewrites": {"value": 2, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 6): how many times a text outside the word range is asked again before the step is blocked with a named code, never a text cut by hand"},
+  "review.max_rewrites": {"value": 6, "provenance": "raised from 2 on 2026-12-27: with the scaled request the length still varies by about 15 % from one try to the next, for a range of 11 % on each side, and a try costs 6 s on the RTX 8000. Before: chosen by the session 2026-12-11 (plan 44 Task 6): how many times a text outside the word range is asked again before the step is blocked with a named code, never a text cut by hand"},
+  "review.words_per_sentence": {"value": 25, "provenance": "measured 2026-12-27 on real reviews with Muse Glimmer 1.5: naming the number of words changed nothing (382, 385, 384, 413 words), asking again for a range scaled by the length received and for a number of sentences gave 382 then 225. Words of an average French sentence of a report, used to turn the range into sentences. 0: the former way, the count named and the same range asked"},
+  "review.sentence_list": {"value": true, "provenance": "measured 2026-12-27 on the 8 real reviews with Muse Glimmer 1.5: the text asked as a list of sentences, whose number is corrected from the length received, ended in range 8 times of 8 in 5 tries at most (8 of 8 with the average named, 7 of 8 without). The scaled range alone left 2 reports of 8 blocked after 6 tries. The sentences are joined into one text. false: the text is asked as one string"},
+  "review.edit_to_length": {"value": true, "provenance": "added 2026-12-27: with sentence_list alone, 4 general texts of 18 stayed out of range after 6 tries in the complete correction of 9 reports, and several of the others needed 5. true: from the second try on, the model corrects its closest text, given with the words of each sentence, instead of writing a new one, and each sentence keeps the version, first or corrected, that brings the text nearest to the middle of the range; when the text is still out of range, its sentences are then asked one at a time, the longest first, until it is in range (one report stayed at 255 to 326 words for a limit of 250 after three passes, 2026-12-27); after a correction that does not help, a new text is asked. It needs sentence_list. false: a new text at each try, as before"},
+  "review.leave_out_sentence": {"value": true, "provenance": "added 2026-12-28: a general text stopped at 252 words after 7 tries (335, 307, 294, 283, 277, 265, 252) for 250 at most, and the report lost its annex and its annotated PDF. true: when the tries are used, the model chooses which whole sentence of the shortest text above the range to leave out, until the text is in range; no sentence is cut or rewritten. false: the step is blocked, as before"},
+  "review.count_by_spaces": {"value": true, "provenance": "measured 2026-12-27 on an invented French sentence: 20 words separated by spaces, 27 with the count of the quotes, which cuts at each apostrophe and hyphen; a text of the length asked for was refused as too long. true: words separated by spaces, as in a word processor; false: the count of the quotes, as before"},
   "review.penalty_share_per_problem": {"value": 0.2, "provenance": "specified by the owner 2026-12-07 (plan 44): each problem takes up to 20 percent of the value of the element it is charged to, the same for every problem until the owner asks for a scale by severity"},
   "review.apply_deductions": {"value": false, "provenance": "specified by the owner 2026-12-07 (plan 44): the first real run on R01 is report-only, the deductions are listed and no score changes; the professor reads them and only then sets this to true"},
   "review.citation_min_words": {"value": 10, "provenance": "chosen by the session 2026-12-11 (plan 44 Task 2b): a paragraph that cites an element with fewer words is a lead-in and is sent with the paragraph before it"},

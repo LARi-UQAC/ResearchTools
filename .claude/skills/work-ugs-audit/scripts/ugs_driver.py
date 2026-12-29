@@ -18,7 +18,6 @@ import atexit
 import contextlib
 import io
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -34,6 +33,7 @@ for _folder in (_SKILLS / "figure-review" / "scripts",):
     if str(_folder) not in sys.path:
         sys.path.insert(0, str(_folder))
 
+import file_replace
 import ugs_config
 import report_prepare
 from rubric_check import validate as validate_rubric, RubricError
@@ -75,7 +75,7 @@ CRITERIA_FILE = _SKILLS / "figure-review" / "assets" / "figure_criteria.json"
 LANGUAGE_TABLE = _SKILLS / "language-review" / "assets" / "language_categories.json"
 WORK_FOLDER_NAME = "_correction"
 SCHEMA_NAMES = ["rubric", "grade_item", "audit_item", "language", "figure", "figure_set", "vision_probe", "sections",
-                "sections_similar", "sections_uncovered", "equation_transcribe", "equation_check", "equation_read", "review_chunk", "review_element",
+                "sections_similar", "sections_uncovered", "sections_item_pages", "equation_transcribe", "equation_check", "equation_read", "review_chunk", "review_element",
                 "review_confirm", "review_summary", "review_audit", "heading_check", "picture_notes"]
 STEP_KIND = {"grade": "grader", "language": "grader", "figures": "vision", "audit": "auditor", "equations": "vision",
              "review": "grader", "review_vision": "vision", "review_audit": "auditor", "equation_reader": "equation_reader"}
@@ -89,7 +89,7 @@ TEXT_RUBRIC_SUFFIXES = (".md", ".txt", ".pdf")
 REQUIRED_CONFIG_KEYS = [
     "driver.unreachable_retries", "driver.unreachable_pause_s",
     "roles.grader", "roles.auditor", "roles.vision", "roles.equation_reader", "driver.reply_reserve_tokens", "driver.request_timeout_s",
-    "driver.audit_retries", "driver.max_image_bytes", "driver.image_tokens_fallback",
+    "driver.audit_retries", "audit.max_left_out_share", "driver.max_image_bytes", "driver.image_tokens_fallback",
     "grade.invalid_answer_retries", "select.min_word_len", "references.quote_chars", "references.url_timeout_s",
     "references.max_retries", "batch.outlier_z", "annotation.colors",
 ]
@@ -194,15 +194,17 @@ def _current_loop(work: Path) -> int:
     return data.get("loop", 1)
 
 
-def _residency(config: Dict[str, Any]) -> Residency:
+def _residency(config: Dict[str, Any]) -> Optional[Residency]:
     """
     Purpose: Build the guard that keeps one model on the card at a time (owner, 2026-12-17), so the voice panel of the dashboard can
         load its own models between two runs and a run never loads a model beside another one.
     Inputs:
-        config (dict): the driver.evict_* keys.
+        config (dict): the driver.evict_* keys and driver.keep_models_loaded.
     Outputs:
-        Residency: the guard, the daemon address coming from the bridge that owns it (R2).
+        Residency: the guard, the daemon address coming from the bridge that owns it (R2). None when the models stay loaded together.
     """
+    if config["driver.keep_models_loaded"]:
+        return None
     import ollama_bridge
     guard = Residency(ollama_bridge.OLLAMA_HOST, config["driver.evict_request_timeout_s"], config["driver.evict_wait_s"],
                       config["driver.evict_poll_s"], notify=lambda text: _say(text))
@@ -227,7 +229,26 @@ def _real_deps(config: Dict[str, Any]) -> Dict[str, Any]:
         tags[kind] = deps.tag(role)
         windows[kind] = deps.window(tags[kind], role)
     window = min(windows.values())
-    return {"deps": deps, "window": window, "count": lambda text: deps.count(text, tags["grader"], window)}
+    return {"deps": deps, "window": window, "count": lambda text: deps.count(text, tags["grader"], window),
+            # The bridge counts each prompt with the model that receives it: an audit prompt counted with the grader's model
+            # passed here and was refused there (4 items of a real report, 2026-12-28).
+            "audit_count": lambda text: deps.count(text, tags["auditor"], window)}
+
+
+def _auditor_count(config: Dict[str, Any]) -> Callable[[str], int]:
+    """
+    Purpose: The token counter of the auditor's model, built at its first use: a run with no audit asks the server for nothing.
+    Inputs: config (dict): the configuration.
+    Outputs: count (callable): count(text) -> tokens. It raises NotRun as the counter of _real_deps does.
+    """
+    built: List[Callable[[str], int]] = []
+
+    def count(text: str) -> int:
+        """The tokens of one text for the auditor's model."""
+        if not built:
+            built.append(_real_deps(config)["audit_count"])
+        return built[0](text)
+    return count
 
 
 def write_loop_models(work: Path, loop: int, config: Dict[str, Any],
@@ -363,7 +384,7 @@ def _action_emitter(deps: Any, role_for: Callable[[], str], clock: Callable[[], 
 
 
 def _context(config: Dict[str, Any], window: int, count: Callable,
-             emit: Optional[Callable[..., None]] = None) -> StepContext:
+             emit: Optional[Callable[..., None]] = None, audit_count: Optional[Callable] = None) -> StepContext:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -374,6 +395,7 @@ def _context(config: Dict[str, Any], window: int, count: Callable,
         window (int): the context window in tokens
         count (callable): the token counter
         emit (callable or None): the action emitter, None for a silent run
+        audit_count (callable or None): the token counter of the auditor's model, None when `count` serves both
 
     Outputs:
         ctx (StepContext): the context shared by the steps of one run.
@@ -389,7 +411,7 @@ def _context(config: Dict[str, Any], window: int, count: Callable,
                        window_tokens=window, reserve_tokens=config["driver.reply_reserve_tokens"], count=count,
                        grade_retries=config["grade.invalid_answer_retries"],
                        audit_retries=config["driver.audit_retries"], min_word_len=config["select.min_word_len"],
-                       emit=emit)
+                       emit=emit, audit_count=audit_count, audit_max_left_out=float(config["audit.max_left_out_share"]))
 
 
 def _inputs(call: Optional[Callable], window: Optional[int], count: Optional[Callable], config: dict, work: Path):
@@ -712,7 +734,7 @@ def write_run_done(work: Path, record: Dict[str, Any]) -> Path:
     temporary = work / (RUN_DONE_NAME + ".tmp")
     temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
     try:
-        os.replace(temporary, target)
+        file_replace.replace(temporary, target)
     except OSError:
         temporary.unlink(missing_ok=True)  # G: no half-written marker and no temporary file left behind
         raise
@@ -1073,7 +1095,7 @@ def cmd_run(args, call, fetch, window, count) -> int:
                 base_emitter(action, target, report_id, detail)
             if action == "call":
                 _say(f"{report_id}  {active['step']}  {target}")
-    ctx = _context(config, model_window, model_count, emitter)
+    ctx = _context(config, model_window, model_count, emitter, _auditor_count(config) if call is None else None)
     note = _calibration_note(work, current, ctx.prompts)
     # Owner, 2026-12-06: before any model call, every page must fit the window. A page that does not is an error
     # named here, never a page skipped or cut; the vision probe below is the first model call of a run.
@@ -1109,8 +1131,13 @@ def cmd_run(args, call, fetch, window, count) -> int:
             choices, confirm_for = _read_owner_file(work, current, ids)
             summaries = _settle_sections(work, wanted, current, rubric, calls["grade"], ctx,
                                          _parse_assignments(_owner_values(choices, wanted), ids, wanted), confirm_for,
-                                         _heading_checker(work, reports, ids, calls["figures"]))
+                                         _heading_checker(work, reports, ids, calls["figures"]),
+                                         alone=not config["sections.wait_for_owner"], second=calls["audit"])
             _show_sections(work, current, rubric, ids, summaries, only_waiting=True)
+            for summary in summaries:
+                if summary["status"] == "settled":
+                    _emit({"step": "sections", "status": "settled", "report_id": summary["report_id"],
+                           "unresolved": summary["unresolved"], "uncovered": summary["uncovered"]})
             waiting = [summary for summary in summaries if summary["status"] == "needs_review"]
             if waiting:
                 record["stopped_at"] = {"report": waiting[0]["report_id"], "step": "sections", "kind": "needs_review"}
@@ -1458,6 +1485,8 @@ def _ocr_service(settings: Dict[str, Any]) -> "formula_ocr.Service":
     except Exception as error:  # noqa: BLE001 - named, never a silent default (R3)
         raise DriverError(f"equation OCR: the pdf2md pipeline port cannot be read ({type(error).__name__})") from None
     def free_gpu() -> int:
+        if ugs_config.load(ugs_config.default_path())["driver.keep_models_loaded"]:
+            return 0  # the card holds the models of the run and the MinerU server together
         import ollama_bridge  # the owner of the daemon address (R2); on the path since the bridge deps were built
         unloaded = formula_ocr.unload_ollama(ollama_bridge.OLLAMA_HOST, settings["ocr_timeout_s"])
         if unload_notice(unloaded):
@@ -1766,7 +1795,7 @@ def _heading_checker(work: Path, reports: Path, ids: Dict[str, str], vision_call
 
 def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, call: Callable, ctx: StepContext,
                      assignments: Optional[Dict[str, Dict[str, str]]] = None, confirm: Any = False,
-                     checker: Optional[Callable] = None) -> List[dict]:
+                     checker: Optional[Callable] = None, alone: bool = False, second: Optional[Callable] = None) -> List[dict]:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -1783,6 +1812,8 @@ def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, cal
         confirm (bool | set): True, or a set holding `*`, records the owner's confirmation on every wanted report; a set of
             report ids records it on those reports only.
         checker (Callable | None): _heading_checker's result; None keeps the headings of the page texts unchecked.
+        alone (bool): True settles what is left with no question to the owner (sections.wait_for_owner is false).
+        second (Callable | None): the model call of the auditor role, asked when the grader is not sure of the pages.
 
     Outputs:
         summaries (list): one dict per report, as prepare_report_sections returns them.
@@ -1798,7 +1829,7 @@ def _settle_sections(work: Path, wanted: List[str], loop: int, rubric: dict, cal
             confirmed = confirm is True or (isinstance(confirm, (set, frozenset)) and bool({"*", report_id} & confirm))
             summaries.append(prepare_report_sections(work, report_id, loop, rubric, call, ctx,
                                                      (assignments or {}).get(report_id), confirmed,
-                                                     checker(report_id) if checker else None))
+                                                     checker(report_id) if checker else None, alone, second))
         except ValueError as error:
             raise DriverError(f"{report_id}: {error}") from None
     return summaries
@@ -2108,7 +2139,7 @@ def cmd_batch(args) -> int:
     batch_path = work / f"loop-{args.loop}" / "batch.json"  # plan 30: atomic step write
     batch_tmp = batch_path.with_name(batch_path.name + ".tmp")
     batch_tmp.write_text(line, encoding="utf-8")
-    batch_tmp.replace(batch_path)
+    file_replace.replace(batch_tmp, batch_path)
     _emit(verdict)
     if code != EXIT_OUT_OF_BAND:
         return EXIT_OK

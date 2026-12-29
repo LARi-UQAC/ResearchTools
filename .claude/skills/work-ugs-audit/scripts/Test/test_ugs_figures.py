@@ -155,6 +155,26 @@ class TestUgsFigures(unittest.TestCase):
         self.assertEqual(result["figures"][0]["criteria"]["axis_titles"], {"verdict": "not_run", "reason": "invalid_answer"})
         self.assertEqual(result["figures"][1]["criteria"]["axis_titles"]["reason"], "invalid_answer")
 
+    def test_the_second_ask_names_the_missing_criteria(self):
+        # Measured 2026-12-27: the bridge is seeded, so the same prompt gave the same incomplete answer twice (288 tokens, 288 tokens).
+        def partial(prompt):
+            return {"kind": "chart", "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in SENT_LINE.findall(prompt) if i != "axis_titles"]}
+        def complete(prompt):
+            self.assertIn("axis_titles", prompt.split("previous answer was refused", 1)[1])
+            return {"kind": "chart", "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in SENT_LINE.findall(prompt)]}
+        good = lambda prompt: {"kind": "chart", "criteria": [{"id": i, "verdict": "pass", "reason": "r"} for i in SENT_LINE.findall(prompt)]}
+        result = self.report(FakeModel(script=[partial, complete, good, {"verdict": "pass", "reason": "r"}]))
+        self.assertEqual(result["figures"][0]["criteria"]["axis_titles"]["verdict"], "pass")
+
+    def test_without_the_option_the_same_question_is_asked_again(self):
+        asked = []
+        def partial(prompt):
+            asked.append(prompt)
+            return {"kind": "chart", "criteria": []}
+        with mock.patch.object(ugs_figures, "RETRY_WITH_FAULT_KEY", None):
+            self.report(FakeModel(script=[partial, partial, partial, partial, {"verdict": "pass", "reason": "r"}]))
+        self.assertEqual(asked[0], asked[1])
+
     def test_a_missing_answer_is_not_run_no_answer(self):
         # Plan 31, task 2: an answer omitting a sent criterion is no longer accepted, so the omitting answer is
         # refused and retried; a second omission ends the retries and the criteria read invalid_answer. no_answer

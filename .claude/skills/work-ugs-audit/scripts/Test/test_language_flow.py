@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,6 +38,19 @@ HINTS = {
 }
 FRENCH_PAGE = "Le rapport présente la méthode et les résultats des essais, et la conclusion des mesures."
 ENGLISH_PAGE = "The report shows the method and the results of the tests, with the conclusion of the measures."
+
+
+WHOLE = mock.patch("evidence_coverage.enabled", return_value=False)  # these suites prove one step; the option has its own suites
+
+
+def setUpModule():
+    """Start the default of always."""
+    WHOLE.start()
+
+
+def tearDownModule():
+    """Put the option back."""
+    WHOLE.stop()
 
 
 class FakeCall:

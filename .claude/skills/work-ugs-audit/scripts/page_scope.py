@@ -13,11 +13,11 @@ the sections file listed as uncovered. Stage: preparation and review of the sect
 """
 
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List
 
+import file_replace
 import page_coverage
 import ugs_config
 import ugs_language
@@ -59,7 +59,7 @@ def _write_json(path: Path, data: Any) -> None:
     """Write a JSON file through a temporary file beside it, so a crash never leaves a half file (R9)."""
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
-    os.replace(temporary, path)
+    file_replace.replace(temporary, path)
 
 
 def mark_no_content(work: Path, report_id: str, pages: List[int], dry_run: bool = False) -> Dict[str, int]:

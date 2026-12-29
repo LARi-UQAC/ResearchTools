@@ -85,6 +85,23 @@ class TestAuditItem(unittest.TestCase):
         self.assertEqual(result["verdict"], "disagree")
         self.assertEqual(result["reason"], "bad")
 
+    def test_the_fault_of_a_refused_answer_goes_back_with_the_next_ask(self):
+        # The model server is seeded: audits of 4 reports of 5 stayed not run after 3 complete tries of the same prompt (2026-12-28).
+        for refused, words in ((NotRun("unparsable", "err"), "could not be read as JSON"), (NotRun("invalid", "$.elements: array"), "$.elements: array"),
+                               ({"verdict": "maybe"}, "Unknown verdict: maybe")):
+            call = FakeCall([refused, {"verdict": "agree", "reason": "ok"}])
+            self.assertEqual(audit_item(self.item, self.record, self.pages, call, self.ctx)["verdict"], "agree")
+            self.assertNotIn(words, call.prompts[0])
+            self.assertIn(words, call.prompts[1])
+            self.assertTrue(call.prompts[1].startswith(call.prompts[0]))
+
+    def test_an_audit_that_never_ran_names_its_code_and_a_timeout_repeats_the_prompt(self):
+        call = FakeCall([NotRun("timeout", "err"), NotRun("timeout", "err")])
+        with self.assertLogs("ugs_audit", "WARNING") as logged:
+            self.assertEqual(audit_item(self.item, self.record, self.pages, call, self.ctx)["verdict"], "not_run")
+        self.assertIn("not audited: timeout", logged.output[0])
+        self.assertEqual(call.prompts[0], call.prompts[1])
+
     def test_retryable_notrun_retries(self):
         call = FakeCall([
             NotRun("unparsable", "err"),
@@ -892,6 +909,72 @@ class TestAuditorNote(unittest.TestCase):
         self.assertEqual(schema["properties"]["elements"]["items"]["enum"], ["present", "partial", "absent"])
         prompt = (_SCRIPTS_DIR.parent / "prompts" / "audit_item.md").read_text(encoding="utf-8")
         self.assertIn("elements", prompt)
+
+class TestAuditFitsItsWindow(unittest.TestCase):
+    """2026-12-28: 7 items of 2 real reports were not audited, the pages of the grader plus its quotes were over the window."""
+
+    def setUp(self):
+        from dataclasses import replace
+        self.ctx = replace(make_ctx(), window_tokens=1000, reserve_tokens=0, audit_max_left_out=0.25)
+        self.item = {"id": "I01", "title": "Intro", "max_points": 10}
+        self.record = {"item_id": "I01", "status": "rated", "level": "complete_correct", "score": 8.0, "comment": "Good",
+                       "evidence": [{"page": 9, "quote": "beta quote"}], "audit": "not_run", "flag": False}
+        self.pages = [f"text{n} " + "w" * 390 for n in range(1, 11)]  # about 100 tokens a page, 10 pages
+
+    def _audit(self, ctx=None, **values):
+        call = FakeCall([{"verdict": "agree", "reason": "ok"}])
+        return audit_item(self.item, self.record, self.pages, call, ctx or self.ctx, section_pages=list(range(1, 11)),
+                          **dict({"anchor_pages": [2, 3]}, **values)), call
+
+    def test_the_farthest_pages_are_left_out_and_named(self):
+        result, call = self._audit()
+        self.assertEqual(result["verdict"], "agree")
+        self.assertEqual(result["pages_sent"], [1, 2, 3, 4, 7, 8, 9, 10])  # 5 and 6 are the farthest from 2, 3 and the quoted 9
+        self.assertIn("Pages not shown here for lack of room: 5, 6.", call.prompts[0])
+        self.assertEqual(call.prompts[0].count("beta quote"), 1)  # the quote is no longer given twice
+        self.assertLessEqual(self.ctx.count(call.prompts[0]), 1000)
+
+    def test_the_section_and_the_quoted_pages_are_never_left_out(self):
+        result, call = self._audit(anchor_pages=list(range(1, 11)))
+        self.assertEqual(result, {"verdict": "not_run", "reason": "over_budget"})
+        self.assertEqual(call.prompts, [])
+
+    def test_no_more_than_the_share_is_left_out_and_zero_keeps_the_former_rule(self):
+        from dataclasses import replace
+        for ctx in (replace(self.ctx, window_tokens=700), replace(self.ctx, audit_max_left_out=0.0)):
+            result, call = self._audit(ctx)
+            self.assertEqual((result["verdict"], call.prompts), ("not_run", []))
+
+    def test_a_prompt_that_fits_is_unchanged(self):
+        from dataclasses import replace
+        wide = replace(self.ctx, window_tokens=5000)
+        _, new = self._audit(wide)
+        _, old = self._audit(replace(wide, audit_max_left_out=0.0))
+        self.assertEqual(new.prompts, old.prompts)
+        self.assertNotIn("not shown here", new.prompts[0])
+
+    def test_the_prompt_is_counted_with_the_model_of_the_auditor(self):
+        # 4 items of a real report passed the count of the grader's model and were refused by the bridge, which counts with the auditor's.
+        from dataclasses import replace
+        ctx = replace(self.ctx, window_tokens=1300, audit_count=lambda text: len(text) // 3)
+        result, call = self._audit(ctx)
+        self.assertEqual(result["verdict"], "agree")
+        self.assertLess(len(result["pages_sent"]), 10)
+        self.assertLessEqual(ctx.audit_count(call.prompts[0]), 1300)
+
+    def test_the_decision_after_a_disagreement_reads_the_same_pages(self):
+        sections = {"items": {"I01": {"status": "ok", "pages": [2, 3]}}}
+        record = dict(self.record, revised_from=1, pages_sent=list(range(1, 11)))
+        proof = "the measured value of the motor speed is given here"
+        self.pages[8] = proof + " " + "w" * 340
+        decision = {"status": "rated", "elements": [{"element": "e", "verdict": "present", "page": 9, "quote": proof}], "comment": "ok"}
+        call = FakeCall([{"verdict": "disagree", "reason": "no"}, decision])
+        audit_report({"items": [self.item]}, self.pages, {"report_id": "R01", "loop": 2, "items": [record]}, call, self.ctx, "en", "", None,
+                     sections=sections)
+        self.assertEqual(len(call.prompts), 2)
+        self.assertNotIn("### Page 5\n", call.prompts[1])
+        self.assertIn("### Page 9\n", call.prompts[1])
+
 
 class TestAuditSectionPages(unittest.TestCase):
     """Plan 38 (owner, 2026-12-07): the auditor sees the exact pages the grader saw, and no other."""

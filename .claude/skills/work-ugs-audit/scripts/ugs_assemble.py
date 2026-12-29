@@ -7,7 +7,6 @@ import json
 import fitz  # the annotated copy is read for its page count before the annex is appended
 from decimal import Decimal
 import re
-import os
 from pathlib import Path
 from typing import Callable, List, Dict, Any, Optional, Tuple
 
@@ -21,6 +20,7 @@ sys.path.insert(0, str(_FIGURE_REVIEW_SCRIPTS))
 
 from figure_checks import failure_comment, load_criteria
 from grade_total import compute, recompute
+import file_replace
 import ugs_grade
 import ugs_language
 import language_count
@@ -920,7 +920,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
     """
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+    file_replace.replace(temporary, path)
 
 
 def _read_excluded(meta_path: Path) -> List[dict]:

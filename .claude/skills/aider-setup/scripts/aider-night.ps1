@@ -67,7 +67,11 @@ function Stop-With($lines, $code) {
 #   this machine ~/.local/bin with ~/.config/aider
 $kitConfig = Join-Path (Split-Path -Parent $PSScriptRoot) "config"
 $devConfig = Join-Path $HOME ".config\aider"
-if (Test-Path -LiteralPath (Join-Path $kitConfig "context-budget.json")) {
+$chosen = if ($env:RT_ENGINE_HOME) { Join-Path $env:RT_ENGINE_HOME "config\aider" } else { "" }   # settings chosen in rt-dashboard
+if ($chosen -ne "" -and (Test-Path -LiteralPath (Join-Path $chosen "context-budget.json"))) {
+    $configDir = $chosen
+    $layout    = "rt-dashboard"
+} elseif (Test-Path -LiteralPath (Join-Path $kitConfig "context-budget.json")) {
     $configDir = $kitConfig
     $layout    = "kit"
 } elseif (Test-Path -LiteralPath (Join-Path $devConfig "context-budget.json")) {

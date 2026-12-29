@@ -14,6 +14,7 @@
   Needs git, python and the registered window of the tag below. Exit 0 when every check passes, 1 otherwise.
 #>
 $ErrorActionPreference = "Stop"
+$env:RT_ENGINE_HOME = ""   # not the settings chosen on this computer (R21)
 $kit = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $script:bad = 0
 function Check([string]$name, [bool]$ok) { if ($ok) { "  ok    $name" } else { $script:bad++; "  FAIL  $name" } }

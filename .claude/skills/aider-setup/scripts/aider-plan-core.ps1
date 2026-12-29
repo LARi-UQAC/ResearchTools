@@ -166,17 +166,28 @@ function Get-FileCeiling([string]$fileName) {
 
 # The window is asked of aider, never declared: a number written in a file would
 # silently disagree with whatever model is actually loaded.
+# Purpose: the settings that the owner chose in rt-dashboard: folder config\aider of the data folder of the engines.
+# Inputs: none (variable RT_ENGINE_HOME). Outputs: string - the folder, "" when the variable or the choice is absent.
+function Get-ChosenKitConfig {
+    if ([string]::IsNullOrEmpty($env:RT_ENGINE_HOME)) { return "" }
+    $chosen = Join-Path $env:RT_ENGINE_HOME "config\aider"
+    if (Test-Path -LiteralPath (Join-Path $chosen "context-budget.json")) { return $chosen }
+    return ""
+}
+
 # Purpose: find the folder that holds the kit configuration (context-budget.json, skills.json, model-settings.yml,
 #   aider.conf.yml, conventions.md, rules.md), without any install step.
 # Inputs: config (string) - a -Config file, or ""; budgetFile (string) - a -BudgetFile, or ""; scriptDir (string) - the
 #   folder of the running script; homeDir (string) - the home folder, "" for the current user's.
-# Outputs: string - the folder. In order: beside an explicit -Config, beside an explicit -BudgetFile, the "config"
-#   folder next to the scripts folder when it holds context-budget.json (this repository, or an unpacked kit), and
+# Outputs: string - the folder. In order: beside an explicit -Config, beside an explicit -BudgetFile, the settings chosen
+#   in rt-dashboard (Get-ChosenKitConfig), the "config" folder next to the scripts folder when it holds context-budget.json (this repository, or an unpacked kit), and
 #   last the ".config\aider" folder of the home, which an installed student kit uses.
 function Get-KitConfigDir([string]$config = "", [string]$budgetFile = "", [string]$scriptDir = "", [string]$homeDir = "") {
     # A path that does not exist is not resolved here: the caller refuses it by name.
     if ($config -ne "")     { return Split-Path -Parent $(if (Test-Path -LiteralPath $config) { (Resolve-Path -LiteralPath $config).Path } else { $config }) }
     if ($budgetFile -ne "") { return Split-Path -Parent $(if (Test-Path -LiteralPath $budgetFile) { (Resolve-Path -LiteralPath $budgetFile).Path } else { $budgetFile }) }
+    $chosen = Get-ChosenKitConfig
+    if ($chosen -ne "") { return $chosen }
     if ($scriptDir -ne "") {
         $beside = Join-Path (Split-Path -Parent $scriptDir) "config"
         if (Test-Path -LiteralPath (Join-Path $beside "context-budget.json")) { return (Resolve-Path -LiteralPath $beside).Path }
@@ -515,6 +526,8 @@ function Start-Watchdog([int]$driverPid, [string]$runRecord, [string]$logs) {
     $reference = $env:AIDER_MODEL_REFERENCE
     if ([string]::IsNullOrEmpty($reference)) { $reference = Join-Path $script:KitConfigDir "model-reference.json" }
     $settings = if ($null -ne $exe) { Join-Path (Split-Path $exe -Parent) "aider-watchdog.json" } else { "" }
+    $own = Join-Path $script:KitConfigDir "aider-watchdog.json"   # same address as the other settings of that folder
+    if ($null -ne $exe -and (Test-Path -LiteralPath $own)) { $settings = $own }
     if ($null -eq $exe -or -not (Test-Path -LiteralPath $settings) -or -not (Test-Path -LiteralPath $reference)) {
         Write-Host "  WARNING: watchdog not started (needs aider-watchdog.exe, aider-watchdog.json and a reference file; set AIDER_MODEL_REFERENCE). The run goes on without it." -ForegroundColor Yellow
         return $null

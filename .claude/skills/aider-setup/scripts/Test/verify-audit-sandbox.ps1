@@ -36,6 +36,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:RT_ENGINE_HOME = ""   # not the settings chosen on this computer (R21)
 if ($Driver -eq "") {
     $Driver = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) "aider-plan.ps1"
 }

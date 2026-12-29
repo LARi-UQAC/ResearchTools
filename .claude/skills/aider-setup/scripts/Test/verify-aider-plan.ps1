@@ -40,6 +40,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:RT_ENGINE_HOME = ""   # the settings chosen in rt-dashboard on this computer are not those of the tests (R21)
 # Resolved sibling-first: this file's own parent directory (the repo's
 # scripts/) holds the canonical driver once this suite runs from inside
 # ResearchTools. A student's installed copy has no such sibling - setup.ps1
@@ -785,6 +786,26 @@ Check "Get-KitConfigDir: an explicit -Config wins, then an explicit -BudgetFile"
     $viaBudget = Get-KitConfigDir "" (Join-Path $b "context-budget.json") "" ""
     Remove-Item $tmp -Recurse -Force
     ($viaConfig -eq (Resolve-Path -LiteralPath $a -ErrorAction SilentlyContinue).Path -or $viaConfig -like "*\a") -and ($viaBudget -like "*\b")
+}
+
+Check "Get-KitConfigDir: the settings chosen in rt-dashboard win over the kit's, and without them nothing changes" {
+    $tmp = Join-Path $env:TEMP ("kcd-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path (Join-Path $tmp "scripts"), (Join-Path $tmp "config"), (Join-Path $tmp "own\config\aider"), (Join-Path $tmp "none") -Force | Out-Null
+    foreach ($f in "config", "own\config\aider") { Set-Content -LiteralPath (Join-Path $tmp "$f\context-budget.json") "{}" }
+    try {
+        $env:RT_ENGINE_HOME = Join-Path $tmp "own";  $chosen = Get-KitConfigDir "" "" (Join-Path $tmp "scripts") (Join-Path $tmp "nohome")
+        $env:RT_ENGINE_HOME = Join-Path $tmp "none"; $kit = Get-KitConfigDir "" "" (Join-Path $tmp "scripts") (Join-Path $tmp "nohome")
+    } finally { $env:RT_ENGINE_HOME = ""; Remove-Item $tmp -Recurse -Force }
+    ($chosen -like "*\own\config\aider") -and ($kit -like "*\config" -and $kit -notlike "*own*")
+}
+
+Check "the settings of the kit stay on Ollama, and those of the RTX 8000 only change values" {
+    $dir = Join-Path $PSScriptRoot "..\..\config"
+    $kit = Get-Content -LiteralPath (Join-Path $dir "context-budget.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $rtx = Get-Content -LiteralPath (Join-Path $dir "rtx8000\context-budget.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $names = { param($o, $at) foreach ($p in $o.PSObject.Properties) { "$at.$($p.Name)"; if ($p.Value -is [pscustomobject]) { & $names $p.Value "$at.$($p.Name)" } } }
+    ($kit.ollama.api_base -eq "http://127.0.0.1:11434") -and (-not $kit.ollama.keep_models_loaded) -and ($rtx.ollama.api_base -ne $kit.ollama.api_base) -and
+    -not (Compare-Object @(& $names $kit "") @(& $names $rtx ""))
 }
 
 Check "Get-KitConfigDir: the config folder next to the scripts folder is used when it holds context-budget.json" {

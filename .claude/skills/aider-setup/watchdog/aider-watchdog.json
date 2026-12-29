@@ -36,8 +36,8 @@
     "provenance": "fixed list; strata and strata-glimmer added 2026-12-26 for the engines of the RTX 8000"
   },
   "ollamaURL": {
-    "value": "http://127.0.0.1:11444",
-    "provenance": "same address as ollama.api_base of context-budget.json; the kit default is 11434"
+    "value": "http://127.0.0.1:11434",
+    "provenance": "same address as ollama.api_base of context-budget.json"
   },
   "callTimeoutSeconds": {
     "value": 30,
@@ -48,12 +48,12 @@
     "provenance": "author's choice, unmeasured: the sampling interval of the reference command"
   },
   "prompt": {
-    "value": "Write a complete Python module of about 600 lines for a two-dimensional grid path planner: the map, A* search, path smoothing, a trapezoidal speed profile, a command line and unit tests. Write only the code.",
-    "provenance": "changed 2026-12-26: the former 200-word paragraph lasts under 2 s at 160 tokens per second, too short for one sample"
+    "value": "Write one paragraph of about two hundred words describing how a lighthouse keeper spends a stormy night.",
+    "provenance": "author's choice: a fixed request that makes the model decode steadily"
   },
   "numPredict": {
-    "value": 4096,
-    "provenance": "changed 2026-12-26: about 25 s of decoding at 160 tokens per second, so about 10 samples"
+    "value": 256,
+    "provenance": "author's choice, unmeasured: tokens generated during the measurement"
   },
   "warmupNumPredict": {
     "value": 8,

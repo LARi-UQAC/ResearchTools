@@ -194,6 +194,7 @@ logger = logging.getLogger(__name__)
 _SCRIPTS_DIR_FOR_IMPORT = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR_FOR_IMPORT not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR_FOR_IMPORT)
+import model_server  # noqa: E402  # 2026-12-28: a model may have its own local server.
 import context_budget  # noqa: E402  # P4 Task 5: shared local-model-config.json reader.
 # The pure text helpers live in bridge_text.py (Issue #104: this module had passed the 16000-token
 # reading ceiling). Re-exported under their old names, so callers and tests are unchanged and
@@ -209,7 +210,8 @@ from bridge_text import (  # noqa: E402,F401
     unwrap_sole_code_fence,
 )
 
-OLLAMA_HOST = "http://127.0.0.1:11434"
+# RT_OLLAMA_URL names another local server that speaks the Ollama API (2026-12-27); model_resolver.py reads the same variable.
+OLLAMA_HOST = os.environ.get("RT_OLLAMA_URL", "").strip().rstrip("/") or "http://127.0.0.1:11434"
 GENERATE_URL = f"{OLLAMA_HOST}/api/generate"
 
 # P4 Task 5: read the measured window from local-model-config.json (written by
@@ -721,9 +723,14 @@ def _post_generate(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
         timeout and the JSON-decode path used to be uncaught).
     --------------------------------------------------------------------------
     """
+    # 2026-12-28: a model tuned with its own engine names its server in local-model-servers.json.
+    # RT_OLLAMA_URL keeps priority: whoever sets it has already chosen the server.
+    url = GENERATE_URL
+    if not os.environ.get("RT_OLLAMA_URL", "").strip():
+        url = model_server.base_url(str(payload["model"]), OLLAMA_HOST) + "/api/generate"
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
-        GENERATE_URL, data=body, method="POST",
+        url, data=body, method="POST",
         headers={"Content-Type": "application/json"},
     )
     try:
@@ -750,7 +757,7 @@ def _post_generate(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
         raise BridgeError(f"[BRIDGE] Ollama returned HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise BridgeError(
-            f"[BRIDGE] cannot reach the Ollama daemon at {GENERATE_URL}: {exc.reason}"
+            f"[BRIDGE] cannot reach the Ollama daemon at {url}: {exc.reason}"
         ) from exc
     try:
         return json.loads(raw.decode("utf-8"))
@@ -897,6 +904,28 @@ def restore_target(path: Path, previous: bytes | None) -> None:
             path.unlink()
     else:
         path.write_bytes(previous)
+
+
+def _speed(response: dict[str, Any], phase: str) -> float | None:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Give the speed of one phase of a reply, for the log (2026-12-28). A
+        role that loses speed is then seen in the log, not guessed.
+
+    Inputs:
+        response (dict): the reply of the server.
+        phase (str): "prompt_eval" (reading) or "eval" (writing).
+
+    Outputs:
+        result (float | None): tokens per second, None when the server gave no
+        count or no duration.
+    --------------------------------------------------------------------------
+    """
+    count, duration = response.get(f"{phase}_count"), response.get(f"{phase}_duration")
+    if not isinstance(count, int) or not isinstance(duration, int) or duration <= 0:
+        return None
+    return round(count / duration * 1e9, 1)
 
 
 def _resolve_num_ctx(model: str, role: str | None = None) -> int:
@@ -1101,6 +1130,8 @@ def run_bridge(
             "num_ctx": num_ctx,
             "prompt_tokens": response.get("prompt_eval_count"),
             "completion_tokens": response.get("eval_count"),
+            "read_tok_s": _speed(response, "prompt_eval"),
+            "write_tok_s": _speed(response, "eval"),
             "plan": str(plan) if plan is not None else None,
             "attempt": attempt,
             "seed": attempt_seed,

@@ -4,7 +4,7 @@
 # Created: 2026-12-29
 
 """Measures and live file of llmserve.py, without a card, an engine or a model."""
-import csv, datetime as dt, os, sys, tempfile, threading, time, unittest, unittest.mock
+import csv, datetime as dt, os, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'gateway'))
 import enginefixture, live, llmserve, profiles, runner
@@ -62,6 +62,34 @@ class ServerTest(unittest.TestCase):
         lines = [x.split(',') for x in Path(self.e.path + '-live.csv').read_text().splitlines()]; one = ['reading', 'writing', 'writing', 'idle']
         self.assertEqual(['idle'] + one * 2, [x[1] for x in lines]); self.assertEqual([0, 0, 0, 2, 2, 2, 2, 4, 4], [int(x[2]) for x in lines], 'the first token opens the writing: two intervals for three tokens')
         dt.datetime.fromisoformat(lines[0][0])
+
+
+class AnswerTest(unittest.TestCase):
+    def answer(self, text, stop, effort='xhigh'):
+        """Purpose: what the client receives for the words that the engine writes. Inputs: words, stop texts, effort. Output: dict of the text by kind."""
+        from tokenizers import Tokenizer, models
+        words = sorted(set(text)); e = object.__new__(llmserve.Engine); got = dict(thinking='', answer=''); folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); Path(folder.name + '/x-card.csv').write_text('')
+        e.tok = Tokenizer(models.WordLevel({w: i for i, w in enumerate(words)}, unk_token=words[0])); e.ctx, e.path, e.slots, e.free, e.marks, e.profile = 4096, folder.name + '/x', 1, [0], None, dict(cancel='CANCEL'); e.think_end = [words.index('</t>')]
+        e.send = lambda line: None; e._watched = lambda tokens: tokens; e._run = lambda *a: iter([(float(k), words.index(w)) for k, w in enumerate(text)] + [(None, 'DONE 1 0 1 1 stop 0 0'.split())]); e._measure = lambda *a: {}
+        def emit(kind, piece): got[kind] += piece
+        e.generate([1], 100, 'temperature=0', effort, stop, emit, 60); return {k: v.split() for k, v in got.items()}
+
+    def test_a_stop_text_in_the_thinking_does_not_cut_the_answer(self):
+        self.assertEqual(dict(thinking=['a', 'END'], answer=['b', 'c']), self.answer(['a', 'END', '</t>', 'b', 'c'], ['END']))
+
+    def test_a_stop_text_in_the_answer_still_cuts_it(self):
+        self.assertEqual(['b'], self.answer(['a', '</t>', 'b', 'END', 'c'], ['END'])['answer'])
+
+
+class HeatTest(unittest.TestCase):
+    def test_the_limit_is_the_one_of_the_card(self):
+        for card, limit in (('', 65), ('a1000', 85)):
+            r = subprocess.run([sys.executable, '-B', '-c', 'import sys, unittest.mock; sys.path.insert(0, sys.argv[1]); import llmserve; e = unittest.mock.Mock(side_effect=RuntimeError("no engine")); llmserve.Engine = e; sys.argv[1:] = [sorted(llmserve.profiles.PROFILES)[0]]; llmserve.main(); print("limit", e.call_args[0][6])', str(Path(llmserve.__file__).parent)],
+                               capture_output=True, text=True, timeout=60, env=dict(os.environ, LLM_GPU=card)); self.assertIn(f'limit {limit}', r.stdout, r.stderr)
+
+    def test_no_program_has_its_own_limit(self):
+        root = Path(llmserve.__file__).parent.parent; self.assertIn("'-MaxC', str(profiles.MAX_C)", (root / 'gateway/llamaserve.py').read_text(encoding='utf-8'))
+        for name in ('bench-coding', 'tuning'): self.assertNotIn('"maxTemperatureC":', (root / f'config/{name}.json').read_text(encoding='utf-8'), 'the limit has one place, machine.json')
 
 
 class LiveTest(unittest.TestCase):

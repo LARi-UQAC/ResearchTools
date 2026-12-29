@@ -40,7 +40,8 @@ TASKS = {
         "ugs-grader": {"title": "Grader"}, "ugs-vision": {"title": "Vision"}}},
     "writing": {"label": "Writing", "scored": False, "roles": {
         "writer": {"title": "Writer", "card": "Card Y"}}},
-    "review": {"label": "Review", "scored": False, "writes": "roles", "roles": {
+    "review": {"label": "Review", "scored": False, "writes": "roles",
+               "note": "claude-ollama uses the same role.", "roles": {
         "session": {"title": "Reviewer"}}}}
 CONFIG = dict(base.CONFIG, meters=dict(base.CONFIG["meters"], tasks=base.value(TASKS)),
               voice={"stt": {"model_size": base.value("medium"),
@@ -130,6 +131,10 @@ class ChoiceCase(base.ScriptsCase):
         """The choices in force."""
         ctx, more = self.context()
         return set(model_choice.in_force(ctx, self.repo, more["data"]))
+
+    def section(self, cards=base.CARDS):
+        """The section of the page."""
+        return collect_models.collect(self.config(), self.repo, base.NOW, lambda pid: base.NOW, cards)
 
 
 class KitTest(ChoiceCase):
@@ -320,6 +325,19 @@ class EffortAndSpeechTest(ChoiceCase):
         self.assertEqual("large-v3", changed["model_size"]["value"])
         self.assertEqual("medium", config["voice"]["stt"]["model_size"]["value"])
         self.assertIn("speech.large-v3.int8", self.active())
+        used = []
+        transcribe = rt_state.voice_callables(
+            dict(rt_state.load_config(), voice=config["voice"]), None, self.repo,
+            transcribe=lambda audio, settings, language: used.append(
+                settings["voice"]["stt"]["model_size"]["value"]),
+            current=lambda: model_choice.with_speech(config, self.repo))[0]
+        transcribe(b"x")
+        model_choice.set_speech(where, "medium:int8", names)
+        transcribe(b"x")
+        self.assertEqual(["large-v3", "medium"], used, "no restart between the two")
+        self.assertEqual("medium, int8", self.section()["speech"]["now"])
+        model_choice.set_speech(where, "large-v3:int8", names)
+        self.assertEqual("large-v3, int8", self.section()["speech"]["now"])
         with self.assertRaises(model_choice.Refused):
             model_choice.set_speech(where, "tiny:int8", names)
         model_choice.set_speech(where, None, names)
@@ -333,10 +351,6 @@ class ButtonTest(ChoiceCase):
     def entries(self):
         """The whitelist, by identifier."""
         return {a["id"]: a for a in collect_models.actions(self.config(), self.repo)}
-
-    def section(self, cards=base.CARDS):
-        """The section of the page."""
-        return collect_models.collect(self.config(), self.repo, base.NOW, lambda pid: base.NOW, cards)
 
     def test_every_button_is_an_entry_of_the_list(self):
         entries, tasks = self.entries(), self.section()["board"]["tasks"]
@@ -352,6 +366,13 @@ class ButtonTest(ChoiceCase):
                 self.assertTrue(entry["destructive"] and entry["confirm"])
                 self.assertIn(entry["verify"], rt_actions.VERIFIERS)
                 self.assertFalse([a for a in entry["argv"] if "{" in a and a != "{powershell}"])
+
+    def test_the_confirmation_says_what_else_the_choice_changes(self):
+        """The note of the task is on the page after the choice, too late for the owner."""
+        entries = self.entries()
+        self.assertIn("claude-ollama", entries["use.review.session.model-a"]["confirm"])
+        self.assertNotIn("claude-ollama", entries["use.coding.coder.model-a"]["confirm"])
+        self.assertNotIn("restart", entries["speech.default"]["confirm"])
 
     def test_without_the_card_no_model_of_the_card_is_offered(self):
         for task in self.section(base.CARDS[1:])["board"]["tasks"]:

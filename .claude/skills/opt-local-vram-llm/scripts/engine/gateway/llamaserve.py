@@ -46,7 +46,7 @@ def watch():
 threading.Thread(target=watch, daemon=True).start(); now = live.Live(L + '-live.csv', profiles.LIVE_S)
 ps = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File']
 mem = subprocess.Popen(ps + [HERE + r'\mem.ps1', str(P.pid), L + '-mem.csv', str(a.ram), '1500'], stdout=subprocess.DEVNULL)
-heat = subprocess.Popen(ps + [os.path.dirname(HERE) + r'\lib\Thermal-Guard.ps1', '-Root', str(P.pid), '-MaxC', '65', '-SensorSilentS', '10', '-Output', L + '-thermal.json', '-Reader', 'nvidia-smi', '-ReaderArguments',
+heat = subprocess.Popen(ps + [os.path.dirname(HERE) + r'\lib\Thermal-Guard.ps1', '-Root', str(P.pid), '-MaxC', str(profiles.MAX_C), '-SensorSilentS', '10', '-Output', L + '-thermal.json', '-Reader', 'nvidia-smi', '-ReaderArguments',
                               f'-i {profiles.CARD} --query-gpu=temperature.gpu --format=csv,noheader,nounits -lms 500'], stdout=subprocess.DEVNULL)
 
 

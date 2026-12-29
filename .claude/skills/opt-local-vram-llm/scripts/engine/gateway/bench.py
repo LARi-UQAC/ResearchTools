@@ -88,7 +88,7 @@ def server(c, engine, profile, ram, options, label, context, folder):
     """Purpose: the model behind the address of the bench. Inputs: settings, engine, profile, RAM cap, options of the engine, label of the files, context, folder. Output: Served, not started. Raises Refused when the port is taken."""
     with socket.socket() as s:
         if s.connect_ex(('127.0.0.1', c['port'])) == 0: raise Refused('a model is already served on the port of the bench: run .\\Stop-Gateway.ps1 first')
-    e = c['engines'][engine]; base = [profile] + (['--label', label, '--maxc', str(c['maxTemperatureC'])] if engine == 'strata' else [label, '--engine', e['name']]) + ['--port', str(c['port']), '--ctx', str(context)]
+    e = c['engines'][engine]; base = [profile] + (['--label', label] if engine == 'strata' else [label, '--engine', e['name']]) + ['--port', str(c['port']), '--ctx', str(context)]
     return Served(e['server'], base + options, folder, label, c, dict(LLMSERVE_RAM_MIB=str(ram)))
 
 

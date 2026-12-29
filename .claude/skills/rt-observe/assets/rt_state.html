@@ -3050,6 +3050,7 @@ function copyText(text, button) {
    A destructive action arms first and runs second, and the armed step shows the
    server's own confirm sentence rather than a generic "are you sure". */
 var ACTIONS = { status: "loading", list: [], reason: null };
+var catalogueAsked = null;
 var actionArmed = {};
 var actionRunning = {};
 var actionResult = {};
@@ -3765,8 +3766,13 @@ function renderBoard(next, section) {
   choiceButtons(section, task, tick).forEach(function (state) {
     var entry = state.id && actionById(state.id);
     if (!entry) {
-      reasons.push(state.text + ": " + (state.why || (ACTIONS.list.length
-        ? "restart the dashboard to offer it" : "loading")));
+      reasons.push(state.text + ": " + (state.why || "loading"));
+      /* A model added since the page was read: the server knows its button by now.
+         Asked once for each reading of the models, never in a loop. */
+      if (!state.why && ACTIONS.list.length && catalogueAsked !== section.collected_at) {
+        catalogueAsked = section.collected_at;
+        loadCatalogue();
+      }
       return;
     }
     var button = el("button", "btn", state.text);

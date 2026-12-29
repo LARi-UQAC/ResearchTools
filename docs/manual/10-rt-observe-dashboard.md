@@ -71,7 +71,7 @@ model: 2.5% word error on the operator's own recordings, a 19.5 s recording tran
 `scripts/requirements-voice-cuda.txt` for the NVIDIA runtime on a machine without a system CUDA
 Toolkit. A machine without them sees the panel name the missing install command, never a
 broken dashboard. The model is loaded and warmed when the dashboard starts, so the first press
-already has a live transcript.
+already has a live transcript. A model chosen in the tab **Models & Resolver** is loaded at the next recording.
 
 The panel never opens the Obsidian vault or the `graphify` graph itself: every question is
 relayed to the vault daemon's own read-only ask queue (`.claude/skills/obsidian-cli`'s

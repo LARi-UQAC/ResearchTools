@@ -39,5 +39,14 @@ class HardTest(unittest.TestCase):
         with ThreadPoolExecutor(5) as e: bad = [(w[:2], n, r) for w, n, r in e.map(one, WRONG) if n != 1 or r not in (1, 9)]
         self.assertEqual(bad, []); self.assertEqual({w[0] for w in WRONG}, set(TASKS))
 
+    def test_a_name_hidden_in_a_text_or_an_import_is_refused(self):
+        for code in ('import operator\nx = operator.attrgetter("__class__")(1)', 'from operator import attrgetter as g\nx = g("a")', 'from operator import *\nx = attrgetter("real." + "imag")(1)', 'import operator\nx = operator.methodcaller("__reduce__")(1)',
+                     'import operator\ng = operator.attrgetter', 'from collections import _sys', 'from enum import sys as s', 'match 1:\n    case object(__class__=c): pass'):
+            r = subprocess.run([sys.executable, '-I', '-B', str(ROOT / 'lib/code_check.py')], input=json.dumps(dict(code=code, tests='')), capture_output=True, text=True, timeout=30); self.assertEqual(2, r.returncode, (code, r.stdout))
+
+    def test_ordinary_uses_are_not_refused(self):
+        code = 'import re\nfrom operator import attrgetter, itemgetter\nx = sorted([2j, 1j], key=attrgetter("imag"))\ny = re.compile("a").match("a")\nclass A:\n    def __init__(self): self.open = []\nA().open.append(itemgetter(0))'
+        r = subprocess.run([sys.executable, '-I', '-B', str(ROOT / 'lib/code_check.py')], input=json.dumps(dict(code=code, tests='assert x == [1j, 2j]')), capture_output=True, text=True, timeout=30); self.assertEqual((0, 'PASSED'), (r.returncode, r.stdout.strip()))
+
 
 if __name__ == '__main__': unittest.main()

@@ -633,6 +633,24 @@ function Select-BenchBest {
     $Summary | Where-Object { $_.engine -eq $Engine -and $_.admissible -and $_.stepTimeS -and $_.stepTimeS.n } | Sort-Object { $_.stepTimeS.mean } | Select-Object -First 1
 }
 
+function Test-BenchSameSettings($A, $B) {
+    <# Purpose: tell whether two trials have the same settings, whatever the order of the names. Inputs: hashtable or object read from JSON. Output: bool. #>
+    $text = { param($S) $t = if ($S -is [Collections.IDictionary]) { $S } elseif ($S) { ConvertTo-BenchTable $S } else { @{} }; @($t.Keys | Sort-Object | ForEach-Object { "$_=$(ConvertTo-Json -Compress -Depth 5 $t[$_])" }) -join "`n" }
+    (& $text $A) -ceq (& $text $B)
+}
+
+function Test-BenchDone([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)]$Trial) {
+    <# Purpose: tell whether a continued campaign can keep a trial: it passed, and with the settings asked now. The best settings, so the
+       combination and the quality, may have changed under the same name. Inputs: result file, trial. Output: bool. #>
+    if (-not (Test-Path -LiteralPath $File)) { return $false }
+    $r = Read-LlmJson $File; -not $r.error -and (Test-BenchSameSettings $r.settings $Trial.settings)
+}
+
+function Select-BenchQuality([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Results, [Parameter(Mandatory)][string]$Engine, $Best) {
+    <# Purpose: quality results that belong to the best settings of an engine; older ones are not shown. Inputs: raw results, engine, best row or null. Output: results. #>
+    $Results | Where-Object { $Best -and $_.engine -eq $Engine -and $_.role -eq 'quality' -and -not $_.error -and (Test-BenchSameSettings $_.settings $Best.settings) }
+}
+
 # ----------------------------------------------------------------------- Report ---
 
 function Format-BenchNumber($V, [int]$Dec = 1) { if ($null -eq $V -or "$V" -eq '') { return '-' }; ([double]$V).ToString("F$Dec", $script:Inv) }
@@ -730,7 +748,7 @@ function Write-BenchReport {
         if ($b.Count) { $columns += , @("$mo, no speculation", $b[0]) }; if ($f.Count) { $columns += , @("$mo, reference", $f[0]) }; if ($x -and $x.role -notin 'base', 'reference') { $columns += , @("$mo, best", $x) }
         $a = @($res | Where-Object { $_.engine -eq $mo -and $_.role -eq 'base' -and -not $_.error } | Sort-Object repetition)
         if ($a.Count -and $baseRef) { $agreement[$mo] = @($a[0].workloads | Where-Object { $_.group -eq 'short' } | ForEach-Object { $k = $_; $z = @($baseRef.workloads | Where-Object { $_.workload -eq $k.workload })[0]; Get-BenchCommonText $z.text $k.text }) }
-        foreach ($w in @($res | Where-Object { $_.engine -eq $mo -and $_.role -eq 'quality' -and -not $_.error })) {
+        foreach ($w in @(Select-BenchQuality $res $mo $x)) {
             $quality[$w.id] = @($Config.Quality.tasks | ForEach-Object { $t = $_; $c = @($w.workloads | Where-Object { $_.workload -eq "q-$($t.id)" })[0]; [pscustomobject]@{ task = $t.id; passed = [bool]($c -and (Test-LlmAnswer $t (Get-BenchAnswer $c.text $Config.Quality.finalSeparators))) } })
             foreach ($c in @($w.workloads | Where-Object { $_.group -like 'coding-*' })) {
                 $mode = $c.group.Substring(7); $t = @($Config.Coding.tasks | Where-Object { $c.workload -eq "c-$mode-$($_.id)" })[0]; $v = Test-LlmCode $Config.Coding $t (Get-BenchAnswer $c.text $Config.Quality.finalSeparators)

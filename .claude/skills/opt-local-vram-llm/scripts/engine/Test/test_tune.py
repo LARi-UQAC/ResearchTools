@@ -63,7 +63,7 @@ class TuneTest(unittest.TestCase):
         pathlib.Path(f'{self.t}/gateway/llmserve.py').write_text(FAKE, encoding='utf-8'); pathlib.Path(f'{self.t}/gateway/llamaserve.py').write_text(OTHER, encoding='utf-8'); self.engines = {}
         with socket.socket() as s: s.bind(('127.0.0.1', 0)); self.port = s.getsockname()[1]
         one = dict(options=['--seeds', '1'], kind='coding'); read = dict(options=['--prompts', '1'], kind='reading')
-        self.conf = dict(port=self.port, maxTemperatureC=65, loadTimeoutS=20, stopTimeoutS=10, testTimeoutS=120, readingSource='config/corpus/code-cpp.txt', charsPerToken=3.7, budget=dict(inputTokens=8000, outputTokens=4000),
+        self.conf = dict(port=self.port, loadTimeoutS=20, stopTimeoutS=10, testTimeoutS=120, readingSource='config/corpus/code-cpp.txt', charsPerToken=3.7, budget=dict(inputTokens=8000, outputTokens=4000),
                          rules=dict(minGainPct=1.0, programsTolerance=1, maxFailuresInARow=2), tests={'screen-coding': one, 'final-coding': one, 'screen-reading': read, 'final-reading': read}, models=dict(m=dict(family='f', profile='p', ramMiB=1000)),
                          families=dict(f=dict(speed=dict(role='r', measure='coding', start='slow', plain='slow', values=dict(slow=dict(args=['slow']), crash=dict(args=['crash']), fast={'args': ['fast'], 'with': {'pair': 'yes'}}, absent=dict(args=['x'], files=['C:/none.bin']))),
                                               pair=dict(role='r', measure='coding', start='no', plain='no', when=dict(speed=['fast']), values=dict(no={}, yes=dict(args=['pair']))),

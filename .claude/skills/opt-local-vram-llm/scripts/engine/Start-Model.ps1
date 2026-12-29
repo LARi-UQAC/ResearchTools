@@ -20,7 +20,7 @@ param([string]$Model, [switch]$Images, [string]$Gpu)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
-if ($Gpu) { $env:LLM_GPU = $Gpu }
+$before = $env:LLM_GPU; if ($Gpu) { $env:LLM_GPU = $Gpu }
 try {
     $profiles = @(Get-ChildItem (Get-LlmPath 'config\models') -Filter *.json -ErrorAction SilentlyContinue)
     if (-not $Model) {
@@ -44,4 +44,4 @@ try {
     Write-Host "Ready in $($s.loadS) s. VRAM: $($s.vramMiB) MiB on $($card.name) only." -ForegroundColor Green
     Write-Host "OpenAI API: http://$($mach.host):$($mach.port)/v1   Interface: http://$($mach.host):$($mach.port)   Stop: .\Stop-Model.ps1"
     exit 0
-} catch { Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+} catch { Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 } finally { $env:LLM_GPU = $before }   # -Gpu holds for this run, not for the window

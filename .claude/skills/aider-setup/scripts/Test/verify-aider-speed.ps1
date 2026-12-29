@@ -47,6 +47,10 @@ try {
     Check "short audit: nothing is lost when it comes back" (@("# Audit", "- one", "## Notes", "- in plan 1", "- two", "- three") | ForEach-Object { $back.Contains($_) } | Where-Object { -not $_ } | Measure-Object | ForEach-Object { $_.Count -eq 0 })
     Check "short audit: a plan without report gives an empty text" ((Split-AuditReport $whole "plan3.md").Mine -eq "" -and (Join-AuditReport "" "## plan3.md`n- x") -eq "## plan3.md`n- x`n")
 
+    Check "review written: a new line, whatever its size" ((Test-ReportWritten "" "## plan1.md`n- x") -and (Test-ReportWritten "## plan1.md`r`n- a long finding`r`n" "## plan1.md`n- x`n"))
+    Check "review written: line ends and empty lines are not a review" (-not (Test-ReportWritten "" "`r`n") -and -not (Test-ReportWritten $null $null) -and -not (Test-ReportWritten "## plan1.md`n- x" "`r`n## plan1.md`r`n- x`r`n`r`n"))
+    Check "review written: a report that was erased is not one" (-not (Test-ReportWritten "## plan1.md`n- x" ""))
+
     $script:lines = @(); $see = { param($text) $script:lines += $text }
     $code = Invoke-ReadyAider @("--version") $folder $see
     Check "an order is executed and its output comes back" ($code -eq 0 -and "$($script:lines)" -match "aider \d+\.\d+")

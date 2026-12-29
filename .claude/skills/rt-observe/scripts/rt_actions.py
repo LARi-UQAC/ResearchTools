@@ -153,6 +153,9 @@ class Runner:
                                effect check. None means verification is
                                unavailable and SAYS so rather than passing.
         which, run, clock, ident, profile_fn (callable): injected seams
+        extra_fn (callable): () -> entries in the form of actions.json that
+                             follow the files of this computer, read again at
+                             each use. None (the default) adds nothing.
         remote_sink (callable): payload -> (ok, detail), the journal-durable
                                 plan's second sink (Phase 2). None (the
                                 default, and every call site before 2026-09-24)
@@ -171,7 +174,7 @@ class Runner:
 
     def __init__(self, repo_root, home, values, catalog=None, section_fn=None,
                  which=None, run=None, clock=None, ident=None, profile_fn=None,
-                 settings_path=None, remote_sink=None):
+                 settings_path=None, remote_sink=None, extra_fn=None):
         self.repo_root = Path(repo_root)
         self.home = Path(home)
         self.values = dict(values)
@@ -185,7 +188,22 @@ class Runner:
         self.settings_path = (Path(settings_path) if settings_path
                               else self.home / ".claude" / "settings.json")
         self.remote_sink = remote_sink
-        self._by_id = {a["id"]: a for a in self.catalog["actions"]}
+        self.extra_fn = extra_fn
+        self._by_id = {}
+        self._entries()
+
+    def _entries(self):
+        """
+        Purpose: the whitelist of this moment: actions.json, then the entries built from the
+            settings of this computer. The whitelist stays closed, since nothing of a request
+            enters here, and an entry of actions.json is never replaced.
+        Inputs: None. Outputs: entries (list[dict]); `_by_id` holds the same ones.
+        """
+        entries = list(self.catalog["actions"])
+        known = {a["id"] for a in entries}
+        entries += [a for a in (self.extra_fn() if self.extra_fn else ()) if a["id"] not in known]
+        self._by_id = {a["id"]: a for a in entries}
+        return entries
 
     # -- resolution -----------------------------------------------------
     def _active_profile(self):
@@ -267,7 +285,7 @@ class Runner:
         """What the page renders. Each entry says whether it can run HERE, and
         an entry that cannot carries the reason instead of a dead button."""
         entries = []
-        for action in self.catalog["actions"]:
+        for action in self._entries():
             entry = {
                 "id": action["id"],
                 "label": action["label"],
@@ -305,6 +323,8 @@ class Runner:
         ----------------------------------------------------------------------
         """
         action_id = body.get("id")
+        if self.extra_fn:
+            self._entries()             # a model may have been added or removed since the page was read
         action = self._by_id.get(action_id)
         if action is None:
             return self._refused(404, "no action %r is on the whitelist. The "

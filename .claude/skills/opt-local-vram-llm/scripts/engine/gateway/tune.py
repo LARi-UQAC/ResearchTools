@@ -110,7 +110,7 @@ class Tuner:
         """Purpose: the model on one engine. Inputs: engine, label of the files, options, environment. Output: Served, not started."""
         c = self.conf
         if engine != OURS: return bench.server(dict(c, engines=self.bench['engines']), engine, self.model['profile'], self.model['ramMiB'], args, label, self.a.context, self.folder)
-        return Served('llmserve.py', [self.model['profile'], '--port', str(c['port']), '--ctx', str(self.a.context), '--label', label, '--maxc', str(c['maxTemperatureC']), '--args=' + ' '.join(args), *(x for kv in env.items() for x in ('--env', '='.join(kv)))],
+        return Served('llmserve.py', [self.model['profile'], '--port', str(c['port']), '--ctx', str(self.a.context), '--label', label, '--args=' + ' '.join(args), *(x for kv in env.items() for x in ('--env', '='.join(kv)))],
                       self.folder, label, c, dict(LLMSERVE_UNTUNED='1', LLMSERVE_RAM_MIB=str(self.model['ramMiB'])))
 
     def measure(self, name, chosen, tests, engine='strata'):

@@ -761,14 +761,14 @@ def _choice_actions(config, repo_root, choices):
         model, _, compute = name.partition(":")
         entries.append(entry(
             "speech.%s.%s" % (model, compute), "Speech: %s, %s" % (model, compute),
-            "writes the speech model of this computer. The dashboard reads it when it starts.",
+            "writes the speech model of this computer, read at each recording.",
             "model_choice.py", ["--task", "speech", "--model", name],
-            "The voice panel will use %s after a restart of the dashboard. Write it?" % name,
+            "The next recording will load %s and wait for it. Write it?" % name,
             "choice_active"))
     entries.append(entry(
         "speech.default", "Speech: model of the repository", "takes the choice away.",
         "model_choice.py", ["--task", "speech", "--default"],
-        "The voice panel will use the model of the repository after a restart. Write it?",
+        "The next recording will load the model of the repository and wait for it. Write it?",
         "choice_active"))
     if choices is None:
         return entries
@@ -783,8 +783,10 @@ def _choice_actions(config, repo_root, choices):
                     "%s, %s: use %s" % (task["label"], spec["title"], name),
                     "writes the settings of this task. No model is started.",
                     "model_choice.py", ["--task", key, "--role", role, "--model", name],
-                    "%s will use %s as %s from its next start. Write it?"
-                    % (task["label"], name, spec["title"]), "choice_active"))
+                    " ".join(filter(None, (
+                        "%s will use %s as %s from its next start."
+                        % (task["label"], name, spec["title"]), task.get("note"), "Write it?"))),
+                    "choice_active"))
         entries.append(entry(
             "ollama.%s" % key, "%s: back to Ollama" % task["label"],
             "gives back the settings and the models used before.",
@@ -937,9 +939,10 @@ def collect(config, repo_root, now, born=_born, cards=None):
         reason.
     --------------------------------------------------------------------------
     """
-    speech = {"choices": speech_models(config, repo_root), "now": "%s, %s" % (
-        config["voice"]["stt"]["model_size"]["value"],
-        config["voice"]["stt"]["compute_type"]["value"]) if "voice" in config else ""}
+    speech = {"choices": speech_models(config, repo_root), "now": ""}
+    if "voice" in config:
+        stt = model_choice.with_speech(config, repo_root)["voice"]["stt"]
+        speech["now"] = "%s, %s" % (stt["model_size"]["value"], stt["compute_type"]["value"])
     try:
         root, data = folders(config, repo_root)
     except NotInstalled as exc:

@@ -33,7 +33,7 @@ import sys
 import threading
 from pathlib import Path
 
-_MODEL = None
+_MODEL = None                                   # (settings it was loaded with, model)
 _MODEL_LOCK = threading.Lock()
 _LANGUAGE_HINT = {"auto": None, "en": "en", "fr": "fr"}
 _CUDA_PACKAGES = ("nvidia.cublas", "nvidia.cudnn", "nvidia.cuda_nvrtc")
@@ -119,22 +119,36 @@ def _default_loader(config: dict):
 
 
 def _loaded_model(config: dict, loader):
+    """
+    Purpose: the model named by the settings, loaded once. Another model in the
+        settings (a choice made in the dashboard) replaces the loaded one.
+    Inputs: config (dict): parsed observe-config.json; loader (callable | None).
+    Outputs: model, the one the next calls will reuse.
+    Raises: SttUnavailable: the configured engine could not be loaded.
+    """
     global _MODEL
-    if _MODEL is not None:
-        return _MODEL
+    stt = config["voice"]["stt"]
+    wanted = tuple(stt.get(key, {}).get("value")
+                   for key in ("device", "model_size", "compute_type"))
+    held = _MODEL
+    if held is not None and held[0] == wanted:
+        return held[1]
     # The HTTP server is threaded: a live-preview request and the final one
     # can both arrive before the model exists, and loading it twice costs a
     # second copy of the weights in VRAM the card does not have.
     with _MODEL_LOCK:
-        if _MODEL is None:
+        if _MODEL is None or _MODEL[0] != wanted:
+            # Released first: the card has no room for two of them.
+            held = _MODEL = None
             try:
-                _MODEL = (loader or (lambda: _default_loader(config)))()
+                _MODEL = (wanted,
+                          (loader or (lambda: _default_loader(config)))())
             except Exception as exc:                       # noqa: BLE001
                 raise SttUnavailable(
                     f"the configured STT engine could not be loaded: "
                     f"{type(exc).__name__}: {exc}. Install it with "
                     f"{_INSTALL_HINT}") from exc
-    return _MODEL
+        return _MODEL[1]
 
 
 def transcribe(audio_bytes: bytes, config: dict, loader=None,

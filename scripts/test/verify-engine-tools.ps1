@@ -65,6 +65,15 @@ try {
     $man2 = Join-Path $tmp 'manifests-v2\ollama.com\library\recent'; [void](New-Item -ItemType Directory $man2)
     Copy-Item (Join-Path $man 'latest') (Join-Path $man2 'latest')
     Test-Case 'Ollama tag of the folder of today (manifests-v2)' { (Resolve-LlmModel -Model 'recent' -OllamaFolder $tmp).speculation -eq 'draft' }
+    $parts = 1..3 | ForEach-Object { Join-Path $tmp "large-0000$_-of-00003.gguf" }; $parts | ForEach-Object { Copy-Item $dense $_ }
+    foreach ($f in $parts[1..2]) { $w = [IO.File]::OpenWrite($f); $w.SetLength(20000000); $w.Close() }
+    Test-Case 'model in several files: all of them are counted' { $m = Resolve-LlmModel -Model $parts[0] -OllamaFolder $tmp; $m.sizeGB -eq 0.04 -and $m.name -eq 'large' -and @(Get-LlmModelFiles $parts[0]).Count -eq 3 -and @(Get-LlmModelFiles $dense).Count -eq 1 }
+    Remove-Item $parts[2]; Test-Throw 'model in several files: a missing file is named' { Resolve-LlmModel -Model $parts[0] -OllamaFolder $tmp } 'large-00003-of-00003'
+    foreach ($s in 'Bench-Model', 'Optimize-Gateway', 'Optimize-Model', 'Start-Model', 'Compare-Engines') {
+        Test-Case "-Gpu does not stay in the window after $s" {
+            $env:LLM_GPU = 'before'
+            try { try { $null = & (Join-Path $engine "$s.ps1") -Model x -Gpu wick 6>&1 } catch { if ($_.Exception.Message -notmatch 'wick') { throw } }; $env:LLM_GPU -eq 'before' } finally { $env:LLM_GPU = $null } }
+    }
     $script:fake = $null
     Test-Case 'Ollama tag with a draft model' { $script:fake = Resolve-LlmModel -Model 'fake' -OllamaFolder $tmp; $script:fake.speculation -eq 'draft' }
 

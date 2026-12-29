@@ -32,8 +32,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
 
-if ($Gpu) { $env:LLM_GPU = $Gpu }
-$cfg = Get-LlmConfig; $mach = $cfg.Machine; $bench = $cfg.Bench
+$before = $env:LLM_GPU; if ($Gpu) { $env:LLM_GPU = $Gpu }
+try { $cfg = Get-LlmConfig } catch { $env:LLM_GPU = $before; throw }
+$mach = $cfg.Machine; $bench = $cfg.Bench
 $code = 1; $started = Get-Date
 $trials = New-Object System.Collections.ArrayList; $budget = $null; $clock = $false
 
@@ -210,6 +211,7 @@ try {
 } finally {
     if (-not $DryRun -and -not ($KeepRunning -and $code -eq 0)) { [void](Stop-LlmServer $mach) }
     if ($clock) { Unlock-LlmClock $mach.gpuUuid }
+    $env:LLM_GPU = $before   # -Gpu holds for this run, not for the window
     Write-Host ("Duration: {0:N1} min" -f ((Get-Date) - $started).TotalMinutes)
 }
 exit $code

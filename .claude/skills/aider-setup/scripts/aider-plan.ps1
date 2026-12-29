@@ -898,12 +898,12 @@ function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$l
     # (R9).
     $before = Get-ProjectFingerprint
     $plainTasks = @()
-    $sizeBefore = (Get-Item -LiteralPath $sandAudit).Length
+    $textBefore = Get-Content -LiteralPath $sandAudit -Raw -Encoding UTF8
     $code = Invoke-Aider $argv $logPath $sandbox
     $null = Restore-ProjectIfTouched $before
 
     # Option audit.accept_plain_report: a report written in the reply instead of an edit block is put in audit.md here.
-    if ($acceptPlainReport -and (Get-Item -LiteralPath $sandAudit).Length -le $sizeBefore) {
+    if ($acceptPlainReport -and -not (Test-ReportWritten $textBefore (Get-Content -LiteralPath $sandAudit -Raw -Encoding UTF8))) {
         $plain = Get-PlainReport (Get-Content -LiteralPath $logPath -Raw -Encoding UTF8) $planName
         if ($plain -ne "") {
             Write-Host "  the reviewer answered in plain text: its report is copied into audit.md" -ForegroundColor Yellow
@@ -911,6 +911,9 @@ function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$l
             $plainTasks = Get-PlainReportTasks $plain
         }
     }
+
+    # Judged here, on the file the reviewer had: audit.md is put together again below, so its size moves without a review.
+    $script:reportWritten = Test-ReportWritten $textBefore (Get-Content -LiteralPath $sandAudit -Raw -Encoding UTF8)
 
     # The report comes back only NOW, after the guard has run, so restoring a
     # trespass can never also discard the reviewer's own output.
@@ -1482,10 +1485,9 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         Update-RunRecord @{ state = "auditing"; note = "the reviewer is reading the code; it cannot edit it" }
         Wait-ModelsUnloaded "the audit model loads"
 
-        # Measure the report BEFORE the pass, so "the audit wrote something" is a
-        # fact rather than an inference.
-        $auditSizeBefore = 0
-        if (Test-Path -LiteralPath $auditMd) { $auditSizeBefore = (Get-Item -LiteralPath $auditMd).Length }
+        # Set by Invoke-PlanAudit, which compares the text of the report before and
+        # after the pass, so "the audit wrote something" is a fact.
+        $script:reportWritten = $false
 
         # The reviewer sometimes answers in a format aider does not apply (a whole
         # file in a fence instead of an edit block), so audit.md does not grow
@@ -1501,9 +1503,7 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
                 Write-Host "  the watchdog stopped this plan; it stays undone -> next plan" -ForegroundColor Yellow
                 continue plans
             }
-            $sizeNow = 0
-            if (Test-Path -LiteralPath $auditMd) { $sizeNow = (Get-Item -LiteralPath $auditMd).Length }
-            if ($sizeNow -gt $auditSizeBefore -or $auditTry -ge $auditNoReportRetries) { break }
+            if ($script:reportWritten -or $auditTry -ge $auditNoReportRetries) { break }
             $auditTry++
             Write-Host ("  the reviewer wrote no report; asking again (try {0} of {1})" -f ($auditTry + 1), ($auditNoReportRetries + 1)) -ForegroundColor Yellow
         }
@@ -1514,11 +1514,8 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         # ended its turn. audit.md stayed at zero bytes, no ledger line was
         # reopened, and this block therefore printed "audit clean" for two plans
         # in a row. Judging the effect is the whole difference (R9).
-        $auditSizeAfter = 0
-        if (Test-Path -LiteralPath $auditMd) { $auditSizeAfter = (Get-Item -LiteralPath $auditMd).Length }
-
-        if ($auditSizeAfter -le $auditSizeBefore) {
-            Write-Host ("  STOP: the audit wrote nothing to audit.md ({0} bytes before, {1} after)." -f $auditSizeBefore, $auditSizeAfter) -ForegroundColor Yellow
+        if (-not $script:reportWritten) {
+            Write-Host "  STOP: the audit wrote nothing to audit.md: its text is the same as before." -ForegroundColor Yellow
             Write-Host "        Its log is the only record of what it thought: $stamp-$($plan.BaseName)-audit-r$planRound.log" -ForegroundColor Yellow
             # The reviewer may have written its findings into the LEDGER and
             # not into the report, which is what happened on 2026-09-06. That
@@ -1538,7 +1535,7 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
             Add-LedgerLine $plan.Name "- [!] audit - the reviewer wrote no report, so this plan is NOT audited"
             $failed = 1; $blockedPlans++; continue plans
         }
-        Write-Host ("  audit report grew by {0} bytes" -f ($auditSizeAfter - $auditSizeBefore))
+        Write-Host "  audit report written"
 
         # Before asking whether this plan is finished, make sure the answer is
         # not being decided by lines that landed in the wrong section. Measured
@@ -1841,20 +1838,20 @@ if (-not $NoAudit -and -not $QualityOnly) {
             Copy-Item -LiteralPath $auditMd -Destination $sandBatchAudit -Force
 
             $before = Get-ProjectFingerprint
-            # The report must GROW, the rule the per-plan audit already follows: audit.md is not empty
-            # when the plans were audited, so its size alone says nothing about this pass.
-            $sizeBefore = (Get-Item -LiteralPath $sandBatchAudit).Length
+            # The text must CHANGE, the rule the per-plan audit already follows: audit.md is not empty
+            # when the plans were audited, so finding a report there says nothing about this pass.
+            $textBefore = Get-Content -LiteralPath $sandBatchAudit -Raw -Encoding UTF8
             $batchTry = 0
             while ($true) {
                 $tryTag = ""
                 if ($batchTry -gt 0) { $tryTag = "-try" + ($batchTry + 1) }
                 $code = Invoke-Aider $argv (Join-Path $logDir "$stamp-audit-$batchIndex$tryTag.log") $auditSandbox
-                $grew = (Test-Path -LiteralPath $sandBatchAudit) -and ((Get-Item -LiteralPath $sandBatchAudit).Length -gt $sizeBefore)
-                if ($grew -or $batchTry -ge $auditNoReportRetries) { break }
+                $written = (Test-Path -LiteralPath $sandBatchAudit) -and (Test-ReportWritten $textBefore (Get-Content -LiteralPath $sandBatchAudit -Raw -Encoding UTF8))
+                if ($written -or $batchTry -ge $auditNoReportRetries) { break }
                 $batchTry++
                 Write-Host ("    the reviewer wrote no report; asking again (try {0} of {1})" -f ($batchTry + 1), ($auditNoReportRetries + 1)) -ForegroundColor Yellow
             }
-            if (-not $grew) { $emptyBatches += $batchIndex }
+            if (-not $written) { $emptyBatches += $batchIndex }
             $null = Restore-ProjectIfTouched $before
 
             # After the guard, never before: restoring a trespass must not also

@@ -44,6 +44,18 @@ function Split-AuditReport([string]$text, [string]$planName) {
     return [pscustomobject]@{ Mine = ($mine -join "`n"); Others = ($others -join "`n") }
 }
 
+function Test-ReportWritten([string]$before, [string]$after) {
+    <#
+    Purpose: tell whether the reviewer wrote something. The size of the file cannot: line ends and empty lines change it
+             without a review, and a shorter report can replace a longer one.
+    Inputs: before, after - the text of the report around the pass, empty or null when there is none.
+    Outputs: bool, true when the report has a text and this text is new.
+    #>
+    $plain = { param($text) "$text".Replace("`r`n", "`n").Trim() }
+    $now = & $plain $after
+    return ($now -ne "") -and ($now -cne (& $plain $before))
+}
+
 function Join-AuditReport([string]$others, [string]$mine) {
     <# Purpose: put the report on the current plan back, last. Inputs: the two texts. Outputs: string. #>
     return ((@($others, $mine) | Where-Object { "$_".Trim() } | ForEach-Object { $_.Trim("`r", "`n") }) -join "`n`n") + "`n"

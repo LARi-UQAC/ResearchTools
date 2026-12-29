@@ -329,6 +329,18 @@ function Install-LlmEngine {
 
 # ------------------------------------------------------------------------ Model ---
 
+function Get-LlmModelFiles([Parameter(Mandatory)][string]$File) {
+    <# Purpose: every file of a model that may be cut in several GGUF files. Input: its first file, NAME-00001-of-0000N.gguf.
+       Output: the paths, only $File for a model in one file. Raises: a file of the series is missing. #>
+    if ($File -notmatch '^(.*)-(\d+)-of-(\d+)\.gguf$') { return $File }
+    $start = $Matches[1]; $digits = $Matches[2].Length; $count = $Matches[3]
+    foreach ($i in 1..[int]$count) {
+        $one = '{0}-{1}-of-{2}.gguf' -f $start, "$i".PadLeft($digits, '0'), $count
+        if (-not (Test-Path -LiteralPath $one -PathType Leaf)) { throw "The model is not complete, this file is missing: $one" }
+        $one
+    }
+}
+
 function Resolve-LlmModel {
     <# Purpose: find the files of a model. Input: Ollama tag or .gguf path (option -Draft for a draft model).
        Output: files, architecture, kind ('moe' when the file declares experts, 'dense' otherwise), speculation type. #>
@@ -375,7 +387,7 @@ function Resolve-LlmModel {
     }
     [pscustomobject]@{
         name = ($name -replace '[^\w.-]+', '-'); source = $Model; architecture = $arch; kind = $(if ($experts -gt 0) { 'moe' } else { 'dense' }); nativeContext = $ctx
-        files = [pscustomobject]$f; sizeGB = [math]::Round((Get-Item -LiteralPath $f.model).Length / 1e9, 2)
+        files = [pscustomobject]$f; sizeGB = [math]::Round((Get-LlmModelFiles $f.model | ForEach-Object { (Get-Item -LiteralPath $_).Length } | Measure-Object -Sum).Sum / 1e9, 2)
         speculation = $(if ($f.draft) { 'draft' } elseif ($mtp -gt 0) { 'mtp' } else { 'none' })
         sampling = [pscustomobject]$ech
     }

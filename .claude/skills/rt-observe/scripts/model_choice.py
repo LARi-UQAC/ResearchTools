@@ -13,7 +13,7 @@ What is written, and nothing else:
                       config/ugs_config.json of the data folder, which names the settings of the
                       card, once all its roles have a model of the card
     effort            config/model-efforts.json of the data folder, read by ollama_bridge.py
-    speech            .claude/local-voice-stt.json, read when the dashboard starts
+    speech            .claude/local-voice-stt.json, read at each recording of the voice panel
 `--default` goes back to the settings used before. A file that is replaced or taken away is kept
 beside its place with the word `previous`.
 
@@ -522,7 +522,7 @@ def set_speech(where, name, candidates):
         candidates (list[str]): the models measured by opt-local-stt-vram
 
     Outputs:
-        report (dict). The dashboard reads the file when it starts.
+        report (dict). The voice panel reads the file at each recording.
 
     Raises:
         Refused: the model is not a candidate.

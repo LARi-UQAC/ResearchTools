@@ -30,7 +30,7 @@ param([string]$Model, [string]$Engine = 'strata', [string]$Level = 'quick', [swi
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
-if ($Gpu) { $env:LLM_GPU = $Gpu }   # read by Get-LlmMachine and by gateway\profiles.py
+$before = $env:LLM_GPU; if ($Gpu) { $env:LLM_GPU = $Gpu }   # read by Get-LlmMachine and by gateway\profiles.py
 try {
     $machine = Get-LlmMachine   # first: an unknown card is refused before anything else
     $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
@@ -60,4 +60,4 @@ try {
         & $python -B $program @what --level $Level --context $budget.context --budget $file --gpu $card.name | Out-Host
         exit $LASTEXITCODE
     } finally { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
-} catch { if ($_.Exception.Message -like 'REFUSED:*') { Write-Host $_.Exception.Message; exit 2 }; Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+} catch { if ($_.Exception.Message -like 'REFUSED:*') { Write-Host $_.Exception.Message; exit 2 }; Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 } finally { $env:LLM_GPU = $before }   # -Gpu holds for this run, not for the window

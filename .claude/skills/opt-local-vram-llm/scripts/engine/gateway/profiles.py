@@ -27,7 +27,7 @@ def machine(gpu=None, root=os.path.dirname(HERE)):
     return dict(m, **m['otherGpus'][gpu]) if gpu else m
 
 
-CARD = machine()['gpuUuid']
+CARD = machine()['gpuUuid']; MAX_C = machine()['maxTemperatureC']   # above MAX_C the guard stops the engine
 
 
 def today(form):

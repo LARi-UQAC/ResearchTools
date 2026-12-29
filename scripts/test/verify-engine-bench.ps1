@@ -182,6 +182,16 @@ try {
     Test-Case 'combination: none when only one setting wins' { $null -eq (New-BenchCombination $res[0..1] 'm' 0.05) }
     Test-Case 'best: an out-of-limit trial is never chosen' { (Select-BenchBest $res 'm').stepTimeS.mean -eq 90 }
 
+    # --- Continued campaign: a trial is kept only when it was measured with the settings of today
+    $old = Join-Path $tmp 'trial.json'; $today = [pscustomobject]@{ id = 'm__quality'; settings = @{ b = 5; a = 1; kv = 'f16'; ngram = $true } }
+    Write-LlmJson $old ([ordered]@{ error = $null; settings = [ordered]@{ a = 1; b = 5; ngram = $true; kv = 'f16' } })
+    Test-Case 'campaign: same settings, whatever their order: kept' { Test-BenchDone $old $today }
+    Write-LlmJson $old ([ordered]@{ error = $null; settings = [ordered]@{ a = 1; b = 4; ngram = $true; kv = 'f16' } })
+    Test-Case 'campaign: other settings under the same name: measured again' { -not (Test-BenchDone $old $today) }
+    Write-LlmJson $old ([ordered]@{ error = 'x'; settings = $today.settings }); Test-Case 'campaign: a failed or absent trial is measured' { -not (Test-BenchDone $old $today) -and -not (Test-BenchDone "$old.no" $today) }
+    $two = @([pscustomobject]@{ id = 'm__quality'; engine = 'm'; role = 'quality'; error = $null; settings = [pscustomobject]@{ a = 1 } })
+    Test-Case 'report: the quality of the best settings only' { @(Select-BenchQuality $two 'm' ([pscustomobject]@{ settings = @{ a = 1 } })).Count -eq 1 -and @(Select-BenchQuality $two 'm' ([pscustomobject]@{ settings = @{ a = 2 } })).Count -eq 0 -and @(Select-BenchQuality $two 'm' $null).Count -eq 0 }
+
     # --- Thermal guard: a fake sensor replaces nvidia-smi, a ping stands for the engine
     $guard = Join-Path $engine 'lib\Thermal-Guard.ps1'
     $attempt = {

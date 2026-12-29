@@ -6,6 +6,7 @@
 """Tests for stt_engine.py. Never loads a real STT model - the loader is
 always injected, so this suite runs with no faster-whisper install (R21)."""
 import io
+import json
 import sys
 import tempfile
 import threading
@@ -67,6 +68,29 @@ class TranscribeCase(unittest.TestCase):
         stt_engine.transcribe(b"a", CONFIG, loader=loader)
         stt_engine.transcribe(b"b", CONFIG, loader=loader)
         self.assertEqual(calls["n"], 1)
+
+    def test_another_model_in_the_settings_replaces_the_loaded_one(self):
+        import stt_engine
+        stt_engine.reset_loaded_model()
+        other = json.loads(json.dumps(CONFIG))
+        other["voice"]["stt"]["model_size"] = {"value": "another-model"}
+        loaded = []
+
+        def loader(name):
+            return lambda: loaded.append(name) or _FakeModel([_FakeSegment(name)])
+
+        self.assertEqual("first", stt_engine.transcribe(b"a", CONFIG, loader=loader("first")))
+        self.assertEqual("second", stt_engine.transcribe(b"a", other, loader=loader("second")))
+        self.assertEqual("second", stt_engine.transcribe(b"a", other, loader=loader("third")))
+        self.assertEqual(["first", "second"], loaded)
+
+        def broken():
+            raise OSError("no such model")
+
+        with self.assertRaises(stt_engine.SttUnavailable):
+            stt_engine.transcribe(b"a", CONFIG, loader=broken)
+        self.assertEqual("back", stt_engine.transcribe(b"a", other, loader=loader("back")),
+                         "the old model left its memory before the new one was loaded")
 
     def test_missing_dependency_is_a_named_error(self):
         import stt_engine

@@ -484,7 +484,7 @@ _ANSWER_ID = re.compile(r"^[0-9a-f]{16}$")
 
 
 def voice_callables(config, cache, home, write_request=None, read=None,
-                    transcribe=None):
+                    transcribe=None, current=None):
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -506,6 +506,8 @@ def voice_callables(config, cache, home, write_request=None, read=None,
         write_request, read, transcribe (callable): injected for the suite;
         default to voice_ask.write_ask_request, voice_ask.read_answer and
         stt_engine.transcribe
+        current (callable): () -> config with the speech model chosen now, read
+        at each recording; None keeps `config`
 
     Outputs:
         (transcribe_fn, ask_fn, answer_fn) (tuple):
@@ -529,7 +531,7 @@ def voice_callables(config, cache, home, write_request=None, read=None,
     outbox_root = (home / text[2:]) if text.startswith("~/") else Path(text)
 
     def transcribe_fn(audio_bytes, language="auto"):
-        return transcribe(audio_bytes, config, language=language)
+        return transcribe(audio_bytes, current() if current else config, language=language)
 
     def ask_fn(question, language="auto"):
         state = cache.snapshot(datetime.now(timezone.utc), block=False)
@@ -577,13 +579,12 @@ def action_runner(args, config, cache, builders, clock):
 
     home = Path(args.home) if args.home else Path.home()
     try:
-        # The whitelist stays closed: these entries are built here, from the settings of the
-        # measuring scripts, before the first request is served.
-        catalog = rt_actions.load_actions()
-        catalog["actions"] += collect_models.actions(config, args.repo_root or REPO_ROOT)
         return rt_actions.Runner(
             Path(args.repo_root or REPO_ROOT), home,
-            rt_actions.runner_values(config, config_value), catalog=catalog,
+            rt_actions.runner_values(config, config_value),
+            # The whitelist stays closed: these entries come from the settings of the measuring
+            # scripts, read again at each use so that a new model needs no restart.
+            extra_fn=lambda: collect_models.actions(config, args.repo_root or REPO_ROOT),
             section_fn=section_fn, clock=clock,
             remote_sink=audit_remote_sink(config, home))
     except rt_actions.ActionsError:
@@ -750,7 +751,11 @@ def serve(args, config, out=None, err=None, clock=None,
                                    "name": repo_root.name}})
     runner = action_runner(args, config, cache, builders, clock)
     home = Path(args.home) if args.home else Path.home()
-    transcribe_fn, ask_fn, answer_fn = voice_callables(config, cache, home)
+    def with_speech():
+        """Purpose: the settings with the speech model chosen now. Inputs: None. Outputs: dict."""
+        return model_choice.with_speech(config, args.repo_root or REPO_ROOT)
+
+    transcribe_fn, ask_fn, answer_fn = voice_callables(config, cache, home, current=with_speech)
     voice_caps = {"voice_question_chars":
                  config_value(config, "caps", "voice_question_chars")}
     try:
@@ -779,7 +784,7 @@ def serve(args, config, out=None, err=None, clock=None,
     # for the slowest one. Measured 2026-08-31: the services section runs
     # tier-1 `claude mcp list`, which reaches the network for 28 servers.
     cache.warm(clock())
-    (warmup or start_stt_warmup)(config)
+    (warmup or start_stt_warmup)(with_speech())
     out.write("rt-dashboard serving  %s\n" % url)
     out.write("  session token  %s\n" % token)
     out.write("  state          %sapi/state\n" % url)
@@ -823,8 +828,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        # The speech model of this computer is read here only, so no test depends on it (R21).
-        config = model_choice.with_speech(load_config(), args.repo_root or REPO_ROOT)
+        config = load_config()
+        # A choice of the speech model that cannot be read is refused here, not at the first recording.
+        model_choice.with_speech(config, args.repo_root or REPO_ROOT)
     except (ConfigError, model_choice.Refused) as exc:
         sys.stderr.write("%s\n" % exc)
         return 2

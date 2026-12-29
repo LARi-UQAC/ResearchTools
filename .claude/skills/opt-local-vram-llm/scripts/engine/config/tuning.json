@@ -3,7 +3,6 @@
   "workload": "plan-step",
   "maxUsedVramMiB": 600,
   "ramMiB": 2400,
-  "maxTemperatureC": 65,
   "loadTimeoutS": 240,
   "stopTimeoutS": 60,
   "testTimeoutS": 1800,
@@ -79,5 +78,5 @@
       }
     }
   },
-  "provenance": "Values and start settings measured on the Quadro RTX 8000 on 2026-12-26 and 2026-12-27 (memory.md). charsPerToken: 60,000 characters of C++ gave 15,875 tokens with Glimmer and 17,179 with Qwen4. maxTemperatureC: machine.json. workload: a step of the coding kit, in budget.json. ramMiB: RAM cap of a model added by Convert-Model.ps1, same as gateway.json. maxUsedVramMiB: chosen, an empty card shows less than this. minGainPct: the same settings measured twice gave 71.6 and 71.6, then 147.5 and 147.4 tok/s. programsTolerance, maxFailuresInARow and the time limits are chosen. budget: used only when tune.py runs without Optimize-Gateway.ps1, which reads the ResearchTools budget."
+  "provenance": "Values and start settings measured on the Quadro RTX 8000 on 2026-12-26 and 2026-12-27 (memory.md). charsPerToken: 60,000 characters of C++ gave 15,875 tokens with Glimmer and 17,179 with Qwen4. workload: a step of the coding kit, in budget.json. ramMiB: RAM cap of a model added by Convert-Model.ps1, same as gateway.json. maxUsedVramMiB: chosen, an empty card shows less than this. minGainPct: the same settings measured twice gave 71.6 and 71.6, then 147.5 and 147.4 tok/s. programsTolerance, maxFailuresInARow and the time limits are chosen. budget: used only when tune.py runs without Optimize-Gateway.ps1, which reads the ResearchTools budget."
 }

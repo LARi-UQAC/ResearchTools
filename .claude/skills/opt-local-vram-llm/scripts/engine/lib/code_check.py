@@ -3,7 +3,10 @@
 # SPDX-FileContributor: Martin J.-D. Otis
 # Created: 2026-12-29
 
-"""Purpose: run a function written by a model against hidden tests, without giving it access to the computer.
+"""Purpose: run a function written by a model against hidden tests, after a look for the forbidden constructs.
+
+This is a filter against accidents: a list of names stops an answer that reads a file or starts a program, not one
+written to get around it. The projects of the bench run in a closed container (gateway/sandbox.py).
 
 Input: JSON on the standard input with `code` (answer of the model) and `tests` (assertions of the bench).
 Output: one line on the standard output. Exit codes: 0 all tests pass, 1 wrong code, 2 refused (forbidden import or
@@ -26,6 +29,8 @@ FORBIDDEN = {
 }
 # Modules and calls that an allowed module could lead to.
 REACHABLE = {"sys", "os", "modules", "builtins", "system", "popen", "inspect", "importlib", "subprocess", "format_map", "io", "random"}
+# Functions that reach an attribute through a text: allowed only when called at once with plain names, as in a sort key.
+GETTERS = {"attrgetter", "methodcaller"}
 # Dunder names that ordinary classes need. Any other one is a way out of the restrictions.
 DUNDERS = {
     "__init__", "__repr__", "__str__", "__len__", "__iter__", "__next__", "__eq__", "__lt__", "__le__", "__gt__", "__ge__",
@@ -34,12 +39,35 @@ DUNDERS = {
 }
 
 
+def hidden(name: str) -> bool:
+    """Purpose: tell whether an attribute name leads out of the restrictions. Inputs: name. Outputs: bool."""
+    return name.startswith("__") and name not in DUNDERS or name.lstrip("_") in REACHABLE
+
+
+def plain_getters(tree: ast.AST) -> set[int]:
+    """Purpose: find the calls of GETTERS whose names can be read here.
+
+    Inputs: tree, the parsed answer. Outputs: id() of the function part of each such call.
+    """
+    found = set()
+    for node in ast.walk(tree):
+        name = getattr(node.func, "id", getattr(node.func, "attr", None)) if isinstance(node, ast.Call) else None
+        if name in GETTERS:
+            read = node.args if name == "attrgetter" else node.args[:1]
+            texts = [a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else "__" for a in read]
+            if not any(hidden(part) for text in texts for part in text.split(".")):
+                found.add(id(node.func))
+    return found
+
+
 def refusal(code: str) -> str | None:
     """Purpose: look for a forbidden construct before anything runs.
 
     Inputs: code, Python source. Outputs: the reason of the refusal, or None. Raises: SyntaxError for invalid code.
     """
-    for node in ast.walk(ast.parse(code)):
+    tree = ast.parse(code)
+    plain = plain_getters(tree)
+    for node in ast.walk(tree):
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
@@ -48,8 +76,17 @@ def refusal(code: str) -> str | None:
         for name in names:
             if name.split(".")[0] not in ALLOWED:
                 return f"import {name}"
+        if isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                if hidden(item.name) or item.name in GETTERS and item.asname:
+                    return f"import {item.name}"
+        for name in node.kwd_attrs if isinstance(node, ast.MatchClass) else []:
+            if hidden(name):
+                return f"attribute {name}"
         word = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
         if word and (word in FORBIDDEN and isinstance(node, ast.Name) or word.startswith("__") and word not in DUNDERS):
+            return f"name {word}"
+        if word in GETTERS and id(node) not in plain:
             return f"name {word}"
         # An allowed module holds references to the others (collections._sys, statistics.random._os).
         if isinstance(node, ast.Attribute) and node.attr.lstrip("_") in REACHABLE:

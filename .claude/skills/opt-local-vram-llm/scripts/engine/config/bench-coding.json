@@ -3,7 +3,6 @@
   "maxUsedVramMiB": 600,
   "loadTimeoutS": 240,
   "stopTimeoutS": 60,
-  "maxTemperatureC": 65,
   "history": "results/bench/benchmark-history.jsonl",
   "audits": "results/bench/audits.jsonl",
   "levels": {

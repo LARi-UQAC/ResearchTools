@@ -220,7 +220,7 @@ class Engine:
             out.append(i); times.append(t)
             if stopped: continue
             if thinking and out[-len(self.think_end):] == self.think_end:
-                thinking, think_n, t_answer, dec = False, len(out), t, DecodeStream(skip_special_tokens=True); continue
+                thinking, think_n, t_answer, dec, tail = False, len(out), t, DecodeStream(skip_special_tokens=True), ''; continue   # a stop text counts in the answer only
             if self.marks and not thinking:   # a model may open a second message inside its answer: its header is not text, and the new message starts on a new line
                 if i == self.marks[0]: header = []; continue
                 if header is not None:
@@ -372,7 +372,7 @@ def handler(engine, token_limit, time_limit, default_effort):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument('profile', choices=sorted(profiles.PROFILES)); a.add_argument('--port', type=int, default=8090); a.add_argument('--ctx', type=int, default=65536)
-    a.add_argument('--label'); a.add_argument('--env', action='append', default=[]); a.add_argument('--args', default=''); a.add_argument('--exe'); a.add_argument('--maxc', type=int, default=65)
+    a.add_argument('--label'); a.add_argument('--env', action='append', default=[]); a.add_argument('--args', default=''); a.add_argument('--exe'); a.add_argument('--maxc', type=int, default=profiles.MAX_C)
     a.add_argument('--vision', action='store_true'); a.add_argument('--slots', type=int, default=0); a.add_argument('--effort', default='off'); a.add_argument('--max-tokens', type=int, default=14336); a.add_argument('--limit', type=int, default=900); a = a.parse_args()
     try: e = Engine(a.profile, a.label or a.profile, a.ctx, a.env, a.args, a.exe, a.maxc, a.vision, a.slots)
     except (RuntimeError, queue.Empty) as x: print('start failed:', type(x).__name__, x); return 1

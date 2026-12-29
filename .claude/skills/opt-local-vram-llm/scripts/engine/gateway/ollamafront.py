@@ -7,6 +7,7 @@
 Purpose: run the aider-setup kit, unmodified, on the Strata engines. The kit accepts only 'ollama_chat/<name>' models.
 Usage: python ollamafront.py --port 11444 glimmer-aider=8090 qwen4-aider=8091
 Addresses: GET /api/tags, /api/ps, /api/version, POST /api/show, /api/chat (stream or not), /api/generate (load request, or one prompt).
+Pictures and a JSON schema go through /api/generate. /api/chat refuses them, and tools, with the status 400: an answer without them would look right.
 The engines are started before this address and stay loaded, so an unload request changes nothing: use the kit with keep_models_loaded = true."""
 import argparse, datetime as dt, json, sys, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,6 +55,9 @@ class H(BaseHTTPRequestHandler):
         if self.path == '/api/show':
             c = next((x['context_length'] for x in loaded() if x['name'] == n), a.context)   # the engine tells its own; the option serves while it is not started
             return self.reply(200, dict(details=dict(family='strata'), capabilities=['completion', 'thinking'], template='', parameters=f'num_ctx {c}', model_info={'general.architecture': 'strata', 'strata.context_length': c}))
+        if self.path == '/api/chat':
+            asked = [k for k in ('format', 'tools') if q.get(k)] + ['images'] * any(isinstance(m, dict) and m.get('images') for m in q.get('messages') or [])
+            if asked: return self.reply(400, dict(error=f"/api/chat of these engines does not support '{asked[0]}'" + ('' if asked[0] == 'tools' else ': use /api/generate')))
         if a.wait and q.get('keep_alive') != 0 and not ready(n): return self.reply(503, dict(error=f"the engine of '{n}' did not start"))
         if self.path == '/api/generate' and not q.get('prompt'):   # load or unload request
             if q.get('keep_alive') == 0 or any(x['name'] == n for x in loaded()): return self.reply(200, dict(model=n, created_at=now(), response='', done=True))

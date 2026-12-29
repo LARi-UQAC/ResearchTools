@@ -46,16 +46,16 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'lib\LlmBench.psm1') -Force
-if ($Gpu) { $env:LLM_GPU = $Gpu }; $task = $Budget; Remove-Variable Budget   # the name of the parameter must not constrain the table read below
+$before = $env:LLM_GPU; if ($Gpu) { $env:LLM_GPU = $Gpu }; $task = $Budget; Remove-Variable Budget   # the name of the parameter must not constrain the table read below
 $code = 1; $start = Get-Date; $mach = $null; $launched = $false; $clock = $false
 function Write-Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Split-List([string[]]$L) { @($L | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 
 function Invoke-Series([object[]]$Trials, [int]$Rep, [scriptblock]$Choice) {
-    # Measures a series of trials; skips those already passed; stops after too many thermal stops.
+    # Measures a series of trials; skips those already passed with the same settings; stops after too many thermal stops.
     foreach ($e in $Trials) {
         $f = Join-Path $ctx.folder "trials\$($e.id)-r$Rep.json"
-        if ((Test-Path -LiteralPath $f) -and -not (Read-LlmJson $f).error) { $script:done++; continue }
+        if (Test-BenchDone $f $e) { $script:done++; continue }
         $t = Get-Date; $r = Invoke-BenchTrial -Ctx $ctx -Trial $e -Workloads @(& $Choice $e) -Repetition $Rep; $script:done++; $script:measurements++
         $script:seconds += ((Get-Date) - $t).TotalSeconds
         $remaining = [math]::Round(($script:planned - $script:done) * $script:seconds / $script:measurements / 60)
@@ -120,7 +120,7 @@ try {
 
     $ctx = @{ cfg = $cfg; mod = $mod; budget = $budget; engines = $table; folder = $folder }
     $textsFile = Join-Path $folder 'texts.json'; $campaignFile = Join-Path $folder 'campaign.json'; $launched = $true
-    $sha = { param($f) if (-not $f) { return $null }; if ((Split-Path -Leaf $f) -match '^sha256-([0-9a-f]{64})$') { $Matches[1] } else { (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower() } }
+    $sha = { param($f) if (-not $f) { return $null }; if ((Split-Path -Leaf $f) -match '^sha256-([0-9a-f]{64})$') { $Matches[1] } else { @(Get-LlmModelFiles $f | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLower() }) -join ' ' } }
     $fingerprints = [ordered]@{ model = & $sha $mod.files.model; draft = & $sha $mod.files.draft }
     $info = [ordered]@{}; foreach ($n in $kept) { $info[$n] = [pscustomobject]@{ version = $table[$n].version; sha256 = (& $sha $table[$n].exe); environment = $table[$n].environment; ramCapMiB = $table[$n].ramCapMiB } }
     if (Test-Path -LiteralPath $campaignFile) {
@@ -185,6 +185,7 @@ try {
 } finally {
     if ($launched) { [void](Stop-LlmServer $mach) }
     if ($clock) { Unlock-LlmClock $mach.gpuUuid }
+    $env:LLM_GPU = $before   # -Gpu holds for this run, not for the window
     Write-Host ("Duration: {0:N1} min" -f ((Get-Date) - $start).TotalMinutes)
 }
 exit $code

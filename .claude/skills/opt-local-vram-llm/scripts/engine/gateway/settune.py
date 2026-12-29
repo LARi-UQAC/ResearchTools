@@ -8,7 +8,7 @@
 Purpose: tune.py measures each model alone, but a skill keeps two in memory. This program starts the whole set, tries the values of config\\settune.json
 one axis at a time (a value marked fallback only when no other one works), then compares the present options and the best ones on more repetitions. A value that takes too much memory or fails is set aside.
 Usage: python settune.py SET [--context 65536] [--budget FILE] [--campaign NAME] [--apply] [--dry-run]
-Results: results\\tuning\\CAMPAIGN\\ trials.jsonl, trials.csv, report.json, report.md. Progress: state\\tuning.json. --apply writes the options in config\\gateway.json.
+Results: results\\tuning\\CAMPAIGN\\ trials.jsonl, trials.csv, report.json, report.md. Progress: state\\tuning.json. --apply writes the options in config\\gateway.json of the data folder.
 Exit: 0 finished, 2 refused (nothing measured, or the best options failed the final test), 1 failure."""
 import argparse, contextlib, csv, datetime as dt, json, os, socket, subprocess, sys
 import home
@@ -38,6 +38,13 @@ def combine(options, more):
     for k, v in flags.items(): out += [k, str(v)]
     for k, v in env.items(): out += ['--env', f'{k}={v}']
     return out + (['--args=' + ' '.join(engine)] if engine else [])
+
+
+def keep(name, campaign, report):
+    """Purpose: write the options found for a set in the data folder, never in the shared file of the repository. Inputs: name of the set, campaign, report with options and finished. Output: the path written. Raises OSError, NotReady."""
+    g, own = load(GATEWAY), home.data('config', 'gateway.json')
+    for m in g['sets'][name]['models']: m['options'] = report['options'][m['name']]
+    g['sets'][name]['measured'] = dict(campaign=campaign, finished=report['finished']); save(own, g); return own
 
 
 def card_peak(path):
@@ -184,9 +191,7 @@ def main(argv=None):
                 if s.connect_ex(('127.0.0.1', m['port'])) == 0: t = None; raise Refused('a model is already served on a port of the set: run .\\Stop-Gateway.ps1 first')
         r = t.run(); t.write(r); print('\n' + read(os.path.join(t.folder, 'report.md')))
         if r['accepted'] and a.apply and r['settings']:
-            g = load(GATEWAY)
-            for m in g['sets'][a.set]['models']: m['options'] = r['options'][m['name']]
-            g['sets'][a.set]['measured'] = dict(campaign=a.campaign, finished=r['finished']); save(GATEWAY, g); print(f'Written to {GATEWAY}: Start-Gateway.ps1 -Set {a.set} uses these options from now on.')
+            print(f'Written to {keep(a.set, a.campaign, r)}: Start-Gateway.ps1 -Set {a.set} uses these options from now on.')
         t.status('done' if r['accepted'] else 'refused', reasons=r['reasons'], report=os.path.join(t.folder, 'report.json'), applied=bool(r['accepted'] and a.apply and r['settings'])); return 0 if r['accepted'] else 2
     except Refused as x: print(f'REFUSED: {x}'); return 2
     except KeyboardInterrupt: t and t.status('failed', reasons=['stopped by the user']); return 1

@@ -1387,10 +1387,10 @@ python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_llmserve.py  #
 python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_project.py  # the full level with the real Aider and a fake model (about 7 minutes)
 python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_robot_mixed.py  # the task in four languages: the reference solution passes the hidden checks, known mistakes do not (about 10 minutes; needs the tools installed in the data folder, else NOT RUN)
 python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_sandbox.py  # the closed box of the bench programs: files, network, time and memory limits
-python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_settune.py  # the optimizer of two models kept together
+python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_settune.py  # the optimizer of two models kept together, and its options written in the data folder, never in the file of the repository
 python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_tune.py  # the optimizer of one model: a setting is kept only when it is faster with the same quality
 python .claude/skills/opt-local-vram-llm/scripts/engine/Test/test_writer.py  # installation of the server of local-writer, and its refusals
-scripts/test/verify-engine-tools.ps1  # module LlmTools: card chosen by identifier, limits, refusals
+scripts/test/verify-engine-tools.ps1  # module LlmTools: card chosen by identifier, limits, refusals, tags of both folders of Ollama, a whole quality measure on invented answers
 scripts/test/verify-engine-bench.ps1  # comparison of the engines and its report, on invented measures
 scripts/test/verify-gateway.ps1  # Start-Gateway and Stop-Gateway with fake programs, refusals of the bench and of the optimizer
 python .claude/skills/aider-setup/scripts/Test/test_aider_fast.py  # proves the stable order of the files in the prompt, the plain commit message, the short tests, the short ledger and the edits kept when an answer names another file, that nothing changes without the options, and the refusal of an unknown Aider
@@ -1408,7 +1408,7 @@ python .claude/skills/work-ugs-audit/scripts/Test/test_settings_choice.py  # the
 python .claude/skills/rt-observe/scripts/model_choice.py  # --task T --role R --model M | --task T --default | --model M --effort E | --task speech --model NAME:COMPUTE [--dry-run]: writes one choice of the tab Models & Resolver; exit 2 with the reason when it is refused
 python .claude/skills/rt-observe/scripts/start_long.py  # comparison --model M | speech, or --stop [--dry-run]: starts or stops one long measure outside the dashboard
 python .claude/skills/rt-observe/scripts/tuning_history.py  # one line per optimization in results/tuning-history.jsonl, and in PostgreSQL when the journal uses it
-python .claude/skills/rt-observe/scripts/Test/test_collect_models.py  # table of models, cards and roles, one fixed command per possible choice, absent engines reported and never an error, and the page functions run in Node
+python .claude/skills/rt-observe/scripts/Test/test_collect_models.py  # table of models, cards and roles, the tags of both folders of Ollama listed once, one fixed command per possible choice, absent engines reported and never an error, and the page functions run in Node
 python .claude/skills/rt-observe/scripts/Test/test_model_choice.py  # what each choice writes, every refusal, the role read again after adoption, back to Ollama gives the roles held before, a choice made from an older version of the settings is shown as out of date, the grading settings are written only when every grading role has a model of the card, a dry run writes nothing
 python .claude/skills/rt-observe/scripts/Test/test_start_long.py  # one long measure at a time, its state file, its end and its stop
 python .claude/skills/rt-observe/scripts/Test/test_tuning_history.py  # each optimization kept once, a database failure never loses the line of the file

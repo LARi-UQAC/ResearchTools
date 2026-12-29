@@ -343,8 +343,8 @@ function Resolve-LlmModel {
         $tag = if ($tagName.Count -eq 2) { $tagName[1] } else { 'latest' }
         $base = [Environment]::ExpandEnvironmentVariables($OllamaFolder)
         $filePath = if ($tagName[0] -match '/') { $tagName[0] } else { "library/$($tagName[0])" }
-        $manifest = @("registry.ollama.ai/$filePath/$tag", "$filePath/$tag") |
-            ForEach-Object { Join-Path $base "manifests/$_" } |
+        $manifest = @("manifests-v2/ollama.com/$filePath/$tag", "manifests-v2/$filePath/$tag", "manifests/registry.ollama.ai/$filePath/$tag", "manifests/$filePath/$tag") |
+            ForEach-Object { Join-Path $base $_ } |
             Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
         if (-not $manifest) { throw "Model '$Model' not found in Ollama. See 'ollama list'." }
         foreach ($c in (Read-LlmJson $manifest).layers) {
@@ -742,7 +742,7 @@ function Measure-LlmQuality {
     $q = $Config.Quality
     $res = @(foreach ($t in $q.tasks) {
         $r = Invoke-LlmChat $Config.Machine $t.prompt $q.maxTokens $Config.Bench.requestTimeoutS -Seed $Config.Bench.seed -Effort $q.reasoningEffort -Real
-        [pscustomobject]@{ id = $t.id; passed = (Test-LlmAnswer $t $r.text); durationS = $r.durationS; tokens = $r.draftTokens
+        [pscustomobject]@{ id = $t.id; passed = (Test-LlmAnswer $t $r.text); durationS = $r.durationS; tokens = $r.tokens
             answer = $r.text.Substring([math]::Max(0, $r.text.Length - 200)) }
     })
     $ok = @($res | Where-Object { $_.passed }).Count; $total = ($res | Measure-Object durationS -Sum).Sum

@@ -6,7 +6,7 @@
 """Offline tests of gateway\\settune.py: two fake engines at the same time, the real coding and reading tests. No card, no model.
 Proves: the best options of a set are found with both models up and written in gateway.json, a value that fills the card is set aside, present options that do not fit are replaced,
 a faster but wrong value is refused, bad requests are refused, nothing stays running. Usage: python Test\\test_settune.py"""
-import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest
+import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest, unittest.mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'gateway'), str(ROOT / 'Test')]
 import enginefixture, settune
@@ -97,6 +97,15 @@ class SetTest(unittest.TestCase):
 class OptionsTest(unittest.TestCase):
     def test_combine(self):
         self.assertEqual(settune.combine(['--vision', '--env', 'A=0', '--args=--x 1'], dict(args='--x 2', env=dict(A='1', B='2'), flags={'--slots': 8})), ['--vision', '--slots', '8', '--env', 'A=1', '--env', 'B=2', '--args=--x 1 --x 2']); self.assertEqual(settune.combine(['--vision'], {}), ['--vision'])
+
+    def test_the_options_of_one_computer_never_go_in_the_repository(self):
+        """Without a gateway.json in the data folder, --apply creates it there and leaves the shared file as it is."""
+        shared = ROOT / 'config/gateway.json'; before = shared.read_bytes(); own = pathlib.Path(tempfile.mkdtemp(prefix='settune-own-')); self.addCleanup(shutil.rmtree, own, True)
+        name, conf = next(iter(json.loads(before.decode('utf-8-sig'))['sets'].items()))
+        with unittest.mock.patch.dict(os.environ, RT_ENGINE_HOME=str(own)), unittest.mock.patch.object(settune, 'GATEWAY', str(shared)):
+            settune.keep(name, 'c', dict(options={m['name']: ['--args=new'] for m in conf['models']}, finished='d'))
+        self.assertEqual(shared.read_bytes(), before); g = json.loads((own / 'config/gateway.json').read_text(encoding='utf-8'))['sets'][name]
+        self.assertEqual([m['options'] for m in g['models']], [['--args=new']] * len(conf['models'])); self.assertEqual(g['measured'], dict(campaign='c', finished='d'))
 
     def test_real_settings_are_complete(self):
         c = json.loads((ROOT / 'config/settune.json').read_text()); g = json.loads((ROOT / 'config/gateway.json').read_text(encoding='utf-8-sig'))

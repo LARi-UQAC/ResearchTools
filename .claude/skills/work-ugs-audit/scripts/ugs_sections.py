@@ -1149,7 +1149,16 @@ def locate_by_text(result: Dict[str, Any], rubric: dict, pages: List[str], conte
         def ask_text(note: str, text: str, item: dict = item) -> str:
             return fill(ctx.prompts["sections_item_pages"], {"FEEDBACK": note, "PAGES": text, "ITEM": _item_block(item, limit)})
 
-        text = _pages_text(pages, sorted(allowed), lambda t: ctx.count(ask_text("", t)) + ctx.reserve_tokens <= ctx.window_tokens)
+        def fits(text: str) -> bool:
+            """Tell whether the prompt with this text leaves room for the reply."""
+            try:
+                return ctx.count(ask_text("", text)) + ctx.reserve_tokens <= ctx.window_tokens
+            except NotRun as error:  # Ollama cuts a text over the window, so its counter refuses it instead of giving a size
+                if error.kind != "over_budget":
+                    raise
+                return False
+
+        text = _pages_text(pages, sorted(allowed), fits)
 
         def validate(answer: Any) -> Tuple[Any, Optional[str]]:
             found = answer.get("pages") if isinstance(answer, dict) else None

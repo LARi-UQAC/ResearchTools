@@ -46,6 +46,7 @@ from collect_local import ConfigKeyError, _cfg
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 GROUP = "models"  # the tab that shows these actions; the Actions panel leaves them out
 BUSY = ("running", "auditing")
+OLLAMA_HOSTS = ("ollama.com", "registry.ollama.ai")  # the shop of Ollama, left out of the name of a tag
 RUN_FILES = {"optimizer": "tuning.json", "bench": "bench.json", "comparison": "comparison.json",
              "speech": "speech.json"}
 HOME_KEY = "RT_ENGINE_HOME"
@@ -453,16 +454,18 @@ def installed(data, settings):
     machine = _read(data / "config" / "machine.json") or {}
     if not machine.get("ollamaFolder"):
         return {}
-    base = Path(os.path.expandvars(machine["ollamaFolder"])) / "manifests"
+    store = Path(os.path.expandvars(machine["ollamaFolder"]))
     linked = {str(option) for engines in settings.get("models", {}).values()
               for options in engines.values() for option in options}
     found = {}
-    for path in base.glob("*/*/*/*"):
-        host, owner, name, tag = path.relative_to(base).parts
-        full = "%s:%s" % (name if owner == "library" else "/".join((host, owner, name)), tag)
-        if path.is_file() and full not in linked:
-            layers = (_read(path) or {}).get("layers") or []
-            found[full] = sum(layer.get("size", 0) for layer in layers) / 1048576 or None
+    for folder in ("manifests-v2", "manifests"):  # the layout of today first, then the older one Ollama keeps
+        for path in (store / folder).glob("*/*/*/*"):
+            host, owner, name, tag = path.relative_to(store / folder).parts
+            parts = (owner, name) if host in OLLAMA_HOSTS else (host, owner, name)
+            full = "%s:%s" % (name if owner == "library" else "/".join(parts), tag)
+            if path.is_file() and full not in linked and full not in found:
+                layers = (_read(path) or {}).get("layers") or []
+                found[full] = sum(layer.get("size", 0) for layer in layers) / 1048576 or None
     return dict(sorted(found.items()))
 
 

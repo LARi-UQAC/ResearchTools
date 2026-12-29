@@ -62,6 +62,9 @@ try {
     $man = Join-Path $tmp 'manifests\registry.ollama.ai\library\fake'; [void](New-Item -ItemType Directory $man, (Join-Path $tmp 'blobs'))
     Copy-Item $dense (Join-Path $tmp 'blobs\sha256-aa'); Copy-Item $d2 (Join-Path $tmp 'blobs\sha256-bb')
     [IO.File]::WriteAllText((Join-Path $man 'latest'), '{"layers":[{"mediaType":"application/vnd.ollama.image.model","digest":"sha256:aa","size":1},{"mediaType":"application/vnd.ollama.image.draft","digest":"sha256:bb","size":1}]}')
+    $man2 = Join-Path $tmp 'manifests-v2\ollama.com\library\recent'; [void](New-Item -ItemType Directory $man2)
+    Copy-Item (Join-Path $man 'latest') (Join-Path $man2 'latest')
+    Test-Case 'Ollama tag of the folder of today (manifests-v2)' { (Resolve-LlmModel -Model 'recent' -OllamaFolder $tmp).speculation -eq 'draft' }
     $script:fake = $null
     Test-Case 'Ollama tag with a draft model' { $script:fake = Resolve-LlmModel -Model 'fake' -OllamaFolder $tmp; $script:fake.speculation -eq 'draft' }
 
@@ -105,6 +108,14 @@ try {
     Test-Throw 'overview: missing sensors refused' { Get-LlmOverview ([pscustomobject]@{ name = 'x'; sensors = $null }) $mach } 'No sensor reading'
 
     $tj = [pscustomobject]@{ type = 'json'; expected = [pscustomobject]@{ a = 1 } }; $tr = [pscustomobject]@{ type = 'regex'; expected = '\b42\b' }
+    Test-Case 'quality: a whole measure on invented answers' {
+        $cfg = [pscustomobject]@{ Machine = $null; Bench = [pscustomobject]@{ requestTimeoutS = 1; seed = 1 }; Quality = [pscustomobject]@{ maxTokens = 1; reasoningEffort = 'off'
+                tasks = @(@($tj, $tr) | ForEach-Object { $x = $_ | Select-Object *; $x | Add-Member id 'q' -Force; $x | Add-Member prompt 'p' -Force; $x }) } }
+        $q = & (Get-Module LlmTools) { param($c)
+            function Invoke-LlmChat { [pscustomobject]@{ text = '{"a":1}'; finish = 'stop'; durationS = 2; tokens = 7 } }
+            Measure-LlmQuality $c } $cfg
+        $q.passedCount -eq 1 -and $q.total -eq 2 -and $q.secondsPerPass -eq 4 -and $q.tasks[0].tokens -eq 7
+    }
     Test-Case 'quality: correct JSON accepted' { Test-LlmAnswer $tj '{"a":1}' }
     Test-Case 'quality: wrong or invalid JSON refused' { -not (Test-LlmAnswer $tj '{"a":2}') -and -not (Test-LlmAnswer $tj 'hello') }
     Test-Case 'quality: correct regex accepted, empty answer refused' { (Test-LlmAnswer $tr 'Total : **42**') -and -not (Test-LlmAnswer $tr '') }

@@ -463,6 +463,18 @@ class BoardTest(ScriptsCase):
         self.assertTrue(all("does not fit" in c["refused"] for c in last["cards"]))
         self.assertNotIn("big", json.dumps(sorted(self.actions())))
 
+    def test_the_models_of_both_folders_of_ollama_are_listed_once(self):
+        """Ollama of today writes manifests-v2/ollama.com and keeps the older folder."""
+        for top, name in (("manifests/registry.ollama.ai", "old"), ("manifests/registry.ollama.ai", "both"),
+                          ("manifests-v2/ollama.com", "both"), ("manifests-v2/ollama.com", "new")):
+            folder = self.repo / "ollama" / top / "library" / name
+            folder.mkdir(parents=True)
+            size = 2 if "v2" in top else 1
+            (folder / "latest").write_text(json.dumps({"layers": [{"size": size * 1048576}]}))
+        self.write("config/machine.json", {"ollamaFolder": str(self.repo / "ollama")})
+        self.assertEqual({"both:latest": 2.0, "new:latest": 2.0, "old:latest": 1.0},
+                         collect_models.installed(self.root, {}))
+
 
 class PageTest(unittest.TestCase):
     """The functions of the page, run by node."""

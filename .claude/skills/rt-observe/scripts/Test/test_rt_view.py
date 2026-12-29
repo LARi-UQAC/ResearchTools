@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import collect_mirrors  # noqa: E402
 import rt_server  # noqa: E402
+import collect_models  # noqa: E402
 import rt_state  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -262,6 +263,7 @@ class PageContract(unittest.TestCase):
         would leave a Send button posting to nothing."""
         catalog = json.loads(read(SKILL_ROOT / "actions.json"))
         declared = set(a["id"] for a in catalog["actions"])
+        declared.add(collect_models.STOP_ACTION)  # built from the measuring scripts
         named = set(re.findall(r"id: ['\"]([a-z_]+\.[a-z_]+)['\"]", self.page))
         self.assertTrue(named, "no action id found; the finder matched nothing")
         for action_id in named:
@@ -419,8 +421,8 @@ class TabbedLayout(unittest.TestCase):
                               "aria-controls points at %s, which does not exist"
                               % target)
         panels = re.findall(r'role="tabpanel"', self.markup)
-        self.assertEqual(6, len(panels),
-                         "five view panes (matrix/canvas/fleet/live/voice) "
+        self.assertEqual(7, len(panels),
+                         "six view panes (matrix/canvas/fleet/live/voice/models) "
                          "plus the rail are tab panels")
 
     def test_which_tab_is_in_front_is_a_wrapped_per_viewer_convenience(self):

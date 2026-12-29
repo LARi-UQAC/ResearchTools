@@ -36,6 +36,7 @@ import collect_identity  # noqa: E402
 import collect_local  # noqa: E402
 import collect_rex  # noqa: E402
 import collect_mirrors  # noqa: E402
+import collect_models  # noqa: E402
 import collect_progress  # noqa: E402
 import collect_rounds  # noqa: E402
 import collect_registry  # noqa: E402
@@ -207,6 +208,10 @@ def section_builders(repo_root=None, home=None, config=None):
         ("rounds", lambda now: _guarded(
             "the rounds panel",
             lambda: collect_rounds.collect(repo_root, home, now, config))),
+        # Issue #154, 2026-12-27: local models, coding bench and running measurement. Read-only.
+        ("models", lambda now: _guarded(
+            "the models panel",
+            lambda: collect_models.collect(config, repo_root, now))),
         # Phase 2/3 of the journal-durable plan (2026-09-24). Both are
         # additive, optional-by-default sections: with no 'postgres' or
         # 'openobserve' block in observe-config.json they report unavailable
@@ -569,9 +574,13 @@ def action_runner(args, config, cache, builders, clock):
 
     home = Path(args.home) if args.home else Path.home()
     try:
+        # The whitelist stays closed: these entries are built here, from the settings of the
+        # measuring scripts, before the first request is served.
+        catalog = rt_actions.load_actions()
+        catalog["actions"] += collect_models.actions(config, args.repo_root or REPO_ROOT)
         return rt_actions.Runner(
             Path(args.repo_root or REPO_ROOT), home,
-            rt_actions.runner_values(config, config_value),
+            rt_actions.runner_values(config, config_value), catalog=catalog,
             section_fn=section_fn, clock=clock,
             remote_sink=audit_remote_sink(config, home))
     except rt_actions.ActionsError:

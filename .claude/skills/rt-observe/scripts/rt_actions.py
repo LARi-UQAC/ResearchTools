@@ -61,6 +61,15 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 TOKEN_RE = re.compile(r"\{([a-z_]+)\}")
 
+
+
+def _run_states(section):
+    """Purpose: the state of each measuring program, in one line, for a receipt.
+    Inputs: section (dict): the `models` section. Outputs: text (str)."""
+    return ", ".join("%s %s" % (name, (run or {}).get("state", "never started"))
+                     for name, run in section.get("runs", {}).items())
+
+
 # name -> (snapshot section it reads, predicate(section) -> (ok, detail))
 VERIFIERS = {
     "mirrors_no_lost": ("mirrors", lambda s: (
@@ -77,6 +86,15 @@ VERIFIERS = {
     "green_stamp": ("repo_state", lambda s: (
         s.get("green", {}).get("value") == "green",
         "green=%s" % s.get("green", {}).get("value"))),
+    # Issue #154, 2026-12-27: the actions built by collect_models from the settings of the scripts.
+    "measurement_started": ("models", lambda s: (
+        bool(s.get("busy")), "runs=%s" % _run_states(s))),
+    "measurement_stopped": ("models", lambda s: (
+        not s.get("busy"), "runs=%s" % _run_states(s))),
+    "engine_running": ("models", lambda s: (
+        bool(s.get("served")), "served=%s" % ", ".join(s.get("served", [])))),
+    "engine_stopped": ("models", lambda s: (
+        not s.get("served"), "served=%s" % ", ".join(s.get("served", [])))),
 }
 
 
@@ -252,6 +270,7 @@ class Runner:
                 "destructive": bool(action.get("destructive")),
                 "confirm": action.get("confirm"),
                 "verify": action.get("verify"),
+                "group": action.get("group"),
             }
             if entry["kind"] == "inbox":
                 entry["available"] = True

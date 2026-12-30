@@ -608,6 +608,10 @@
         "value": "cuda",
         "provenance": "chosen by the operator 2026-09-26 ('no CPU, all on GPU') - matches Devoir2's speech_device=cuda. Needs the NVIDIA runtime of requirements-voice-cuda.txt on a machine without a system CUDA Toolkit. Nothing larger than Whisper small fits beside the resident writer-role model without WDDM demoting part of the LLM to system RAM (measured 2026-09-26, per-process GPU Process Memory counters)"
       },
+      "card": {
+        "value": null,
+        "provenance": "owner, 2026-12-29 - null: the card that the engines do not use when there is one (an optimization refuses above 600 MiB used, this model takes 1,184), else the only or the largest card. A name of nvidia-smi chooses one; the dashboard writes the choice of this computer in .claude/local-voice-stt.json"
+      },
       "language": {
         "value": null,
         "provenance": "chosen 2026-09-26 - the per-request voice-panel dropdown (auto/en/fr) governs; this stays null as the fallback default when a caller omits language entirely"

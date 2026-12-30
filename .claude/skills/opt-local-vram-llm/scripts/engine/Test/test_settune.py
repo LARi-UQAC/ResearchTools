@@ -6,10 +6,11 @@
 """Offline tests of gateway\\settune.py: two fake engines at the same time, the real coding and reading tests. No card, no model.
 Proves: the best options of a set are found with both models up and written in gateway.json, a value that fills the card is set aside, present options that do not fit are replaced,
 a faster but wrong value is refused, bad requests are refused, nothing stays running. Usage: python Test\\test_settune.py"""
-import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest, unittest.mock
+import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time, unittest, unittest.mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'gateway'), str(ROOT / 'Test')]
 import enginefixture, settune
+from enginefixture import run_tree
 from test_tune import FAKE
 
 # The two engines must be up together: each one answers only when the other port does. `big` fills the card, `slots` serves several requests.
@@ -43,7 +44,7 @@ class SetTest(unittest.TestCase):
     def go(self, *a, name='c'):
         """Output: (exit code, text)."""
         (self.t / 'config/gateway.json').write_text(json.dumps(self.gateway)); (self.t / 'config/settune.json').write_text(json.dumps(self.conf))
-        r = subprocess.run([sys.executable, '-B', str(self.t / 'gateway/settune.py'), *a, '--campaign', name], capture_output=True, text=True, encoding='utf-8', timeout=200, env=dict(os.environ, FAKE_ROOT=str(self.t), PORTS=' '.join(map(str, self.ports)), PYTHONUTF8='1')); return r.returncode, r.stdout + r.stderr
+        r = run_tree([sys.executable, '-B', str(self.t / 'gateway/settune.py'), *a, '--campaign', name], timeout=200, env=dict(os.environ, FAKE_ROOT=str(self.t), PORTS=' '.join(map(str, self.ports)), PYTHONUTF8='1')); return r.returncode, r.stdout + r.stderr
 
     def get(self, f): return json.loads((self.t / f).read_text(encoding='utf-8'))
 
@@ -92,6 +93,19 @@ class SetTest(unittest.TestCase):
         with socket.socket() as s: s.bind(('127.0.0.1', self.ports[1])); s.listen(); code, text = self.go('both'); self.assertEqual(code, 2, text); self.assertIn('already served', text)
         self.gateway['sets']['both']['context'] = 11000; code, text = self.go('both'); self.assertEqual(code, 2, text); self.assertIn('does not fit in the context of the set both, 11000', text); del self.gateway['sets']['both']['context']
         self.assertEqual(self.go('both', '--dry-run')[0], 0); self.assertFalse((self.t / 'results').exists())
+
+
+class TreeTest(unittest.TestCase):
+    def test_the_time_limit_stops_the_programs_below(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = pathlib.Path(t) / 'pid'; child = 'import time; time.sleep(60)'
+            code = f"import subprocess, sys, time, pathlib; p = subprocess.Popen([sys.executable, '-c', {child!r}]); pathlib.Path({str(f)!r}).write_text(str(p.pid)); time.sleep(60)"
+            with self.assertRaises(subprocess.TimeoutExpired): run_tree([sys.executable, '-c', code], timeout=5)
+            pid = f.read_text(); time.sleep(0.5)
+            self.assertNotIn(f'"{pid}"', subprocess.run(['tasklist', '/FI', f'PID eq {pid}', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=30).stdout)
+
+    def test_the_text_and_the_code_come_back(self):
+        r = run_tree([sys.executable, '-c', "import sys; print('é'); sys.exit(3)"], timeout=30, env=dict(os.environ, PYTHONUTF8='1')); self.assertEqual((r.returncode, r.stdout.strip()), (3, 'é'))
 
 
 class OptionsTest(unittest.TestCase):

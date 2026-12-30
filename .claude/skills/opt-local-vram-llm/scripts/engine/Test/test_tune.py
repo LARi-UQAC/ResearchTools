@@ -9,6 +9,7 @@ the best engine is named and one that fails or answers badly is not,
 a busy port, a changed campaign, a missing file and an unknown model are refused, nothing stays running. Usage: python Test\\test_tune.py (73 s, or one test by name: TuneTest.test_...)"""
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest
 import enginefixture
+from enginefixture import run_tree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAKE = r'''
@@ -71,7 +72,7 @@ class TuneTest(unittest.TestCase):
 
     def run_it(self, *more, model='m', name='c'):
         """Output: (exit code, text)."""
-        put(f'{self.t}/config/tuning.json', self.conf); put(f'{self.t}/config/bench-coding.json', dict(engines={k: dict(server='llamaserve.py', name=k) for k in ('one', 'two', 'three')}, models=dict(m={k: ['--tag', v] for k, v in self.engines.items()}))); r = subprocess.run([sys.executable, '-B', f'{self.t}/gateway/tune.py', model, '--campaign', name, *more], capture_output=True, text=True, encoding='utf-8', timeout=300, env=dict(os.environ, FAKE_ROOT=self.t, PYTHONUTF8='1'))
+        put(f'{self.t}/config/tuning.json', self.conf); put(f'{self.t}/config/bench-coding.json', dict(engines={k: dict(server='llamaserve.py', name=k) for k in ('one', 'two', 'three')}, models=dict(m={k: ['--tag', v] for k, v in self.engines.items()}))); r = run_tree([sys.executable, '-B', f'{self.t}/gateway/tune.py', model, '--campaign', name, *more], timeout=300, env=dict(os.environ, FAKE_ROOT=self.t, PYTHONUTF8='1'))
         return r.returncode, r.stdout + r.stderr
 
     def free(self):

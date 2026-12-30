@@ -802,6 +802,8 @@ Proof: `.claude/hooks/Test/test_mkdocs_links.py`, 25 tests (20 at first, 5 added
 
 **Python of the engine scripts (owner, 2026-12-29):** the first start on the card failed with `No module named 'tokenizers'`, because five scripts used the first `python` of the PATH, here another active environment. They now ask `scripts/lib/rt-venv.ps1` (`Get-LlmPython`). The old test hid it by putting `.venv-skills` on the PATH; `verify-gateway.ps1` now puts a wrong Python first.
 
-**Not verified:** nothing was started on a card. The RTX 8000 was not connected, and the owner does the start check. The evidence of the engines and of the settings comes from the source project.
+**Speech model and card (owner, 2026-12-29):** the first Optimize from the dashboard was refused, because the dashboard itself held 1,184 MiB of the RTX 8000 with its speech model and the limit is 600 MiB. With two cards, speech now takes the one that the engines do not use, and the page shows the role and the card of every model, speech to text and text to speech included. During the first run the whole tab failed, because the server gives a UTC clock and the state files keep local times without a zone. The tests used a clock without a zone and hid it. `test_settune.py` left programs running when its time limit stopped it, corrected.
+
+**Tests on the card (2026-12-29):** the results are in the pull request. The evidence of the engines and of the settings comes from the source project.
 
 **Left for another Issue:** a provider key and a proof for the engines in `model_resolver.py`, with the address of each model, one lock of the card shared by all programs, and one profile per task.

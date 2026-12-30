@@ -354,22 +354,69 @@ def _read_cards(timeout_s):
         timeout_s (int): limit of the call
 
     Outputs:
-        cards (list[dict]): name and vram_mib, in the order of nvidia-smi; empty without the tool.
+        cards (list[dict]): name, vram_mib, index and uuid, in the order of nvidia-smi; empty without the tool.
     --------------------------------------------------------------------------
     """
     if not _CARDS:
         try:
             done = subprocess.run(
-                ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                ["nvidia-smi", "--query-gpu=name,memory.total,index,uuid", "--format=csv,noheader,nounits"],
                 capture_output=True, text=True, timeout=timeout_s, check=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError):
             return []
         for line in done.stdout.splitlines():
-            name, _, size = line.rpartition(",")
-            if name and size.strip().isdigit():
-                _CARDS.append({"name": name.strip(), "vram_mib": int(size)})
+            part = [text.strip() for text in line.split(",")]
+            if len(part) == 4 and part[1].isdigit() and part[2].isdigit():
+                _CARDS.append({"name": part[0], "vram_mib": int(part[1]), "index": int(part[2]),
+                               "uuid": part[3]})
     return [dict(card) for card in _CARDS]
+
+
+def cards_of(config):
+    """Purpose: the cards of this machine. Inputs: config (dict). Outputs: list, see _read_cards."""
+    return _read_cards(_cfg(config, "timeouts_seconds", "card_list"))
+
+
+def speech_card(config, cards, environ=None):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The card of the speech model. It leaves the card of the engines free when there is another
+        one (owner, 2026-12-29): an optimization refuses a card that is in use, and two models
+        fill it.
+
+    Inputs:
+        config (dict): parsed observe-config.json, with the choice of the dashboard
+        cards (list[dict]): see _read_cards
+        environ (dict | None): the variables, os.environ by default
+
+    Outputs:
+        card (dict | None): None when speech does not use CUDA, when no card is known, or when the
+        user already limits the cards of CUDA with a variable.
+
+    Raises:
+        ValueError: the chosen card is absent. Speech never moves to another card in silence (R8).
+    --------------------------------------------------------------------------
+    """
+    environ = os.environ if environ is None else environ
+    stt = config["voice"]["stt"]
+    if (not cards or stt["device"]["value"] != "cuda" or environ.get("CUDA_VISIBLE_DEVICES")
+            or environ.get("CUDA_DEVICE_ORDER")):
+        return None
+    wanted = (stt.get("card") or {}).get("value")
+    if wanted:
+        for card in cards:
+            if card["name"] == wanted:
+                return card
+        raise ValueError("%s, chosen for speech, is not in this computer: choose another card in "
+                         "the models of the dashboard" % wanted)
+    home = environ.get(HOME_KEY)
+    machine = (_read(Path(home) / "config" / "machine.json") if home else None) or {}
+    others = [card for card in cards if card.get("uuid") != machine.get("gpuUuid")]
+    if len(others) in (0, len(cards)):  # one card, or none of them is the one of the engines
+        return max(cards, key=lambda card: card["vram_mib"])
+    return others[0]
 
 
 def card_choices(cards, target, need_mib, default=None):
@@ -665,6 +712,11 @@ def board(root, data, choices, settings, ranked, runs, now, config, cards=(), ro
         for i, (role, spec) in enumerate(task["roles"].items()):
             if i < len(holders) or not task["scored"]:
                 lines.append(line(holders[i], role, spec["title"], task, spec.get("card")))
+            elif ctx and task.get("writes") == "kit" and ctx["kit"]["now"].get(role):
+                tag = ctx["kit"]["now"][role]  # no bench gives this role yet: what works now
+                name = by_tag.get(tag, next((t for t in (tag, tag + ":latest") if t in others), tag))
+                if name not in [entry["model"] for entry in lines]:
+                    lines.append(line(name, role, spec["title"], task, spec.get("card")))
         held = {entry["model"] for entry in lines}
         lines += [line(name, "challenger", "Challenger", task, None)
                   for name in [*order, *others] if name not in held]
@@ -693,6 +745,40 @@ def speech_models(config, repo_root):
     listed = (_read(Path(repo_root) / SPEECH_SETTINGS) or {}).get("default_candidates", {})
     return [name for name in listed.get("value", [])
             if len(name.split(":")) == 2 and all(NAME.match(part) for part in name.split(":"))]
+
+
+def speech_section(config, repo_root, cards):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        What listens and what speaks: role, model and card of each.
+
+    Inputs:
+        config (dict), repo_root (Path), cards (list[dict]): see collect
+
+    Outputs:
+        speech (dict): `choices` (models), `cards` (identifiers of the actions), `now` (str) and
+        `rows` [{role, model, engine, gpu}].
+    --------------------------------------------------------------------------
+    """
+    speech = {"choices": speech_models(config, repo_root), "now": "", "rows": [],
+              "cards": ["speech.card.%s" % model_choice.slug(card["name"]) for card in cards]}
+    if "voice" not in config:
+        return speech
+    stt = model_choice.with_speech(config, repo_root)["voice"]["stt"]
+    speech["now"] = "%s, %s" % (stt["model_size"]["value"], stt["compute_type"]["value"])
+    device = (stt.get("device") or {}).get("value")
+    try:
+        card = speech_card({"voice": {"stt": dict(stt, device={"value": device})}}, cards)
+        gpu = card["name"] if card else "chosen by CUDA" if device == "cuda" else "none, processor"
+    except ValueError as exc:
+        gpu = "refused: %s" % exc
+    speech["rows"] = [
+        {"role": "Speech to text (STT)", "model": speech["now"],
+         "engine": (stt.get("engine") or {}).get("value"), "gpu": gpu},
+        {"role": "Text to speech (TTS)", "model": "voice of the browser",
+         "engine": "speechSynthesis", "gpu": "none, the browser speaks"}]
+    return speech
 
 
 def choice_context(config, repo_root, born=_born, cards=None):
@@ -770,6 +856,13 @@ def _choice_actions(config, repo_root, choices):
         "model_choice.py", ["--task", "speech", "--default"],
         "The next recording will load the model of the repository and wait for it. Write it?",
         "choice_active"))
+    for card in cards_of(config):
+        entries.append(entry(
+            "speech.card.%s" % model_choice.slug(card["name"]), "Speech on: %s" % card["name"],
+            "writes the card of the speech model of this computer.",
+            "model_choice.py", ["--task", "speech", "--card", card["name"]],
+            "The next recording will load the speech model on the %s and wait for it. Write it?"
+            % card["name"], "choice_active"))
     if choices is None:
         return entries
     names = [m["name"] for m in choices["models"]]
@@ -939,17 +1032,14 @@ def collect(config, repo_root, now, born=_born, cards=None):
         reason.
     --------------------------------------------------------------------------
     """
-    speech = {"choices": speech_models(config, repo_root), "now": ""}
-    if "voice" in config:
-        stt = model_choice.with_speech(config, repo_root)["voice"]["stt"]
-        speech["now"] = "%s, %s" % (stt["model_size"]["value"], stt["compute_type"]["value"])
+    if cards is None:
+        cards = cards_of(config)
+    speech = speech_section(config, repo_root, cards)
     try:
         root, data = folders(config, repo_root)
     except NotInstalled as exc:
         return {"status": "unavailable", "collected_at": now.isoformat(), "reason": str(exc),
                 "speech": speech, "active": model_choice.speech_in_force(repo_root)}
-    if cards is None:
-        cards = _read_cards(_cfg(config, "timeouts_seconds", "card_list"))
     ctx, _ = choice_context(config, repo_root, born, cards)
     choices = _choices(root, data)
     choices.pop("gateway")
@@ -975,8 +1065,10 @@ def collect(config, repo_root, now, born=_born, cards=None):
     cap = _cfg(config, "caps", "models_history")
     ranked = {level["id"]: bench.ranking(records, level["id"]) for level in choices["levels"]}
     kept = tuning_history.read(data)
+    # The measuring programs write local times without a zone, the server injects a UTC clock.
+    local = now.astimezone().replace(tzinfo=None) if now.tzinfo else now
     return {"board": board(root, data, choices, settings,
-                           ranked.get(_cfg(config, "meters", "role_level"), []), runs, now, config,
+                           ranked.get(_cfg(config, "meters", "role_level"), []), runs, local, config,
                            cards, assigned(Path(repo_root) / _cfg(config, "paths", "model_state")),
                            ctx),
             "active": model_choice.in_force(ctx, repo_root, data), "speech": speech,

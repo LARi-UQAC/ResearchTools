@@ -56,6 +56,13 @@ class LongCase(base.ScriptsCase):
         with self.assertRaisesRegex(RuntimeError, "no progress after 1 s"):
             self.start(spawn=lambda *a, **k: None)
 
+    def test_the_speech_bench_runs_on_the_card_of_the_speech_model(self):
+        (self.root / start_long.REFERENCE).write_text("a.wav | words", encoding="utf-8")
+        self.start("speech", None, card={"uuid": "GPU-y"})
+        self.assertEqual("GPU-y", self.spawned[0][1]["env"]["CUDA_VISIBLE_DEVICES"])
+        self.start()
+        self.assertIsNone(self.spawned[0][1]["env"], "the comparison chooses its own card")
+
     def test_the_commands_are_the_existing_programs(self):
         argv = start_long.command("comparison", "model-a", self.root, self.root, self.repo)
         self.assertEqual(["-Model", "model-a", "-Campaign", "model-a-dashboard"], argv[-4:])

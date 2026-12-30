@@ -44,7 +44,7 @@ TASKS = {
                "note": "claude-ollama uses the same role.", "roles": {
         "session": {"title": "Reviewer"}}}}
 CONFIG = dict(base.CONFIG, meters=dict(base.CONFIG["meters"], tasks=base.value(TASKS)),
-              voice={"stt": {"model_size": base.value("medium"),
+              voice={"stt": {"device": base.value("cuda"), "model_size": base.value("medium"),
                              "compute_type": base.value("int8")}})
 OLD = {"ugs-grader": {"tag": "old:1", "manual": True, "num_ctx": 6000, "reason": "chosen before"},
        "ugs-vision": {"tag": "old:2", "manual": True, "num_ctx": 3000, "reason": "chosen before"},
@@ -345,6 +345,45 @@ class EffortAndSpeechTest(ChoiceCase):
         (self.repo / model_choice.SPEECH).write_text('{"model_size": 3}', encoding="utf-8")
         with self.assertRaisesRegex(model_choice.Refused, "has no model_size"):
             model_choice.with_speech(config, self.repo)
+
+
+    def test_the_card_of_the_speech_model(self):
+        config, where = self.config(), {"repo_root": self.repo, "dry_run": False}
+        names = collect_models.speech_models(config, self.repo)
+        with self.assertRaisesRegex(model_choice.Refused, "not a card"):
+            model_choice.set_speech_card(where, "Card Z", ["Card X", "Card Y"])
+        model_choice.set_speech_card(where, "Card Y", ["Card X", "Card Y"])
+        stt = model_choice.with_speech(config, self.repo)["voice"]["stt"]
+        self.assertEqual(("Card Y", "medium"), (stt["card"]["value"], stt["model_size"]["value"]))
+        self.assertEqual({"speech.card.card-y"}, {a for a in self.active() if a.startswith("speech")})
+        model_choice.set_speech(where, "large-v3:int8", names)
+        stt = model_choice.with_speech(config, self.repo)["voice"]["stt"]
+        self.assertEqual(("Card Y", "large-v3"), (stt["card"]["value"], stt["model_size"]["value"]),
+                         "a new model keeps the card")
+        self.assertEqual({"speech.card.card-y", "speech.large-v3.int8"},
+                         {a for a in self.active() if a.startswith("speech")})
+        model_choice.set_speech(where, None, names)
+        self.assertNotIn("card", model_choice.with_speech(config, self.repo)["voice"]["stt"])
+
+    def test_speech_shows_its_roles_and_its_card(self):
+        rows = self.section()["speech"]["rows"]
+        self.assertEqual(["Speech to text (STT)", "Text to speech (TTS)"], [r["role"] for r in rows])
+        self.assertTrue(all(r["model"] and r["gpu"] for r in rows))
+        self.assertIn("Card X", rows[0]["gpu"])
+        self.assertIn("none", rows[1]["gpu"])
+
+    def test_one_button_for_each_card_of_the_computer(self):
+        with mock.patch.object(collect_models, "cards_of", return_value=base.TWO):
+            entry = {a["id"]: a for a in collect_models.actions(self.config(), self.repo)}[
+                "speech.card.card-y-small"]
+        self.assertEqual(["--task", "speech", "--card", "Card Y small"], entry["argv"][-4:])
+        self.assertEqual("choice_active", entry["verify"])
+
+    def test_coding_shows_what_the_kit_uses_when_no_bench_gives_the_role(self):
+        rows = self.section()["board"]["tasks"][0]["rows"]
+        self.assertEqual([("Coder", "small"), ("Auditor", "small-2")],
+                         [(r["title"], r["model"]) for r in rows if r["role"] != "challenger"])
+        self.assertTrue(all(r["cards"] for r in rows))
 
 
 class ButtonTest(ChoiceCase):

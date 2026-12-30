@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -90,6 +90,9 @@ class ScriptsCase(unittest.TestCase):
         home = mock.patch.dict(os.environ, {"RT_ENGINE_HOME": str(self.root)})
         home.start()
         self.addCleanup(home.stop)
+        cards = mock.patch.object(collect_models, "cards_of", return_value=[])  # never the real ones
+        cards.start()
+        self.addCleanup(cards.stop)
         kit = self.repo / ".claude/skills/aider-setup/config/rtx8000"
         kit.mkdir(parents=True)
         (kit / "aider.conf.yml").write_text("model: ollama_chat/model-a:card\n", encoding="utf-8")
@@ -141,6 +144,43 @@ class ScriptsCase(unittest.TestCase):
     def rows(self, task=0, **k):
         """The lines of one task of the table."""
         return self.collect(**k)["board"]["tasks"][task]["rows"]
+
+
+TWO = [{"name": "Card Y small", "vram_mib": 6000, "index": 0, "uuid": "GPU-y"},
+       {"name": "Card X", "vram_mib": 48000, "index": 1, "uuid": "GPU-x"}]
+
+
+class SpeechCardTest(ScriptsCase):
+    """Speech keeps the card of the engines free, and never moves to another card in silence."""
+
+    def card(self, cards, wanted=None, **environ):
+        self.write("config/machine.json", {"gpuName": "Card X", "gpuUuid": "GPU-x"})
+        stt = {"device": value("cuda"), "card": value(wanted)}
+        found = collect_models.speech_card({"voice": {"stt": stt}}, cards, dict(
+            {collect_models.HOME_KEY: str(self.root)}, **environ))
+        return found and found["name"]
+
+    def test_the_other_card_when_both_are_present(self):
+        self.assertEqual("Card Y small", self.card(TWO))
+
+    def test_the_only_card(self):
+        for one in TWO:
+            self.assertEqual(one["name"], self.card([one]))
+
+    def test_no_engines_or_no_file_the_largest_card(self):
+        self.assertEqual("Card X", self.card(TWO, **{collect_models.HOME_KEY: ""}))
+        self.assertEqual("Card X", self.card(TWO, **{collect_models.HOME_KEY: "/absent"}))
+
+    def test_the_choice_of_the_owner_wins(self):
+        self.assertEqual("Card X", self.card(TWO, wanted="Card X"))
+
+    def test_a_chosen_card_that_is_absent_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "Card X.*not in this computer"):
+            self.card(TWO[:1], wanted="Card X")
+
+    def test_the_variables_of_the_user_are_respected(self):
+        self.assertIsNone(self.card(TWO, CUDA_VISIBLE_DEVICES="1"))
+        self.assertIsNone(self.card([]))
 
 
 class ActionsTest(ScriptsCase):
@@ -359,6 +399,16 @@ class MetersTest(ScriptsCase):
 
     def test_no_old_value_is_shown_as_live(self):
         self.assertIsNone(self.running(seconds_ago=6)["running"]["live"])
+
+    def test_the_clock_of_the_page_carries_a_time_zone_and_the_files_do_not(self):
+        """rt_state.py injects a UTC clock. Measured 2026-12-29: the whole tab failed during a run."""
+        expected = self.running()["running"]
+        found = collect_models.collect(CONFIG, self.repo, NOW.astimezone(timezone.utc),
+                                       born=lambda pid: NOW - timedelta(minutes=5),
+                                       cards=CARDS)["board"]["running"]
+        self.assertEqual(60, found["elapsed_s"])
+        self.assertIsNotNone(found["live"])
+        self.assertEqual(expected, found)
 
     def test_without_the_live_file_the_speed_is_not_known(self):
         self.assertIsNone(self.running(live=False)["running"]["live"]["now"]["writing"])

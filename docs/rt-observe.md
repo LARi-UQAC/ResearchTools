@@ -273,7 +273,9 @@ outbox files above, which already sit outside the vault boundary the rest of thi
 collectors observe. TTS in this phase is the browser's own `speechSynthesis`, not a new
 server-side engine.
 
-Speech-to-text runs on the GPU: Whisper large-v3-turbo, int8_float16, CUDA. It was chosen on
+Speech-to-text runs on the GPU: Whisper large-v3-turbo, int8_float16, CUDA. With two cards, it
+loads on the one that the fast engines do not use, and the tab **Models & Resolver** shows its role,
+its model and its card, and changes them. The model was chosen on
 2026-09-26 from four candidates, each run in its own process beside the resident writer-role
 model on the operator's three dictated recordings, scored against the operator's own reference
 text:

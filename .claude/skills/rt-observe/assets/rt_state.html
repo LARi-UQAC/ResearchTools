@@ -3823,11 +3823,29 @@ function renderSpeech(next, section) {
   var speech = section.speech || {};
   if (!(speech.choices || []).length) { return; }
   var box = el("div");
-  box.appendChild(el("div", "mx-group-head", "Speech recognition"));
-  box.appendChild(el("div", "act-what", "Now: " + speech.now));
+  box.appendChild(el("div", "mx-group-head", "Speech"));
+  if ((speech.rows || []).length) {
+    var table = el("table", "bd"), top = el("thead"), line = el("tr"), body = el("tbody");
+    ["Role", "Model", "Engine", "GPU"].forEach(function (title) {
+      line.appendChild(el("th", "bd-left", title));
+    });
+    top.appendChild(line);
+    speech.rows.forEach(function (row) {
+      var tr = el("tr", "bd-role"), role = el("th", "bd-left bd-rolename", row.role);
+      role.scope = "row";
+      tr.appendChild(role);
+      ["model", "engine", "gpu"].forEach(function (key) {
+        tr.appendChild(el("td", "bd-left", row[key] || "-"));
+      });
+      body.appendChild(tr);
+    });
+    table.appendChild(top);
+    table.appendChild(body);
+    box.appendChild(table);
+  }
   var active = section.active || [];
   speech.choices.map(function (name) { return "speech." + name.replace(":", "."); })
-    .concat(["speech.default", "speech.bench", "stop.speech"]).forEach(function (id) {
+    .concat(speech.cards || [], ["speech.default", "speech.bench", "stop.speech"]).forEach(function (id) {
       var entry = actionById(id);
       if (entry && active.indexOf(id) === -1) { box.appendChild(actionEntry(entry)); }
     });

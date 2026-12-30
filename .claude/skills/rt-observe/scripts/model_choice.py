@@ -162,7 +162,8 @@ def kit_models(repo_root, data):
 
     Outputs:
         found (dict): `chosen` (bool), `stale` (bool, a file of the skill has changed since the
-        choice, so the kit refuses it), `coder` and `auditor` (tags).
+        choice, so the kit refuses it), `coder` and `auditor` (tags), and `now`: the two tags
+        that the kit uses today, those of Ollama without a choice.
 
     Raises:
         Refused: the settings of the card cannot be read.
@@ -170,16 +171,27 @@ def kit_models(repo_root, data):
     """
     note = _load(Path(data) / KIT / MARK)
     if note:
-        return {"chosen": True, "stale": note.get("sources") != kit_sources(repo_root),
-                "coder": note["coder"], "auditor": note["auditor"]}
-    folder = Path(repo_root) / SKILLS / "aider-setup" / "config" / CARD_SETTINGS
-    budget = _load(folder / "context-budget.json")
+        held = {"coder": note["coder"], "auditor": note["auditor"]}
+        return dict(held, chosen=True, stale=note.get("sources") != kit_sources(repo_root), now=held)
+    folder = Path(repo_root) / SKILLS / "aider-setup" / "config"
+    broken = (OSError, AttributeError, KeyError, TypeError)
     try:
-        line = MODEL_LINE.search((folder / "aider.conf.yml").read_text(encoding="utf-8-sig"))
-        return {"chosen": False, "stale": False, "coder": line.group(0).rpartition("/")[2],
-                "auditor": budget["audit"]["model"].rpartition("/")[2]}
-    except (OSError, AttributeError, KeyError, TypeError) as exc:
-        raise Refused("the settings of the kit for the card cannot be read: %r" % exc) from exc
+        now = _named(folder)
+    except broken:
+        now = {}  # only shown by the page: the line of the role is left out
+    try:
+        return dict(_named(folder / CARD_SETTINGS), chosen=False, stale=False, now=now)
+    except broken as exc:
+        raise Refused("the settings of the kit cannot be read: %r" % exc) from exc
+
+
+def _named(folder):
+    """Purpose: the two models named by a folder of settings of the kit. Inputs: folder (Path).
+    Outputs: dict, `coder` and `auditor` (tags). Raises: OSError, AttributeError, KeyError, TypeError
+    when a name is missing."""
+    line = MODEL_LINE.search((folder / "aider.conf.yml").read_text(encoding="utf-8-sig"))
+    return {"coder": line.group(0).rpartition("/")[2],
+            "auditor": _load(folder / "context-budget.json")["audit"]["model"].rpartition("/")[2]}
 
 
 def offer(ctx, task_id, role, model):
@@ -284,11 +296,19 @@ def in_force(ctx, repo_root, data):
 
 
 def speech_in_force(repo_root):
-    """Purpose: the choice of the speech model. Inputs: repo_root (Path). Outputs: list with one
-    identifier of an action. Raises: Refused, unreadable file."""
-    speech = _load(Path(repo_root) / SPEECH)
-    return ["speech.%s.%s" % (speech.get("model_size"), speech.get("compute_type")) if speech
-            else "speech.default"]
+    """Purpose: the choices of the speech model and of its card. Inputs: repo_root (Path). Outputs:
+    list of identifiers of actions. Raises: Refused, unreadable file."""
+    speech = _load(Path(repo_root) / SPEECH) or {}
+    active = (["speech.%s.%s" % (speech.get("model_size"), speech.get("compute_type"))]
+              if "model_size" in speech or "compute_type" in speech else [])
+    if speech.get("card"):
+        active.append("speech.card.%s" % slug(speech["card"]))
+    return active or ["speech.default"]
+
+
+def slug(name):
+    """Purpose: a card name as a part of an identifier. Inputs: name (str). Outputs: str."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
 # -- what is written ---------------------------------------------------------
@@ -411,7 +431,7 @@ def use(ctx, where, task_id, role, model, today, run=subprocess.run):
         report["writes"] = [str(data / KIT)]
         if not where["dry_run"]:
             write_kit(repo_root, data, pair["coder"], pair["auditor"])
-            if kit_models(repo_root, data) != dict(pair, chosen=True, stale=False):
+            if kit_models(repo_root, data) != dict(pair, chosen=True, stale=False, now=pair):
                 raise Failed("the settings of the kit do not hold the choice")
         return report
     report["writes"] = ["role %s of model_resolver.py" % role]
@@ -518,7 +538,7 @@ def set_speech(where, name, candidates):
 
     Inputs:
         where (dict): see use
-        name (str | None): NAME:COMPUTE, None for the model of the repository
+        name (str | None): NAME:COMPUTE, None for the model of the repository and no chosen card
         candidates (list[str]): the models measured by opt-local-stt-vram
 
     Outputs:
@@ -536,8 +556,20 @@ def set_speech(where, name, candidates):
             _set_aside(path)
         else:
             model, _, compute = name.partition(":")
-            _save(path, {"model_size": model, "compute_type": compute})
+            _save(path, dict(_load(path) or {}, model_size=model, compute_type=compute))
     return {"speech": name or "default", "writes": [str(path)]}
+
+
+def set_speech_card(where, name, cards):
+    """Purpose: write the card of the speech model of this computer. Inputs: where (dict), see use;
+    name (str); cards (list[str]), the names of the cards present. Outputs: report (dict).
+    Raises: Refused, the name is not a card of this computer."""
+    path = Path(where["repo_root"]) / SPEECH
+    if name not in cards:
+        raise Refused("%r is not a card of this computer: %s" % (name, ", ".join(cards) or "none"))
+    if not where["dry_run"]:
+        _save(path, dict(_load(path) or {}, card=name))
+    return {"speech_card": name, "writes": [str(path)]}
 
 
 def with_speech(config, repo_root):
@@ -561,7 +593,10 @@ def with_speech(config, repo_root):
     if not chosen:
         return config
     config = json.loads(json.dumps(config))
-    for key in ("model_size", "compute_type"):
+    needed = ("model_size", "compute_type")
+    if isinstance(chosen, dict) and set(chosen) == {"card"}:
+        needed = ()
+    for key in (*needed, *(["card"] if "card" in chosen else [])):
         if not isinstance(chosen, dict) or not isinstance(chosen.get(key), str):
             raise Refused("%s has no %s" % (SPEECH, key))
         config["voice"]["stt"][key] = {"value": chosen[key],
@@ -579,6 +614,7 @@ def main(argv=None):
     p.add_argument("--role")
     p.add_argument("--model")
     p.add_argument("--effort")
+    p.add_argument("--card", help="with --task speech: the card of the speech model")
     p.add_argument("--default", action="store_true", help="back to the settings used before")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--repo-root", default=str(rt_state.REPO_ROOT))
@@ -587,7 +623,10 @@ def main(argv=None):
         config, today = rt_state.load_config(), datetime.now().date().isoformat()
         where = {"repo_root": a.repo_root, "dry_run": a.dry_run,
                  "timeout_s": rt_state.config_value(config, "timeouts_seconds", "role_change")}
-        if a.task == "speech" and (a.model or a.default):
+        if a.task == "speech" and a.card:
+            report = set_speech_card(where, a.card,
+                                     [card["name"] for card in collect_models.cards_of(config)])
+        elif a.task == "speech" and (a.model or a.default):
             report = set_speech(where, None if a.default else a.model,
                                 collect_models.speech_models(config, a.repo_root))
         else:

@@ -85,7 +85,7 @@ each on the card, and the buttons Optimize, Bench, Start and Stop of the fast en
 | Use M as Coder, Auditor | `config\aider\` of the data folder | `aider-setup` |
 | Use M as Grader, Vision, Reviewer... | the role, through `model_resolver.py --adopt-role`, and `config\ugs_config.json`, which names the set of settings, once every grading role has a model of the card | `work-ugs-audit`, reviews |
 | Thinking: off, low, high, xhigh | `config\model-efforts.json`, one value per model | `ollama_bridge.py` |
-| Speech recognition | `.claude/local-voice-stt.json` | the voice panel, at its next start |
+| Speech recognition: model and card | `.claude/local-voice-stt.json` | the voice panel, at the next recording |
 | Back to Ollama | removes the choice and gives back the roles held before | |
 
 The data folder is `RT_ENGINE_HOME`. Without it the tab says so and nothing else changes: every skill stays on Ollama
@@ -96,13 +96,17 @@ needs, or whose card is absent. The replaced files are kept beside the new ones,
 The settings of the kit are a copy: when `aider-setup/config` changes later, the choice is shown as out of date, the kit
 refuses to run on it (exit 2), and the choice is made again.
 
+Every line names the role and the card of its model. The table Speech does the same for speech to text (STT) and text to
+speech (TTS, the voice of the browser, no card). When no card is chosen, speech takes the first card that is not the one
+of the engines (`gpuUuid` of `machine.json`), because Optimize and Bench refuse a card that already holds a model. A
+chosen card that is absent is refused by name.
+
 `start_long.py` starts and stops the comparison of the engines and the bench of the speech models. `tuning_history.py`
 keeps one line per optimization in `results\tuning-history.jsonl`, and in PostgreSQL when the journal uses it.
 
-**Limits.** Restart the dashboard after adding a model or after a speech choice: the list of actions is built once. A
-role goes to a model of the engines only while its set is started. The effort is kept per model, not per task, because
-the bridge knows only the model. Proven by `test_collect_models.py`, `test_model_choice.py`, `test_start_long.py` and
-`test_tuning_history.py`, on invented data.
+**Limits.** A role goes to a model of the engines only while its set is started. The effort is kept per model, not per task, because
+the bridge knows only the model. Proven by `test_collect_models.py`, `test_model_choice.py`, `test_start_long.py`,
+`test_stt_engine.py` and `test_tuning_history.py`, on invented data.
 
 ## Actions of the local roles (2026-11-17)
 

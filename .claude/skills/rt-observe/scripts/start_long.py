@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 import collect_models
+import model_choice
 import rt_state
 
 REFERENCE = "config/speech-reference.txt"
@@ -114,8 +115,18 @@ def follow(argv, path, log, model, clock=datetime.now, run=subprocess.run):
     return code
 
 
+def speech_environ(config, repo_root, card=None):
+    """Purpose: the bench of the speech models measures the card that the voice panel uses. Inputs:
+    config (dict), repo_root (Path), card (dict | None): injected for the tests. Outputs: dict of
+    variables, or None when CUDA chooses. Raises: ValueError, the chosen card is absent."""
+    if card is None:
+        settings = model_choice.with_speech(config, repo_root)
+        card = collect_models.speech_card(settings, collect_models.cards_of(config))
+    return dict(os.environ, CUDA_VISIBLE_DEVICES=card["uuid"]) if card else None
+
+
 def start(name, model, config, repo_root, spawn=subprocess.Popen, sleep=time.sleep,
-          states=None):
+          states=None, card=None):
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -127,6 +138,7 @@ def start(name, model, config, repo_root, spawn=subprocess.Popen, sleep=time.sle
         repo_root (Path)
         spawn, sleep (callable): injected for the tests
         states (callable | None): name of a progress file -> run_state, injected for the tests
+        card (dict | None): see speech_environ
 
     Outputs:
         path (Path): the progress file.
@@ -153,7 +165,8 @@ def start(name, model, config, repo_root, spawn=subprocess.Popen, sleep=time.sle
              | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     # Nothing is inherited: a caller that reads our output must not wait for the end of the program.
     spawn(child, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-          creationflags=flags, close_fds=True)
+          creationflags=flags, close_fds=True,
+          env=speech_environ(config, repo_root, card) if name == "speech" else None)
     limit = rt_state.config_value(config, "timeouts_seconds", "long_start")
     for _ in range(int(limit / 0.2)):
         if path.exists() and path.stat().st_mtime_ns > before:

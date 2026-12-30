@@ -210,6 +210,51 @@ class WarmCase(unittest.TestCase):
         self.assertIn("requirements-voice", reason)
 
 
+class CardCase(unittest.TestCase):
+    """The speech model loads on the card given to it, by its slot number."""
+
+    def load(self, card, environ):
+        import stt_engine
+        seen = {}
+
+        def model(name, **options):
+            seen.update(options, name=name, order=environ.get("CUDA_DEVICE_ORDER"))
+            if name == "broken":
+                raise RuntimeError("no memory")
+            return seen
+        stt_engine.load_on_card(model, "broken" if card == "broken" else "m",
+                                {"device": "cuda", "compute_type": "int8"},
+                                None if card is None else {"index": 1}, environ)
+        return seen
+
+    def test_the_slot_order_is_asked_during_the_load_only(self):
+        environ = {}
+        seen = self.load("other", environ)
+        self.assertEqual((1, "PCI_BUS_ID"), (seen["device_index"], seen["order"]))
+        self.assertEqual({}, environ, "a program started later must not see it")
+
+    def test_without_a_card_nothing_changes(self):
+        seen = self.load(None, {})
+        self.assertNotIn("device_index", seen)
+        self.assertIsNone(seen["order"])
+
+    def test_a_load_that_fails_puts_the_order_back(self):
+        environ = {}
+        with self.assertRaisesRegex(RuntimeError, "no memory"):
+            self.load("broken", environ)
+        self.assertEqual({}, environ)
+
+    def test_another_card_in_the_settings_loads_the_model_again(self):
+        import stt_engine
+        stt_engine.reset_loaded_model()
+        loads = []
+        for card in ("Card X", "Card X", "Card Y"):
+            stt = dict(CONFIG["voice"]["stt"], card={"value": card})
+            stt_engine._loaded_model({"voice": {"stt": stt}}, lambda: loads.append(1) or "model")
+        stt_engine.reset_loaded_model()
+        self.assertEqual(2, len(loads))
+
+
 class CudaDllCase(unittest.TestCase):
     """Ported from Devoir2's _ajouter_repertoires_dll_cuda: without it,
     ctranslate2 raised `cublas64_12.dll is not found` on the first real

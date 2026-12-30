@@ -71,7 +71,8 @@ model: 2.5% word error on the operator's own recordings, a 19.5 s recording tran
 `scripts/requirements-voice-cuda.txt` for the NVIDIA runtime on a machine without a system CUDA
 Toolkit. A machine without them sees the panel name the missing install command, never a
 broken dashboard. The model is loaded and warmed when the dashboard starts, so the first press
-already has a live transcript. A model chosen in the tab **Models & Resolver** is loaded at the next recording.
+already has a live transcript. A model or a card chosen in the tab **Models & Resolver** is used at the next recording. With two
+cards, speech takes by default the one that the fast engines do not use.
 
 The panel never opens the Obsidian vault or the `graphify` graph itself: every question is
 relayed to the vault daemon's own read-only ask queue (`.claude/skills/obsidian-cli`'s
@@ -86,8 +87,8 @@ as code structure, not progress, since the graph is AST-only and holds no decisi
 or the per-part wait (`timeouts_seconds.voice_ask_wait`) runs out. Every spoken part is read
 back through the browser's own `speechSynthesis`, not a new server-side voice.
 
-**Models & Resolver (2026-12-29).** This tab shows the local models by task, with what was measured for each on the
-card, and lets you choose the one a task uses: tick it, then "Use as ...". It also sets the level of thinking of a model
+**Models & Resolver (2026-12-29).** This tab shows the local models by task, with the role, the card and what was
+measured for each, speech included, and lets you choose the one a task uses: tick it, then "Use as ...". It also sets the level of thinking of a model
 and the speech model, starts and stops the fast engines, and goes back to Ollama with one button. Without the variable
 `RT_ENGINE_HOME` the tab says that the engines are not installed and nothing changes. See
 [docs/rt-observe.md](../rt-observe.md).

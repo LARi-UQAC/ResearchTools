@@ -804,6 +804,8 @@ Proof: `.claude/hooks/Test/test_mkdocs_links.py`, 25 tests (20 at first, 5 added
 
 **Speech model and card (owner, 2026-12-29):** the first Optimize from the dashboard was refused, because the dashboard itself held 1,184 MiB of the RTX 8000 with its speech model and the limit is 600 MiB. With two cards, speech now takes the one that the engines do not use, and the page shows the role and the card of every model, speech to text and text to speech included. During the first run the whole tab failed, because the server gives a UTC clock and the state files keep local times without a zone. The tests used a clock without a zone and hid it. `test_settune.py` left programs running when its time limit stopped it, corrected.
 
+**Robot planner of the bench (owner, 2026-12-29):** the first full run on the card scored 25 of 31, but took 51 min instead of 31 and reached its limit. The two sets of settings had split `aider.conf.yml`, and the bench read the Ollama one, without `max-chat-history-tokens`: Aider asked the model for summaries and threw them away. The size of the conversation is now in the `task.json` of the bench, beside the temperature, so no set of settings can change it. The owner also decided that a GPU must not be a folder: Issue #161 removes the second set. The history of the bench was written in the repository instead of the data folder, so the ranking stayed empty: corrected with a test.
+
 **Tests on the card (2026-12-29):** the results are in the pull request. The evidence of the engines and of the settings comes from the source project.
 
 **Left for another Issue:** a provider key and a proof for the engines in `model_resolver.py`, with the address of each model, one lock of the card shared by all programs, and one profile per task.

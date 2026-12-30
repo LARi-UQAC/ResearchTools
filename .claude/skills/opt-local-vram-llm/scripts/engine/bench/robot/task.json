@@ -12,6 +12,8 @@
   "temperature": 0.6,
   "topP": 0.95,
   "mapTokens": 4096,
+  "chatHistoryTokens": 16384,
+  "chatHistoryProvenance": "Above this size Aider asks the model to summarize the conversation, and throws the summary away at the end of a plan. Value of the settings used in CalculCanada, chosen 2026-12-27. Without it: 87 requests instead of 48, 19 % of the prompt reused instead of 46 % (robot planner, 2026-12-29).",
   "aiderPython": "%APPDATA%\\uv\\tools\\aider-chat\\Scripts\\python.exe",
   "kit": "..\\..\\..\\aider-setup\\config",
   "fast": "..\\..\\..\\aider-setup\\scripts\\aider-fast",

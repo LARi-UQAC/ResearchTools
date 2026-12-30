@@ -121,7 +121,7 @@ class Project:
         j = lambda *x: os.path.join(self.p, *x); x = plan_of(self.task, i); edit = [os.path.join(self.plans, 'progress.md'), *map(j, x['files']), *map(j, x['tests'])]; self.env['PROJECT_SUITE'] = json.dumps(dict(self.task['suites'][x['suite']], box=self.task.get('box', {}))) if x['suite'] else ''
         for f in edit: os.makedirs(os.path.dirname(f), exist_ok=True); open(f, 'a').close()
         self.write(f'.logs/{log}-message.txt', message); read = [os.path.join(self.kit, x) for x in ('conventions.md', 'rules.md')] + [os.path.join(self.plans, x) for x in ('spec.md', f'plan{i}.md')] + [j(f) for f in x['read'] + [g for g in self.given if not g.endswith('.lock')] if os.path.exists(j(f))]
-        c = [self.python, os.path.join(HERE, 'aiderbox.py'), '--config', os.path.join(self.kit, 'aider.conf.yml'), '--model', 'openai/local', '--model-settings-file', j('.logs', 'settings.yml'), '--model-metadata-file', j('.logs', 'meta.json'), '--map-tokens', str(self.task['mapTokens']),
+        c = [self.python, os.path.join(HERE, 'aiderbox.py'), '--config', os.path.join(self.kit, 'aider.conf.yml'), '--model', 'openai/local', '--model-settings-file', j('.logs', 'settings.yml'), '--model-metadata-file', j('.logs', 'meta.json'), '--map-tokens', str(self.task['mapTokens']), '--max-chat-history-tokens', str(self.task['chatHistoryTokens']),
              '--auto-test', '--test-cmd', LAUNCHER]
         for r in read: c += ['--read', r]
         c += edit + ['--message-file', j('.logs', log + '-message.txt'), '--yes', '--no-check-update', '--no-suggest-shell-commands', '--no-detect-urls', '--no-analytics', '--no-show-model-warnings', '--no-pretty', '--no-stream', '--timeout', '900', '--llm-history-file', j('.logs', log + '-llm.txt')]

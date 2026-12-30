@@ -7,7 +7,7 @@
 Proves: a project is written, tested and scored; a bad program is a low score and not a failure; the model cannot write outside its project nor plant a git hook;
 the best other model audits, a new best model audits the saved programs again; an audit without a true line gives nothing; a program that does not start is capped.
 Needs Aider and python gateway\\sandbox.py --install. Usage: python Test\\test_project.py"""
-import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest
+import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, unittest, unittest.mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'gateway'))
 import enginefixture; enginefixture.real()
@@ -67,6 +67,20 @@ class RulesTest(unittest.TestCase):
             if p.end == 0: raise subprocess.TimeoutExpired('aider', 0)
             asked.append(log); p.end = 0 if log == 'plan2' else p.end
         p.aider = aider; r = p.build(4); self.assertEqual(asked, ['plan1', 'plan1-fix1', 'plan1-fix2', 'plan2']); self.assertEqual([(x['tests'], x['too_long']) for x in r], [(4, False), (4, True), (0, True), (0, True)])
+
+    def test_size_of_the_conversation_comes_from_the_task(self):
+        """Without it Aider asks the model for summaries that it throws away: 37 small requests instead of 2 (robot planner, 2026-12-29)."""
+        for name in ('robot', 'robot-mixed'):
+            task = json.loads((ROOT / 'bench' / name / 'task.json').read_text(encoding='utf-8')); self.assertGreater(task['chatHistoryTokens'], 4096, name)
+            with tempfile.TemporaryDirectory() as d:
+                p = object.__new__(projecttest.Project); p.p, p.task, p.end, p.env, p.given, p.kit, p.python = d, task, float('inf'), {}, [], 'kit', 'python'; p.plans, p.logs = os.path.join(d, 'docs', 'plans'), os.path.join(d, '.logs'); os.makedirs(p.logs); seen = []
+                def run(c, **k): seen.append(c); raise subprocess.TimeoutExpired('aider', 0)
+                with unittest.mock.patch.object(projecttest.subprocess, 'run', run):
+                    with self.assertRaises(subprocess.TimeoutExpired): p.aider(1, 'text', 'plan1')
+                    self.assertEqual(seen[0][seen[0].index('--max-chat-history-tokens') + 1], str(task['chatHistoryTokens']))
+                    del task['chatHistoryTokens']
+                    with self.assertRaisesRegex(KeyError, 'chatHistoryTokens'): p.aider(1, 'text', 'plan1')
+                self.assertEqual(len(seen), 1)   # a task without the key starts nothing
 
     def test_languages_and_given_files(self):
         with tempfile.TemporaryDirectory() as d:

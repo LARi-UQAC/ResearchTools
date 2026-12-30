@@ -1411,7 +1411,8 @@ model: 2.5% word error on the operator's own recordings, a 19.5 s recording tran
 <code>scripts/requirements-voice-cuda.txt</code> for the NVIDIA runtime on a machine without a system CUDA
 Toolkit. A machine without them sees the panel name the missing install command, never a
 broken dashboard. The model is loaded and warmed when the dashboard starts, so the first press
-already has a live transcript.</p>
+already has a live transcript. A model or a card chosen in the tab <strong>Models &amp; Resolver</strong> is used at the next recording. With two
+cards, speech takes by default the one that the fast engines do not use.</p>
 <p>The panel never opens the Obsidian vault or the <code>graphify</code> graph itself: every question is
 relayed to the vault daemon's own read-only ask queue (<code>.claude/skills/obsidian-cli</code>'s
 <code>daemon_ask.py</code>), the same boundary this page's vault/graph panels already hold themselves to.
@@ -1424,6 +1425,11 @@ as code structure, not progress, since the graph is AST-only and holds no decisi
 /api/voice/ask</code> returns at once; the panel polls <code>GET /api/voice/answer</code> until a part arrives
 or the per-part wait (<code>timeouts_seconds.voice_ask_wait</code>) runs out. Every spoken part is read
 back through the browser's own <code>speechSynthesis</code>, not a new server-side voice.</p>
+<p><strong>Models &amp; Resolver (2026-12-29).</strong> This tab shows the local models by task, with the role, the card and what was
+measured for each, speech included, and lets you choose the one a task uses: tick it, then "Use as ...". It also sets the level of thinking of a model
+and the speech model, starts and stops the fast engines, and goes back to Ollama with one button. Without the variable
+<code>RT_ENGINE_HOME</code> the tab says that the engines are not installed and nothing changes. See
+<a href="../../rt-observe/">docs/rt-observe.md</a>.</p>
 <!-- local-coding:begin -->
 <p><strong>Local calls and plan stages.</strong> Two snapshot sections follow local coding. <code>local_calls</code>,
 read by <code>collect_local.py</code>, reads a bounded tail of the bridge log and shows each role with its

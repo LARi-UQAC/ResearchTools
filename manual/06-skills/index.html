@@ -1854,12 +1854,12 @@ registration steps of a new skill.</p>
 </tr>
 <tr>
 <td><code>opt-local-vram-llm</code></td>
-<td>Tune a local Ollama model for this GPU: retain the largest <code>num_ctx</code> that keeps the model 100 percent resident in VRAM, among configurations whose decode throughput clears a floor (default 0.90 of the best admissible run). Reads the manifest and daemon facts read-only, renders a tuned Modelfile, sweeps <code>num_ctx</code> against <code>OLLAMA_KV_CACHE_TYPE</code> (restarting the daemon per value and proving the restart took effect from <code>server.log</code>, restoring the original value on failure), then declares the tuned tag as a role candidate in <code>local-models.json</code>. Stops before qualification, which stays with <code>model_resolver.py --qualify</code>.</td>
+<td>Tune a local Ollama model for this GPU: retain the largest <code>num_ctx</code> that keeps the model 100 percent resident in VRAM, among configurations whose decode throughput clears a floor (default 0.90 of the best admissible run). Reads the manifest and daemon facts read-only, renders a tuned Modelfile, sweeps <code>num_ctx</code> against <code>OLLAMA_KV_CACHE_TYPE</code> (restarting the daemon per value and proving the restart took effect from <code>server.log</code>, restoring the original value on failure), then declares the tuned tag as a role candidate in <code>local-models.json</code>. Stops before qualification, which stays with <code>model_resolver.py --qualify</code>. Optional second method for a large card: faster engines than Ollama (<code>scripts/engine/</code>).</td>
 <td><code>/opt-local-vram-llm</code>, <code>.claude/skills/opt-local-vram-llm/SKILL.md</code></td>
 </tr>
 <tr>
 <td><code>opt-local-stt-vram</code></td>
-<td>Pick the voice panel's speech-to-text model for this GPU: download the named models (faster-whisper sizes or CTranslate2 repo ids; the four measured on 2026-09-26 by default), measure each in a fresh process BESIDE the resident local LLM, and print one scored table - word error against the operator's own reference words, live-caption speed against the panel's refresh budget, dedicated VRAM, and how much of the LLM each pushes out of VRAM (a gate). Stops before adoption: switching <code>observe-config.json</code> <code>voice.stt.*</code> stays a human edit.</td>
+<td>Pick the voice panel's speech-to-text model for this GPU: download the named models (faster-whisper sizes or CTranslate2 repo ids; the four measured on 2026-09-26 by default), measure each in a fresh process BESIDE the resident local LLM, and print one scored table - word error against the operator's own reference words, live-caption speed against the panel's refresh budget, dedicated VRAM, and how much of the LLM each pushes out of VRAM (a gate). Stops before adoption: the model is chosen in the dashboard (this computer) or in <code>observe-config.json</code> <code>voice.stt.*</code> (everybody).</td>
 <td><code>/opt-local-stt-vram</code>, <code>.claude/skills/opt-local-stt-vram/SKILL.md</code></td>
 </tr>
 <tr>
@@ -1869,7 +1869,7 @@ registration steps of a new skill.</p>
 </tr>
 <tr>
 <td><code>rt-observe</code></td>
-<td>Report the state of the toolkit as one local page: the mirror matrix of every agent, skill, command and rule against every harness dialect, plus live sessions, services, plan progress and a push-to-talk voice panel. Standard library only, it runs from a bare clone with no harness installed, because it compares files rather than asking a tool. The page is on loopback only, and its actions are a closed whitelist. See chapter <a href="../10-rt-observe-dashboard/">10</a>.</td>
+<td>Report the state of the toolkit as one local page: the mirror matrix of every agent, skill, command and rule against every harness dialect, plus live sessions, services, plan progress, the choice of the local model of each task and a push-to-talk voice panel. Standard library only, it runs from a bare clone with no harness installed, because it compares files rather than asking a tool. The page is on loopback only, and its actions are a closed whitelist. See chapter <a href="../10-rt-observe-dashboard/">10</a>.</td>
 <td><code>/rt-dashboard</code>, <code>.claude/skills/rt-observe/SKILL.md</code></td>
 </tr>
 <tr>
@@ -2641,6 +2641,12 @@ duplicated. It stops at declaration: it writes</code>local-model-config.json<cod
 role candidate in</code>local-models.json<code>, and prints the</code>model_resolver.py --qualify` command
 without running it.</p>
 </blockquote>
+<p><strong>Fast engines, optional (2026-12-29).</strong> On a card with much memory, <code>scripts/engine/</code> runs the same models faster than
+Ollama, with the Strata and llama.cpp engines. It builds an engine, prepares a model, finds its best settings, compares
+the engines, runs a coding bench checked by hidden tests, and serves one or two models on a local address. One variable,
+<code>RT_ENGINE_HOME</code>, names the folder of this computer that holds engines, models, settings and results. When it is not
+set, these scripts refuse and every other skill keeps working on Ollama. The model of a task is chosen in the
+<a href="../10-rt-observe-dashboard/">dashboard</a>, tab Models &amp; Resolver.</p>
 <p><strong>Files:</strong>
 - <code>.claude/skills/opt-local-vram-llm/SKILL.md</code>
 - <code>.claude/skills/opt-local-vram-llm/scripts/vram_probe.py</code> - read-only manifest and daemon facts
@@ -2649,6 +2655,8 @@ without running it.</p>
   verify, restore
 - <code>.claude/skills/opt-local-vram-llm/scripts/vram_optimizer.py</code> - the driver: search, objective
   function, report, declaration
+- <code>.claude/skills/opt-local-vram-llm/scripts/engine/</code> - the fast engines: twelve commands, their settings in <code>config/</code>,
+  their offline tests in <code>Test/</code>
 - <code>.claude/skills/opt-local-vram-llm/scripts/Test/test_vram_probe.py</code>,
   <code>test_vram_modelfile.py</code>, <code>test_vram_daemon.py</code>, <code>test_vram_optimizer.py</code> - four offline
   suites (11 + 9 + 5 + 13 tests), no network, no GPU, no Ollama daemon</p>

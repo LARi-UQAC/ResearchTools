@@ -1704,7 +1704,7 @@ file, every requirements file it names, and the <code>import</code> statements o
   Prerequisites table of <a href="../01-installation/">chapter 01</a>.</li>
 </ul>
 <h3 id="venv-skills"><code>.venv-skills</code><a class="headerlink" href="#venv-skills" title="Permanent link">&para;</a></h3>
-<p>The interpreter every skill script, hook test and launcher uses. It holds fourteen requirements
+<p>The interpreter every skill script, hook test and launcher uses. It holds seventeen requirements
 files (every skill file except <code>pdf2md</code>'s) plus <code>pip-audit</code>, which audits the requirements files of
 all three environments after the install.</p>
 <!-- python-libs:begin .venv-skills -->
@@ -1793,6 +1793,16 @@ all three environments after the install.</p>
 <td></td>
 </tr>
 <tr>
+<td>☐</td>
+<td><code>gguf</code></td>
+<td>gguf</td>
+<td>-</td>
+<td>none</td>
+<td>opt-local-vram-llm</td>
+<td>yes</td>
+<td>not installed with pip: read from the llama.cpp sources, for one conversion</td>
+</tr>
+<tr>
 <td>☑</td>
 <td><code>google-genai</code></td>
 <td>google</td>
@@ -1807,9 +1817,9 @@ all three environments after the install.</p>
 <td><code>Jinja2</code></td>
 <td>jinja2</td>
 <td>3.1.6</td>
-<td>paper2talk <code>==3.1.6</code></td>
-<td>paper2talk</td>
-<td>yes</td>
+<td>paper2talk <code>==3.1.6</code>; opt-local-vram-llm <code>==3.1.6</code></td>
+<td>opt-local-vram-llm, paper2talk</td>
+<td></td>
 <td></td>
 </tr>
 <tr>
@@ -1867,8 +1877,8 @@ all three environments after the install.</p>
 <td><code>numpy</code></td>
 <td>numpy</td>
 <td>2.4.6</td>
-<td>word2latex <code>==2.4.6</code></td>
-<td>aider-setup, contributions-map, word2latex</td>
+<td>opt-local-vram-llm <code>==2.4.6</code>; word2latex <code>==2.4.6</code></td>
+<td>aider-setup, contributions-map, opt-local-vram-llm, word2latex</td>
 <td>yes</td>
 <td>aider-setup also imports it, in aider's own interpreter</td>
 </tr>
@@ -2061,6 +2071,16 @@ all three environments after the install.</p>
 <td>aider-setup, loop-engineer</td>
 <td>yes</td>
 <td>aider-setup also uses the copy in aider's own interpreter</td>
+</tr>
+<tr>
+<td>☑</td>
+<td><code>tokenizers</code></td>
+<td>tokenizers</td>
+<td>0.23.3</td>
+<td>opt-local-vram-llm <code>==0.23.3</code></td>
+<td>opt-local-vram-llm</td>
+<td></td>
+<td></td>
 </tr>
 </tbody>
 </table>

@@ -100,7 +100,7 @@ def progress(a, state, **k):
 def second_opinions(a, c):
     """Purpose: every program of the ranking is judged by the best other model, always the same one for comparable values. Inputs: command line, settings. Output: number of runs judged now.
     What is already judged by the right auditor is not done again. Raises RuntimeError."""
-    level = c['levels'][a.level]; f = os.path.join(ROOT, c['audits']); ranked = ranking(history(os.path.join(ROOT, c['history'])), a.level); last = {x['run']: x['auditor'] for x in history(f)}; todo = {}; models = known_models(c); n = 0
+    level = c['levels'][a.level]; f = home.data(c['audits']); ranked = ranking(history(home.data(c['history'])), a.level); last = {x['run']: x['auditor'] for x in history(f)}; todo = {}; models = known_models(c); n = 0
     for r in ranked if level.get('audit') else []:
         try: who = auditor(ranked, r['model'])
         except Refused: continue   # one model only: judged when a second one has a score
@@ -125,7 +125,7 @@ def run(a, c):
         if len(rows) != wanted: raise RuntimeError(f'{len(rows)} results, {wanted} expected')
         r = dict(id=name, date=info['started'], source='coding-bench', level=a.level, model=a.model, profile=profile, engine=a.engine, options=options, gpu=a.gpu, context=a.context, effort='off', requests=1, checks=level['checks'], load_s=h['load_s'], engine_version=h.get('engine_version'), command=h.get('command'), budget=load(a.budget) if a.budget else None, **score(rows, level['seeds']), **memory(os.path.join(folder, f'{a.level}-mem.csv')))
         r['spread'] = max(r['spread'], level.get('minSpread', 0))   # one run alone shows no spread
-        add_line(os.path.join(ROOT, c['history']), r)
+        add_line(home.data(c['history']), r)
         try: second_opinions(a, c)
         except (Refused, RuntimeError, OSError, subprocess.TimeoutExpired) as x: raise RuntimeError(f'the score is saved, the audit is not done (Bench-Model.ps1 -Audit does it later): {x}') from x
     except (Refused, RuntimeError, OSError, subprocess.TimeoutExpired, KeyboardInterrupt) as x: progress(a, 'failed', reason=str(x) or type(x).__name__, **info); raise
@@ -143,7 +143,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(); p.add_argument('model', nargs='?'); p.add_argument('--engine', default='strata'); p.add_argument('--level', default='quick'); p.add_argument('--context', type=int, default=65536); p.add_argument('--gpu', default='not given'); p.add_argument('--budget')
     p.add_argument('--config', default=os.path.join(ROOT, 'config', 'bench-coding.json')); p.add_argument('--ranking', action='store_true'); p.add_argument('--audit', action='store_true'); p.add_argument('--dry-run', action='store_true'); a = p.parse_args(argv)
     try:
-        c = load(a.config); f = os.path.join(ROOT, c['history']); seen = lambda: history(os.path.join(ROOT, c['audits']))
+        c = load(a.config); f = home.data(c['history']); seen = lambda: history(home.data(c['audits']))
         if a.audit: n = second_opinions(a, c); progress(a, 'done', audited=n); print(f'{n} runs audited.\n' + '\n'.join(table(ranking(history(f), a.level), seen()))); return 0
         if a.ranking or not a.model:
             ranked = ranking(history(f), a.level); print('\n'.join(table(ranked, seen())) if ranked else 'No result yet.')

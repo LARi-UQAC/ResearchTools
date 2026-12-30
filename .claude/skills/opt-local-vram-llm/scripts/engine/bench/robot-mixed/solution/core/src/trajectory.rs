@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+// SPDX-FileContributor: Martin J.-D. Otis
+// Created: 2026-12-29
+
 //! Motion along the waypoints: one trapezoidal profile for the distance, one for the angle.
 use crate::world::{number, whole, World};
 use serde_json::{json, Value};

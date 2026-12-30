@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+// SPDX-FileContributor: Martin J.-D. Otis
+// Created: 2026-12-29
+
 import { buttons, clockText, initialState, parseFinalTime, update } from './controls.ts';
 import type { PageEvent } from './controls.ts';
 import { mapShapes } from './map_view.ts';

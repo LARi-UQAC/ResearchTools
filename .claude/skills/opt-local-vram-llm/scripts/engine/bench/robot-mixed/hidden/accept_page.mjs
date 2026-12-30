@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+// SPDX-FileContributor: Martin J.-D. Otis
+// Created: 2026-12-29
+
 // Hidden checks of the TypeScript part: node accept_page.mjs. One line per check. Imports the files of web/ of the current folder.
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';

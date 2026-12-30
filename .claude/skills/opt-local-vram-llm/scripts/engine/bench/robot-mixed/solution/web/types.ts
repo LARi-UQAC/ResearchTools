@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+// SPDX-FileContributor: Martin J.-D. Otis
+// Created: 2026-12-29
+
 /** Data exchanged with the service, and the shapes that the page draws. */
 export type Config = {
   grid: { cols: number; rows: number; cell_size: number };

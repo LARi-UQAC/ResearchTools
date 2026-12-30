@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+// SPDX-FileContributor: Martin J.-D. Otis
+// Created: 2026-12-29
+
 import type { Config, RunState, Sample, Trajectory } from './types.ts';
 
 export type PageState = { trajectory: Trajectory | null; samples: Sample[]; run: RunState; message: string };

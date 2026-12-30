@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-29
+
 """Independent check of a recorded run: recomputes it from the specification and draws the figure of the report.
 
 Usage: check_run.py --config FILE --record FILE --out FOLDER. Exit: 0 right, 1 a check fails, 2 the input cannot be read.

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-29
+
 """Acceptance checks of the robot project in four languages, written from spec.md and the plans, never shown to the models.
 Usage: python accept.py PROJECT_FOLDER     Output: one line per check as soon as it is known, then the score. Exit: 0 all pass.
 Run it through gateway\\sandbox.py with the files of hidden\\ in the project folder: it builds and starts the code of the model."""

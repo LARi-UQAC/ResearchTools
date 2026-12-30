@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+# SPDX-FileContributor: Martin J.-D. Otis
+# Created: 2026-12-29
+
 """Real start of the application in four languages: the three parts are built, the service starts and gives its page and its state. Run in gateway\\sandbox.py, in the project folder. Exit: 0 it starts."""
 import json, os, socket, subprocess, sys, time, urllib.request
 LIMIT_S = 60

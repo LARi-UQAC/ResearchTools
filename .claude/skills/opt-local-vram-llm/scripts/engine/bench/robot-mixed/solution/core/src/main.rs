@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+// SPDX-FileContributor: Martin J.-D. Otis
+// Created: 2026-12-29
+
 //! `robot_core --config FILE --final-time SECONDS`: the trajectory on stdout, or one line on stderr and exit code 2.
 use robot_core::{planner::plan_path, trajectory::build_trajectory, world};
 

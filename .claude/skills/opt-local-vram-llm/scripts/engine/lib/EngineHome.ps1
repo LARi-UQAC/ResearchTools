@@ -36,3 +36,27 @@ function Read-LlmJson {
     if ($text.Contains('%RT_ENGINE_HOME%')) { $text = $text.Replace('%RT_ENGINE_HOME%', (Get-LlmHome).Replace('\', '\\')) }
     $text | ConvertFrom-Json
 }
+
+function Get-LlmPython {
+    <# Purpose: the Python of every script of this folder: the .venv-skills environment of ResearchTools, never the one that is active in the window or first on the PATH.
+       Inputs: none. A full path in the key 'python' of gateway.json wins. Output: full path of the program. Error: 'REFUSED: ...' with the command that builds the environment. #>
+    $key = (Read-LlmJson (Get-LlmPath 'config\gateway.json')).PSObject.Properties['python']; $asked = if ($key) { "$($key.Value)" } else { '' }
+    if ($asked -match '[\\/]') {
+        if (Test-Path -LiteralPath $asked -PathType Leaf) { return $asked }
+        throw "REFUSED: the Python named in config\gateway.json does not exist: $asked"
+    }
+    # engine, scripts, opt-local-vram-llm, skills, .claude, then the repository. ~/.claude/skills may be a link to it, at any of these levels.
+    $folder = $script:LlmRoot; $rest = ''
+    while ($folder) {
+        $link = Get-Item -LiteralPath $folder -Force
+        if ($link.LinkType) { $folder = Join-Path "$(@($link.Target)[0])" $rest; break }
+        $rest = Join-Path $link.Name $rest; $folder = Split-Path -Parent $folder
+    }
+    if (-not $folder) { $folder = $script:LlmRoot }
+    $repo = [IO.Path]::GetFullPath((Join-Path $folder '..\..\..\..\..')).TrimEnd('\'); $owner = Join-Path $repo 'scripts\lib\rt-venv.ps1'
+    if (-not (Test-Path -LiteralPath $owner)) { throw "REFUSED: $owner is missing. These scripts run inside a clone of ResearchTools, which holds their Python" }
+    . $owner
+    $found = Resolve-RtVenvPython -RepoRoot $repo
+    if (-not $found.Python) { throw "REFUSED: $($found.Message)" }
+    $found.Python
+}

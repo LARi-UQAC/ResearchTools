@@ -18,7 +18,7 @@ param([switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\EngineHome.ps1')
 try {
-    $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
+    $python = Get-LlmPython
     $more = @(); if ($DryRun) { $more += '--dry-run' }
     & $python -B (Join-Path $PSScriptRoot 'gateway\writer.py') @more | Out-Host
     exit $LASTEXITCODE

@@ -1,5 +1,4 @@
 {
-  "python": "python",
   "frontPort": 11444,
   "loadTimeoutS": 240,
   "engines": {

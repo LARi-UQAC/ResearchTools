@@ -21,7 +21,7 @@ param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Path, 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\EngineHome.ps1')
 try {
-    $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
+    $python = Get-LlmPython
     $more = @(); if ($Draft) { $more += '--draft', $Draft }; if ($DraftFolder) { $more += '--draft-folder', $DraftFolder.TrimEnd('\') }; if ($DraftSha256) { $more += '--draft-sha256', $DraftSha256 }; if ($DryRun) { $more += '--dry-run' }
     & $python -B (Join-Path $PSScriptRoot 'gateway\convert.py') $Name $Path @more | Out-Host
     exit $LASTEXITCODE

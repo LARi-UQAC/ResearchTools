@@ -175,8 +175,9 @@ box (`python gateway\sandbox.py --install` once per computer), on two processor 
 **Choosing a model for a task** is done in the dashboard ([../rt-observe/SKILL.md](../rt-observe/SKILL.md), "Models
 and roles"), never by an optimizer.
 
-**Python.** The scripts call the `python` of `gateway.json`, which needs `scripts/engine/requirements.txt`. The
-environment `.venv-skills` has it.
+**Python.** The scripts find `.venv-skills` of this clone by themselves (`scripts/lib/rt-venv.ps1`), so no environment
+has to be active and another active one changes nothing. When it is absent they refuse and name the command that builds
+it. A full path in a key `python` of `gateway.json` replaces it (`verify-gateway.ps1`).
 
 **Limits.** No lock is shared by the optimizer, the bench, the kit and the grading: a busy card is refused, nothing
 waits. The resolver only knows the models that Ollama lists: to give a role to a model of the engines, start its set

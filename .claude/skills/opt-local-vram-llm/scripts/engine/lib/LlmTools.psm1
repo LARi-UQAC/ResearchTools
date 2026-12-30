@@ -733,9 +733,9 @@ function Test-LlmCode {
     param([Parameter(Mandatory)]$Coding, [Parameter(Mandatory)]$Task, [AllowEmptyString()][string]$Text)
     $blocks = [regex]::Matches($Text, '(?s)```(?:python|py)?[ \t]*\r?\n(.*?)```')
     if (-not $blocks.Count) { return [pscustomobject]@{ passed = $false; reason = $(if ($Text -match '```') { 'TRUNCATED code block' } else { 'NO CODE BLOCK' }) } }
-    $exe = Get-Command $Coding.program -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $exe = if ($Coding.program -eq 'python') { Get-LlmPython } else { Get-Command $Coding.program -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path }
     if (-not $exe) { throw "Program '$($Coding.program)' of config\coding.json not found." }
-    $i = New-Object Diagnostics.ProcessStartInfo $exe.Path, (Join-LlmArguments @('-I', '-B', (Get-LlmPath 'lib\code_check.py')))
+    $i = New-Object Diagnostics.ProcessStartInfo $exe, (Join-LlmArguments @('-I', '-B', (Get-LlmPath 'lib\code_check.py')))
     $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardInput = $true; $i.RedirectStandardOutput = $true; $i.WorkingDirectory = [IO.Path]::GetTempPath()
     $p = [Diagnostics.Process]::Start($i)
     try {

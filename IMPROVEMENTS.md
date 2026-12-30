@@ -800,6 +800,8 @@ Proof: `.claude/hooks/Test/test_mkdocs_links.py`, 25 tests (20 at first, 5 added
 
 **Licence headers (owner, 2026-12-29):** 46 solutions and checks of the coding bench were exempted with a false reason, that the models receive them. They now carry the header. The table of `license-header.json` came first, in its own pull request, because the CI check reads it from `main`.
 
+**Python of the engine scripts (owner, 2026-12-29):** the first start on the card failed with `No module named 'tokenizers'`, because five scripts used the first `python` of the PATH, here another active environment. They now ask `scripts/lib/rt-venv.ps1` (`Get-LlmPython`). The old test hid it by putting `.venv-skills` on the PATH; `verify-gateway.ps1` now puts a wrong Python first.
+
 **Not verified:** nothing was started on a card. The RTX 8000 was not connected, and the owner does the start check. The evidence of the engines and of the settings comes from the source project.
 
 **Left for another Issue:** a provider key and a proof for the engines in `model_resolver.py`, with the address of each model, one lock of the card shared by all programs, and one profile per task.

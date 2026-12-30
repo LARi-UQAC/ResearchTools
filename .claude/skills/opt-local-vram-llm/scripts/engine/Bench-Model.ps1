@@ -33,7 +33,7 @@ Import-Module (Join-Path $PSScriptRoot 'lib\LlmTools.psm1') -Force
 $before = $env:LLM_GPU; if ($Gpu) { $env:LLM_GPU = $Gpu }   # read by Get-LlmMachine and by gateway\profiles.py
 try {
     $machine = Get-LlmMachine   # first: an unknown card is refused before anything else
-    $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
+    $python = Get-LlmPython
     $program = Join-Path $PSScriptRoot 'gateway\bench.py'
     foreach ($x in $Model, $Engine, $Level) { if ($x -match '[^\w.-]') { Write-Host "REFUSED: '$x' is not a name."; exit 2 } }   # these names go into a command line
     if ($Audit -and ($DryRun -or $Model)) { Write-Host 'REFUSED: -Audit takes no model and no -DryRun.'; exit 2 }

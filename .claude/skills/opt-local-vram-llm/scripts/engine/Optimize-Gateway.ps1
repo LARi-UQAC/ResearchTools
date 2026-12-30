@@ -48,7 +48,7 @@ try {
     } elseif (-not $Model -or $known -notcontains $Model) { Write-Host "Models: $($known -join ', ')`nSets (-Set): $($sets -join ', ')"; exit 2 }
     if ($Campaign -match '[\\/:"&|<>^%\s]') { Write-Host 'REFUSED: a campaign name holds letters, digits, dots and dashes only.'; exit 2 }
     if ($Bench -and -not $Apply) { Write-Host 'REFUSED: -Bench needs -Apply, else the bench would not use the new settings.'; exit 2 }
-    $python = (Get-Command (Read-LlmJson (Get-LlmPath 'config\gateway.json')).python -ErrorAction Stop).Source
+    $python = Get-LlmPython
     $budget = Get-LlmBudget
     $step = $budget.workloads | Where-Object { $_.id -eq $settings.workload }
     if (-not $step) { throw "Workload '$($settings.workload)' of config\tuning.json is not in config\budget.json." }

@@ -30,7 +30,7 @@ foreach ($m in $cfg.sets.$Set.models) {   # no engine named: Strata
     if ($m.engine -and $m.engine -ne 'strata' -and -not $cfg.engines.$($m.engine)) { Write-Host "$($m.name): unknown engine '$($m.engine)'. Known: strata, $($cfg.engines.PSObject.Properties.Name -join ', ')" -ForegroundColor Yellow; exit 2 }
 }
 if (Test-Path -LiteralPath $state) { Write-Host 'Already started. Run .\Stop-Gateway.ps1 first.' -ForegroundColor Yellow; exit 2 }
-$python = (Get-Command $cfg.python -ErrorAction Stop).Source
+try { $python = Get-LlmPython } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow; exit 2 }
 $folder = Join-Path $PSScriptRoot 'gateway'
 New-Item -ItemType Directory -Force -Path $logs, (Split-Path $state) | Out-Null
 $started = @()

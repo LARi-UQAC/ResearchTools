@@ -264,7 +264,7 @@ def audit_logs_ending_in_question(project: pathlib.Path, run_log_text: str = "")
     # How many audit rounds the driver has declared over, in order. The Nth
     # such line closes the Nth audit log.
     finished = len(re.findall(
-        r"audit report grew by|the audit wrote nothing to audit\.md",
+        r"audit report (?:grew by|written)|the audit wrote nothing to audit\.md",
         run_log_text or ""))
     if finished == 0:
         return []

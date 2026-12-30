@@ -229,6 +229,22 @@ class MappingTests(Base):
         self.assertEqual(len(found), 1)
         self.assertIn("zzzunknown", found[0]["detail"])
 
+    def test_a_library_that_pip_does_not_provide_is_named_with_its_reason(self) -> None:
+        self.fx.write_py("alpha", "odd.py", "import zzzunknown\n")
+        self.assertIn("unmapped", kinds(self.fx.findings()))
+        self.fx.notes_data["not_from_pip"] = {"zzzunknown": "sources of a program"}
+        self.fx.save()
+        self.assertNotIn("unmapped", kinds(self.fx.findings()))
+
+    def test_a_requirements_file_in_a_skipped_folder_is_data(self) -> None:
+        folder = self.fx.root / ".claude" / "skills" / "alpha" / "scripts" / "skipped"
+        folder.mkdir(parents=True)
+        (folder / "requirements.txt").write_text("zzz==1.0\n", encoding="utf-8")
+        self.assertIn("unregistered-file", kinds(self.fx.findings()))
+        self.fx.notes_data["skip_dirs"].append("skipped")
+        self.fx.save()
+        self.assertNotIn("unregistered-file", kinds(self.fx.findings()))
+
     def test_identity_name_needs_no_notes_entry(self) -> None:
         self.fx.write_py("alpha", "req.py", "import requests\n")
         self.fx.write_req("alpha", "PyYAML==6.0.3\nrequests==2.34.2\n")

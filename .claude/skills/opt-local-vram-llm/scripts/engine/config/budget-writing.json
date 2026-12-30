@@ -1,0 +1,34 @@
+{
+  "source": "..\\..\\..\\..\\local-model-config.json",
+  "rungs": [
+    16384,
+    24576,
+    32768
+  ],
+  "workloads": {
+    "plan-step": {
+      "inputTokens": [
+        "models/ornith:9b-gpu/retained_num_ctx"
+      ],
+      "inputShare": 0.25,
+      "outputTokens": "models/ornith:9b-gpu/retained_num_ctx",
+      "outputShare": 0.25
+    }
+  },
+  "window": {
+    "keyNames": [
+      "models/ornith:9b-gpu/retained_num_ctx"
+    ]
+  },
+  "provenance": "Role writer (local-writer) and nothing else: no code, no audit. Window: the one of the role, 16,384 tokens, read in ResearchTools (retained_num_ctx, the same as num_ctx in the Ollama file of the model, and the answer of model_resolver.py --window --role writer, 2026-12-28). fixedWindow (owner, 2026-12-28): the window belongs to the role, it is never a setting to try. plan-step: a prompt and a note of one quarter of the window each (rules, code-style.md, 'Size limits'). templates and prompts replace the coding ones.",
+  "fixedWindow": true,
+  "templates": {
+    "plan-step": "Here is a source file of the project.\n\n```cpp\n{corpus}\n```\n\nWrite the Markdown documentation of this file for the developers of the project. Start with its purpose in one paragraph. Then, for every function: what it does, its inputs, its output, its side effects and its error cases. Write no code."
+  },
+  "prompts": [
+    {
+      "id": "explanation",
+      "text": "Explain in three paragraphs the difference between PID control and model predictive control for a robot arm, with their advantages and their limits."
+    }
+  ]
+}

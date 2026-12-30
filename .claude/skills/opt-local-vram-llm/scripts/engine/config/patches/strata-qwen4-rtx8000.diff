@@ -1,0 +1,955 @@
+diff --git a/engine/cmake/strata_gpu_engine.cmake b/engine/cmake/strata_gpu_engine.cmake
+index 699a8c90..246049cd 100644
+--- a/engine/cmake/strata_gpu_engine.cmake
++++ b/engine/cmake/strata_gpu_engine.cmake
+@@ -89,6 +89,8 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
+                           src/kernels/cuda/native_qsa_indexer.cu
+                           src/kernels/cuda/native_qsa_score.cu
+                           src/kernels/cuda/ple.cu
++                          src/kernels/cuda/ple_vram.cu
++                          src/kernels/ple_vram_load.cpp
+                           src/kernels/cuda/kv_q8.cu
+                           src/kernels/cuda/kv_stream.cu
+                           src/kernels/cuda/kv_q4.cu
+@@ -1393,6 +1395,11 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
+     --in "${STRATA_PLE_FIXTURE_DIR}/ple_in.bin" --out "${STRATA_PLE_FIXTURE_DIR}/ple_out.bin"
+     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+   # STRATA_PLE_COMPACT: the raw IQ4_NL rows dequantized on the device against the host decode, bit for bit (synthetic, no model)
++  add_executable(ple_vram_test src/kernels/ple_vram_test.cpp)
++  target_include_directories(ple_vram_test PRIVATE ${_strata_gpu_include_directories})
++  target_link_libraries(ple_vram_test PRIVATE strata_kernels strata_artifact ${_strata_gpu_runtime_target})
++  add_test(NAME ple_vram_test COMMAND ple_vram_test)
++  set_tests_properties(ple_vram_test PROPERTIES SKIP_RETURN_CODE 77)
+   add_executable(ple_iq4nl_dequant_test src/kernels/ple_iq4nl_dequant_test.cpp)
+   target_include_directories(ple_iq4nl_dequant_test PRIVATE ${_strata_gpu_include_directories})
+   target_link_libraries(ple_iq4nl_dequant_test PRIVATE strata_kernels ${_strata_gpu_runtime_target})
+diff --git a/engine/include/strata/kernels/ngram.hpp b/engine/include/strata/kernels/ngram.hpp
+index f25369ef..4fe5a2c1 100644
+--- a/engine/include/strata/kernels/ngram.hpp
++++ b/engine/include/strata/kernels/ngram.hpp
+@@ -182,6 +182,13 @@ struct PleIoOptions {
+     double keepalive_window_s = 60;
+ };
+ 
++/// `--ple-io vram`: the raw table in GPU memory (kernels/ple_vram.hpp loads it and gathers from it).
++struct PleVram {
++    const void* data = nullptr;
++    uint64_t rows = 0;
++    PleFormat format = PleFormat::IQ4_NL;
++};
++
+ /// The PLE table.  Held by pointer-to-impl so this header does not drag `<windows.h>` into every
+ /// translation unit that wants the hash.
+ class PleTable {
+@@ -251,6 +258,15 @@ public:
+     /// "IQ4_NL" or "F8_E4M3" (a GGUF from tools/ple_fp8_pack.py: type I8, strata.ple.format = f8_e4m3).
+     const char* format() const;
+ 
++    PleFormat format_id() const;
++    /// The file and the table's first byte in it, for ple_vram_load.  Direct mode only: empty and 0 otherwise.
++    const std::string& file_path() const;
++    uint64_t file_offset() const;
++    /// `--ple-io vram`: the table's copy on the card, null without one.  With it the decode windows and the prompt path send
++    /// row numbers to the card, and prefetch_rows does nothing.  Set once, before any graph is captured; not owned.
++    void set_vram(const PleVram* v);
++    const PleVram* vram() const;
++
+     /// 16 row indices -> 2560 floats.  The gathered rows are flattened HEAD-SLOWEST: row h's 160 values
+     /// occupy `out[h*160, (h+1)*160)`, which is what `ggml_get_rows` does and what makes the result a plain
+     /// n_embd-wide vector for the block that consumes it.
+diff --git a/engine/include/strata/kernels/ple_vram.hpp b/engine/include/strata/kernels/ple_vram.hpp
+new file mode 100644
+index 00000000..aa6b7524
+--- /dev/null
++++ b/engine/include/strata/kernels/ple_vram.hpp
+@@ -0,0 +1,29 @@
++// include/strata/kernels/ple_vram.hpp - `--ple-io vram`: the whole n-gram (PLE) table in GPU memory.
++//
++// The host still hashes the tokens (ngram_rows), but it hands the GPU sixteen row NUMBERS a token instead of the decoded
++// rows: 64 bytes instead of 4 * n_embd, and no SSD or RAM read on the token path.  The gather below reads the raw rows
++// from the table on the card and decodes them, bitwise as PleTable::gather_batch does on the host.
++#pragma once
++
++#include "strata/kernels/ngram.hpp"
++
++#include <cstdint>
++#include <string>
++
++namespace strata::kernels {
++
++/// Whether ple_vram_gather decodes this format (Q5_0, Q8_0 and IQ4_NL).
++bool ple_vram_supported(PleFormat f);
++
++/// Reads `t`'s table from its file into one new allocation on the current device, through a few small pinned buffers and
++/// without the OS file cache on Windows: the table is never held in RAM.  Refuses (false, `err` says why, nothing kept)
++/// when the format is not supported, when less than the table plus `keep_free` bytes is free, or when a read fails.
++/// On success `out` describes the table; the caller owns `out.data` (ple_vram_free).
++bool ple_vram_load(const PleTable& t, uint64_t keep_free, PleVram& out, std::string& err);
++void ple_vram_free(PleVram& v);
++
++/// `n_rows` rows, numbered by `rows` (device memory, or host memory mapped for the device), to PLE_HEAD_DIM floats each.
++/// A row past the table is +0.0f.  On `stream`, allocation-free and capture-safe.
++void ple_vram_gather(const PleVram& v, const uint32_t* rows, int64_t n_rows, float* out, void* stream);
++
++}  // namespace strata::kernels
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index 100fc56f..4e55675e 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -155,6 +155,7 @@ bool batch_wide_commit_groups_enabled() {
+ #include "strata/kernels/ngram.hpp"
+ #include "strata/kernels/pdl.hpp"
+ #include "strata/kernels/ple.hpp"
++#include "strata/kernels/ple_vram.hpp"
+ #include "strata/kernels/kv_stream.hpp"
+ #include "strata/kernels/qsa.hpp"
+ #include "strata/kernels/qsa_decode_attn.hpp"
+@@ -504,6 +505,14 @@ struct Bump {
+ // #649 (HIP, opt-in A/Bs for the gfx1030 verify timeouts; CUDA never reads them)
+ //   STRATA_VERIFY_COHERENT=1  the handshake words and rows in explicitly coherent (fine-grained) host memory
+ //   STRATA_DOORBELL_STORE=1   the GPU stores each step's ring instead of read-modify-writing it over PCIe
++/// The window's PLE rows into the mapped staging `h`: the decoded rows, or with --ple-io vram their numbers, which layer 1's
++/// ple_vram_gather reads.
++bool ple_rows_to_host(strata::kernels::PleTable& t, const uint32_t* rows, size_t n_tokens, float* h, std::string& err) {
++    if (t.vram() == nullptr) return t.gather_batch(rows, n_tokens, h, err);
++    std::memcpy(h, rows, n_tokens * (size_t) strata::kernels::PLE_N_HEADS * sizeof(uint32_t));
++    return true;
++}
++
+ bool env_on(const char* name) {
+     const char* e = std::getenv(name);
+     return e != nullptr && e[0] != 0 && e[0] != '0';
+@@ -2771,7 +2780,10 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+ #endif
+             if (grp == 0) {
+                 if (ar_on()) wait_flag_ge(m_flag_, 1, cs);
+-                copy_from_mapped(ple_, m_ple_, (int64_t) T * N, cs);
++                if (const PleVram* pv = ss.ple.table->vram(); pv != nullptr)
++                    ple_vram_gather(*pv, (const uint32_t*) m_ple_, (int64_t) T * PLE_N_HEADS, ple_, cs);
++                else
++                    copy_from_mapped(ple_, m_ple_, (int64_t) T * N, cs);
+                 if (!batch_rec_ && !self_commit) copy_from_mapped(hist_snap_ + (size_t) max_t_ * HS, ss.ple.hist, HS, cs);   // drop_window
+             }
+             float* normalized = (float*) ((uint8_t*) ss.ple.scratch + ple_block_scratch_bytes());
+@@ -6825,7 +6837,7 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+     if (!pre && ar_on() && !test_stall && (early_ple_flag_mode() == 1 || (early_ple_flag_mode() == 2 && !graph_launched))) {
+         if (do_ple) {
+             const Clock::time_point tp = Clock::now();
+-            if (!ss.ple.table->gather_batch(ple_rows, (size_t) T, h_ple_, err)) return false;
++            if (!ple_rows_to_host(*ss.ple.table, ple_rows, (size_t) T, h_ple_, err)) return false;
+             std::atomic_thread_fence(std::memory_order_seq_cst);
+             strata_store_fence();
+             ms_host += ms_since(tp);
+@@ -6834,7 +6846,7 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+         flag_raised = true;
+     } else if (!pre && (peer_autonomous_ || dev_pcie_run || layer_ar_ple) && do_ple) {
+         const Clock::time_point tp = Clock::now();
+-        if (!ss.ple.table->gather_batch(ple_rows, (size_t) T, h_ple_, err)) return false;
++        if (!ple_rows_to_host(*ss.ple.table, ple_rows, (size_t) T, h_ple_, err)) return false;
+         std::atomic_thread_fence(std::memory_order_seq_cst);
+         strata_store_fence();
+         ms_host += ms_since(tp);
+@@ -6982,7 +6994,7 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+             // up before the launch (early_ple_flag_mode)
+         } else if (do_ple) {
+             const Clock::time_point tp = Clock::now();
+-            if (!ss.ple.table->gather_batch(ple_rows, (size_t) T, h_ple_, err)) {
++            if (!ple_rows_to_host(*ss.ple.table, ple_rows, (size_t) T, h_ple_, err)) {
+                 (void) release_gpu_waits(5000);
+                 return false;
+             }
+@@ -7135,7 +7147,7 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+         // MtpDrafter::draft and Layer 0's attention + router + expert execution!
+         if (k == 0 && do_ple && !dev_pcie_run && !layer_ar_ple) {
+             const Clock::time_point tp = Clock::now();
+-            if (!ss.ple.table->gather_batch(ple_rows, (size_t) T, h_ple_, err)) return false;
++            if (!ple_rows_to_host(*ss.ple.table, ple_rows, (size_t) T, h_ple_, err)) return false;
+             std::atomic_thread_fence(std::memory_order_seq_cst);
+             strata_store_fence();
+             ms_host += ms_since(tp);
+@@ -9310,7 +9322,7 @@ bool Verifier::stage_batch(const int* rows, int S, int hbase, const int32_t* tok
+             (peer_ == nullptr || !peer_->valid()) && !peer_autonomous_ && early_ple_flag_mode() == 0) {
+             batch_ple_rows_.assign(ple_rows, ple_rows + (size_t) S * PLE_N_HEADS);
+             batch_ple_pending_ = true;
+-        } else if (!ss_->ple.table->gather_batch(ple_rows, (size_t) S, h_ple_, err)) return false;
++        } else if (!ple_rows_to_host(*ss_->ple.table, ple_rows, (size_t) S, h_ple_, err)) return false;
+     }
+     // Each slot owns a contiguous group. The default commit keeps all its rows; speculative
+     // decoding may change the prefix length after comparing the draft with these picks.
+@@ -9441,7 +9453,7 @@ bool Verifier::run_slot_rows(const int* rows, int S, const int32_t* tokens, cons
+                 const Clock::time_point tp = Clock::now();
+                 bool ok = false;
+                 try {
+-                    ok = ss_->ple.table->gather_batch(batch_ple_rows_.data(), (size_t) S, h_ple_, err);
++                    ok = ple_rows_to_host(*ss_->ple.table, batch_ple_rows_.data(), (size_t) S, h_ple_, err);
+                 } catch (const std::exception& e) {
+                     err = std::string("verify batch: PLE gather: ") + e.what();
+                 } catch (...) {
+@@ -10375,7 +10387,7 @@ bool Verifier::pl_launch(int T, const int32_t* tokens, int64_t pos0, std::string
+     strata::dispatch::Stats::get().graph_launch(T, ar ? 0 : 1);
+     const bool pl_pre_ple = strata::core::layer_ar_pre_gather_ple(layer_ar_, ar, fl_ple_);
+     if ((peer_autonomous_ || pl_pre_ple) && fl_ple_) {
+-        if (!ss.ple.table->gather_batch(pl_ple_rows_.data(), (size_t) T, h_ple_, err)) return false;
++        if (!ple_rows_to_host(*ss.ple.table, pl_ple_rows_.data(), (size_t) T, h_ple_, err)) return false;
+         std::atomic_thread_fence(std::memory_order_seq_cst);
+         strata_store_fence();
+         fl_ple_ = false;
+@@ -10424,7 +10436,7 @@ int Verifier::service(PoolMultiFn pool, void* user, std::string& err) {
+     auto gather_ple = [&]() -> bool {
+         if (!fl_ple_) return true;
+         const Clock::time_point tp = Clock::now();
+-        if (!ss.ple.table->gather_batch(pl_ple_rows_.data(), (size_t) T, h_ple_, err)) return false;
++        if (!ple_rows_to_host(*ss.ple.table, pl_ple_rows_.data(), (size_t) T, h_ple_, err)) return false;
+         std::atomic_thread_fence(std::memory_order_seq_cst);
+         strata_store_fence();
+         ms_host += ms_since(tp);
+diff --git a/engine/src/kernels/cuda/ple_vram.cu b/engine/src/kernels/cuda/ple_vram.cu
+new file mode 100644
+index 00000000..f88b1ad7
+--- /dev/null
++++ b/engine/src/kernels/cuda/ple_vram.cu
+@@ -0,0 +1,67 @@
++// src/kernels/cuda/ple_vram.cu - the gather of `--ple-io vram` (include/strata/kernels/ple_vram.hpp).
++#include "strata/kernels/ple_vram.hpp"
++
++#include <cuda_fp16.h>
++#include <cuda_runtime.h>
++
++#include <stdexcept>
++
++namespace strata::kernels {
++namespace {
++__constant__ int8_t kVramIq4Nl[16] = {-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113};
++
++__device__ __forceinline__ float half_at(const uint8_t* p) {
++    return __half2float(__ushort_as_half((unsigned short) (p[0] | (p[1] << 8))));
++}
++
++/// Element j (0..31) of one 32-value block: the arithmetic of strata/artifact/dequant.hpp.
++template <PleFormat F>
++__device__ __forceinline__ float block_value(const uint8_t* blk, int j) {
++    const float d = half_at(blk);
++    if constexpr (F == PleFormat::Q5_0) {
++        const int low = blk[6 + (j & 15)];
++        const int high_bit = (blk[2 + (j >> 3)] >> (j & 7)) & 1;
++        return (float) (((j < 16 ? (low & 15) : (low >> 4)) | (high_bit << 4)) - 16) * d;
++    } else if constexpr (F == PleFormat::Q8_0) {
++        return (float) (int8_t) blk[2 + j] * d;
++    } else {
++        const int q = blk[2 + (j & 15)];
++        return d * (float) kVramIq4Nl[j < 16 ? (q & 15) : (q >> 4)];
++    }
++}
++
++// One block a row, one thread a value.  Thread 0 alone reads the row number: `rows` may be host memory, where every
++// read is a trip over the bus.
++template <PleFormat F, int kBlockBytes>
++__global__ void vram_gather_kernel(const uint8_t* __restrict__ table, uint64_t table_rows, const uint32_t* __restrict__ rows,
++                                   float* __restrict__ out) {
++    __shared__ uint32_t row;
++    if (threadIdx.x == 0) row = rows[blockIdx.x];
++    __syncthreads();
++    const int e = (int) threadIdx.x;
++    float v = 0.0f;
++    if ((uint64_t) row < table_rows)
++        v = block_value<F>(table + (uint64_t) row * (uint64_t) (PLE_HEAD_DIM / 32 * kBlockBytes) + (e >> 5) * kBlockBytes, e & 31);
++    out[(size_t) blockIdx.x * PLE_HEAD_DIM + e] = v;
++}
++
++template <PleFormat F, int kBlockBytes>
++void launch(const PleVram& v, const uint32_t* rows, int64_t n, float* out, cudaStream_t st) {
++    vram_gather_kernel<F, kBlockBytes><<<(unsigned) n, PLE_HEAD_DIM, 0, st>>>((const uint8_t*) v.data, v.rows, rows, out);
++}
++}  // namespace
++
++bool ple_vram_supported(PleFormat f) { return f == PleFormat::Q5_0 || f == PleFormat::Q8_0 || f == PleFormat::IQ4_NL; }
++
++void ple_vram_gather(const PleVram& v, const uint32_t* rows, int64_t n_rows, float* out, void* stream) {
++    if (n_rows <= 0) return;
++    const cudaStream_t st = (cudaStream_t) stream;
++    switch (v.format) {
++        case PleFormat::Q5_0: launch<PleFormat::Q5_0, 22>(v, rows, n_rows, out, st); return;
++        case PleFormat::Q8_0: launch<PleFormat::Q8_0, 34>(v, rows, n_rows, out, st); return;
++        case PleFormat::IQ4_NL: launch<PleFormat::IQ4_NL, 18>(v, rows, n_rows, out, st); return;
++        default: throw std::invalid_argument("ple_vram_gather: unsupported table format");
++    }
++}
++
++}  // namespace strata::kernels
+diff --git a/engine/src/kernels/ngram.cpp b/engine/src/kernels/ngram.cpp
+index 5a7a0173..29ceadb4 100644
+--- a/engine/src/kernels/ngram.cpp
++++ b/engine/src/kernels/ngram.cpp
+@@ -398,6 +398,7 @@ struct PleTable::Impl {
+     uint32_t prefetch_keys[kMaxPrefetch][PLE_N_HEADS] = {};
+     uint8_t prefetch_raw[kMaxPrefetch][PLE_N_HEADS * PLE_ROW_BYTES_MAX] = {};
+     float scale = 1.0f;               // the FP8 table's one scale
++    const PleVram* vram = nullptr;    // --ple-io vram: the copy on the card (not owned)
+     uint32_t rb = PLE_ROW_BYTES;      // bytes per row
+     void decode(const uint8_t* row, float* out160) const { fmt->dequant(row, scale, out160); }
+     // STRATA_PLE_CHECK=1 (a diagnostic for #3602, off by default): the file and the table's offset, to re-read a row whose decoded
+@@ -713,6 +714,7 @@ void PleTable::wait_prefetches() {
+ }
+ 
+ void PleTable::prefetch_rows(const uint32_t* rows16) {
++    if (impl_->vram != nullptr) return;
+     std::lock_guard<std::recursive_mutex> lk(impl_->mu);
+     if (impl_->mode == PleIo::Direct && impl_->reader.is_open()) {
+         for (size_t i = 0; i < impl_->n_prefetch; ++i)
+@@ -791,6 +793,11 @@ bool PleTable::unlock() {
+     return true;
+ }
+ const char* PleTable::format() const { return impl_->fmt->name; }
++PleFormat PleTable::format_id() const { return impl_->fmt->id; }
++const std::string& PleTable::file_path() const { return impl_->path; }
++uint64_t PleTable::file_offset() const { return impl_->table_offset; }
++void PleTable::set_vram(const PleVram* v) { impl_->vram = v; }
++const PleVram* PleTable::vram() const { return impl_->vram; }
+ PleIo PleTable::mode() const { return impl_->mode; }
+ uint64_t PleTable::rows() const { return impl_->n_rows; }
+ uint64_t PleTable::table_bytes() const { return impl_->n_rows * (uint64_t) impl_->rb; }
+diff --git a/engine/src/kernels/ple_vram_load.cpp b/engine/src/kernels/ple_vram_load.cpp
+new file mode 100644
+index 00000000..c88a074c
+--- /dev/null
++++ b/engine/src/kernels/ple_vram_load.cpp
+@@ -0,0 +1,176 @@
++// src/kernels/ple_vram_load.cpp - the loader of `--ple-io vram` (include/strata/kernels/ple_vram.hpp).
++#include "strata/kernels/ple_vram.hpp"
++
++#include <cuda_runtime.h>
++
++#include <algorithm>
++#include <cstdio>
++#include <filesystem>
++#if defined(_WIN32)
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#else
++#include <fcntl.h>
++#include <unistd.h>
++#endif
++
++namespace strata::kernels {
++namespace {
++constexpr uint64_t kPage = 4096;                 // the unbuffered reads' alignment, offset and size
++constexpr size_t kSlotBytes = (size_t) 16 << 20;  // one read
++constexpr int kSlots = 4;                         // reads and uploads overlap; 64 MiB of pinned memory during the load only
++
++/// The table's file, read at page-aligned offsets without filling the file cache.
++class TableFile {
++public:
++    explicit TableFile(const std::string& path) {
++#if defined(_WIN32)
++        h_ = CreateFileW(std::filesystem::u8path(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
++                         FILE_FLAG_NO_BUFFERING, nullptr);
++#else
++        fd_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
++#endif
++    }
++    ~TableFile() {
++#if defined(_WIN32)
++        if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
++#else
++        if (fd_ >= 0) ::close(fd_);
++#endif
++    }
++    TableFile(const TableFile&) = delete;
++    TableFile& operator=(const TableFile&) = delete;
++    bool is_open() const {
++#if defined(_WIN32)
++        return h_ != INVALID_HANDLE_VALUE;
++#else
++        return fd_ >= 0;
++#endif
++    }
++    /// Bytes read at `at` (short only at the end of the file), 0 on failure.
++    size_t read(uint64_t at, void* buf, size_t n) const {
++#if defined(_WIN32)
++        OVERLAPPED ov{};
++        ov.Offset = (DWORD) (at & 0xffffffffu);
++        ov.OffsetHigh = (DWORD) (at >> 32);
++        DWORD got = 0;
++        return ReadFile(h_, buf, (DWORD) n, &got, &ov) ? (size_t) got : 0;
++#else
++        size_t done = 0;
++        while (done < n) {
++            const ssize_t r = ::pread(fd_, (char*) buf + done, n - done, (off_t) (at + done));
++            if (r <= 0) break;
++            done += (size_t) r;
++        }
++#if defined(POSIX_FADV_DONTNEED)
++        (void) ::posix_fadvise(fd_, (off_t) at, (off_t) done, POSIX_FADV_DONTNEED);
++#endif
++        return done;
++#endif
++    }
++
++private:
++#if defined(_WIN32)
++    HANDLE h_ = INVALID_HANDLE_VALUE;
++#else
++    int fd_ = -1;
++#endif
++};
++
++/// The upload ring, released on every way out.
++struct Ring {
++    cudaStream_t stream = nullptr;
++    void* buf[kSlots] = {};
++    cudaEvent_t done[kSlots] = {};
++    cudaError_t init() {
++        cudaError_t e = cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking);
++        for (int i = 0; i < kSlots && e == cudaSuccess; ++i) {
++            e = cudaHostAlloc(&buf[i], kSlotBytes, cudaHostAllocDefault);
++            if (e == cudaSuccess) e = cudaEventCreateWithFlags(&done[i], cudaEventDisableTiming);
++        }
++        return e;
++    }
++    ~Ring() {
++        if (stream != nullptr) (void) cudaStreamSynchronize(stream);
++        for (int i = 0; i < kSlots; ++i) {
++            if (done[i] != nullptr) (void) cudaEventDestroy(done[i]);
++            if (buf[i] != nullptr) (void) cudaFreeHost(buf[i]);
++        }
++        if (stream != nullptr) (void) cudaStreamDestroy(stream);
++    }
++};
++
++std::string gib(uint64_t b) {
++    char s[32];
++    std::snprintf(s, sizeof s, "%.2f GiB", (double) b / 1073741824.0);
++    return s;
++}
++}  // namespace
++
++bool ple_vram_load(const PleTable& t, uint64_t keep_free, PleVram& out, std::string& err) {
++    if (!t.is_open()) { err = "--ple-io vram: the PLE table is not open"; return false; }
++    if (!ple_vram_supported(t.format_id())) {
++        err = std::string("--ple-io vram: a ") + t.format() + " table is not supported (Q5_0, Q8_0 and IQ4_NL are)";
++        return false;
++    }
++    const uint64_t bytes = t.table_bytes(), base = t.file_offset();
++    size_t free_b = 0, total_b = 0;
++    if (const cudaError_t e = cudaMemGetInfo(&free_b, &total_b); e != cudaSuccess) {
++        err = std::string("--ple-io vram: ") + cudaGetErrorString(e);
++        return false;
++    }
++    // checked before the allocation: Windows would place what does not fit in shared system memory instead of failing
++    if (free_b < bytes || free_b - bytes < keep_free) {
++        err = "--ple-io vram: the PLE table needs " + gib(bytes) + " and " + gib(keep_free) +
++              " must stay free, but the card has " + gib(free_b) + " free; use --ple-io direct or ram";
++        return false;
++    }
++    const TableFile file(t.file_path());
++    if (!file.is_open()) { err = "--ple-io vram: cannot open " + t.file_path(); return false; }
++    void* dev = nullptr;
++    if (const cudaError_t e = cudaMalloc(&dev, (size_t) bytes); e != cudaSuccess) {
++        err = "--ple-io vram: " + gib(bytes) + " of GPU memory: " + cudaGetErrorString(e);
++        return false;
++    }
++    cudaError_t ce = cudaSuccess;
++    bool read_ok = true;
++    {
++        Ring ring;
++        ce = ring.init();
++        int slot = 0;
++        for (uint64_t at = 0; at < bytes && ce == cudaSuccess && read_ok; slot = (slot + 1) % kSlots) {
++            ce = cudaEventSynchronize(ring.done[slot]);   // returns at once for an event never recorded
++            if (ce != cudaSuccess) break;
++            const uint64_t start = (base + at) / kPage * kPage;
++            const size_t lead = (size_t) (base + at - start);
++            const uint64_t want = std::min<uint64_t>(kSlotBytes, (lead + (bytes - at) + kPage - 1) / kPage * kPage);
++            const size_t got = file.read(start, ring.buf[slot], (size_t) want);
++            if (got <= lead) { read_ok = false; break; }
++            const size_t n = (size_t) std::min<uint64_t>(got - lead, bytes - at);
++            ce = cudaMemcpyAsync((uint8_t*) dev + at, (const uint8_t*) ring.buf[slot] + lead, n, cudaMemcpyHostToDevice, ring.stream);
++            if (ce == cudaSuccess) ce = cudaEventRecord(ring.done[slot], ring.stream);
++            // a short read ends off a page: read that page again rather than ask for an unaligned offset
++            at += n;
++        }
++        if (ce == cudaSuccess && ring.stream != nullptr) ce = cudaStreamSynchronize(ring.stream);
++    }
++    if (ce != cudaSuccess || !read_ok) {
++        (void) cudaFree(dev);
++        err = std::string("--ple-io vram: loading the PLE table: ") +
++              (read_ok ? cudaGetErrorString(ce) : ("reading " + t.file_path() + " failed").c_str());
++        return false;
++    }
++    out.data = dev;
++    out.rows = t.rows();
++    out.format = t.format_id();
++    return true;
++}
++
++void ple_vram_free(PleVram& v) {
++    if (v.data != nullptr) (void) cudaFree(const_cast<void*>(v.data));
++    v = PleVram{};
++}
++
++}  // namespace strata::kernels
+diff --git a/engine/src/kernels/ple_vram_test.cpp b/engine/src/kernels/ple_vram_test.cpp
+new file mode 100644
+index 00000000..ec3828d2
+--- /dev/null
++++ b/engine/src/kernels/ple_vram_test.cpp
+@@ -0,0 +1,133 @@
++// src/kernels/ple_vram_test.cpp - `--ple-io vram` (kernels/ple_vram.hpp) against PleTable::gather_batch, bit for bit, on
++// small synthetic GGUF tables.  No model.  For Q5_0, Q8_0 and IQ4_NL:
++//
++//   - the table's loader (its data starts off a page boundary) followed by the gather, row numbers in device memory and in
++//     mapped host memory, with the first row, the last row and two rows past the table (+0.0f);
++//   - refusals: more memory asked to stay free than the card has, a table that is not open, a format without a decoder.
++// Exit 77 without a CUDA device.
++#include "strata/kernels/ple_vram.hpp"
++
++#include <cuda_runtime.h>
++
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <random>
++#include <string>
++#include <vector>
++
++namespace {
++using namespace strata::kernels;
++
++int failures = 0;
++void check(bool ok, const std::string& what) {
++    std::printf("  %-72s %s\n", what.c_str(), ok ? "ok" : "*** FAILED ***");
++    if (!ok) ++failures;
++}
++
++template <class T> void put(std::string& s, T v) { s.append((const char*) &v, sizeof v); }
++
++/// A GGUF v3 file with the one tensor PleTable opens, random codes and small positive fp16 scales.
++void write_table(const std::string& path, uint32_t ggml_type, uint32_t row_bytes, uint32_t block_bytes, uint64_t rows) {
++    std::string h = "GGUF";
++    put<uint32_t>(h, 3);
++    put<uint64_t>(h, 1);   // tensors
++    put<uint64_t>(h, 0);   // metadata
++    const std::string name = "per_layer_token_embd.weight";
++    put<uint64_t>(h, name.size());
++    h += name;
++    put<uint32_t>(h, 2);
++    put<uint64_t>(h, (uint64_t) PLE_HEAD_DIM);
++    put<uint64_t>(h, rows);
++    put<uint32_t>(h, ggml_type);
++    put<uint64_t>(h, 0);
++    h.resize((h.size() + 31) / 32 * 32);
++    std::mt19937 rng(7);
++    std::vector<uint8_t> data((size_t) rows * row_bytes);
++    for (uint8_t& b : data) b = (uint8_t) rng();
++    for (size_t at = 0; at < data.size(); at += block_bytes) {
++        const uint16_t scale = (uint16_t) (0x2000 + rng() % 0x1800);
++        std::memcpy(&data[at], &scale, 2);
++    }
++    std::ofstream f(path, std::ios::binary);
++    f.write(h.data(), (std::streamsize) h.size());
++    f.write((const char*) data.data(), (std::streamsize) data.size());
++}
++
++void run(const char* name, uint32_t ggml_type, uint32_t block_bytes) {
++    const uint64_t rows = 400003;   // 28 MB and more: several reads of the loader
++    const std::string path = (std::filesystem::temp_directory_path() / (std::string("strata_ple_vram_test_") + name + ".gguf")).string();
++    write_table(path, ggml_type, PLE_HEAD_DIM / 32 * block_bytes, block_bytes, rows);
++    std::string err;
++    {
++        PleTable t;
++        PleVram v;
++        if (!t.open(path, err)) { check(false, std::string(name) + " open: " + err); return; }
++        check(!ple_vram_load(t, UINT64_MAX / 2, v, err) && v.data == nullptr && !err.empty(), std::string(name) + " refused when the card has not enough free");
++        const bool loaded = ple_vram_load(t, 0, v, err);
++        check(loaded, std::string(name) + " loaded " + (loaded ? "" : err));
++        if (loaded) {
++            const size_t tokens = 33, n = tokens * PLE_N_HEADS, floats = n * PLE_HEAD_DIM;
++            std::mt19937 rng(11);
++            std::vector<uint32_t> idx(n);
++            for (uint32_t& r : idx) r = (uint32_t) (rng() % rows);
++            idx[0] = 0;
++            idx[1] = (uint32_t) rows - 1;
++            idx[2] = (uint32_t) rows;
++            idx[n - 1] = UINT32_MAX;
++            std::vector<float> want(floats), got(floats);
++            check(t.gather_batch(idx.data(), tokens, want.data(), err), std::string(name) + " host gather");
++            float* out = nullptr;
++            uint32_t *dev = nullptr, *host = nullptr, *mapped = nullptr;
++            const bool mem = cudaMalloc((void**) &out, floats * 4) == cudaSuccess && cudaMalloc((void**) &dev, n * 4) == cudaSuccess &&
++                             cudaHostAlloc((void**) &host, n * 4, cudaHostAllocMapped) == cudaSuccess &&
++                             cudaHostGetDevicePointer((void**) &mapped, host, 0) == cudaSuccess &&
++                             cudaMemcpy(dev, idx.data(), n * 4, cudaMemcpyHostToDevice) == cudaSuccess;
++            check(mem, std::string(name) + " buffers");
++            if (mem) {
++                std::memcpy(host, idx.data(), n * 4);
++                for (const uint32_t* src : {(const uint32_t*) dev, (const uint32_t*) mapped}) {
++                    cudaMemset(out, 0xff, floats * 4);
++                    ple_vram_gather(v, src, (int64_t) n, out, nullptr);
++                    const bool ran = cudaMemcpy(got.data(), out, floats * 4, cudaMemcpyDeviceToHost) == cudaSuccess;
++                    // A row past the table is +0.0f on the card (ngram.hpp).  The host's direct reads decode a zeroed block
++                    // instead, which is -0.0f in Q5_0 and IQ4_NL: there the host only has to be zero.
++                    size_t bad = 0;
++                    for (size_t i = 0; i < floats; ++i) {
++                        const uint32_t r = idx[i / PLE_HEAD_DIM];
++                        const float plus_zero = 0.0f;
++                        const bool same = r < rows ? std::memcmp(&got[i], &want[i], 4) == 0
++                                                   : std::memcmp(&got[i], &plus_zero, 4) == 0 && want[i] == 0.0f;
++                        if (!same && bad++ < 4) std::printf("    row %u, value %zu: card %a, host %a\n", r, i % PLE_HEAD_DIM, got[i], want[i]);
++                    }
++                    check(ran && bad == 0, std::string(name) + " gather, row numbers in " + (src == dev ? "device" : "mapped host") + " memory");
++                }
++            }
++            cudaFree(out);
++            cudaFree(dev);
++            cudaFreeHost(host);
++        }
++        ple_vram_free(v);
++        check(v.data == nullptr, std::string(name) + " freed");
++    }
++    std::error_code ec;
++    std::filesystem::remove(path, ec);
++}
++}  // namespace
++
++int main() {
++    int n = 0;
++    if (cudaGetDeviceCount(&n) != cudaSuccess || n == 0) { std::printf("no CUDA device\n"); return 77; }
++    run("Q5_0", 6, 22);
++    run("Q8_0", 8, 34);
++    run("IQ4_NL", 20, 18);
++    PleTable closed;
++    PleVram v;
++    std::string err;
++    check(!ple_vram_load(closed, 0, v, err) && !err.empty(), "a table that is not open is refused");
++    check(!ple_vram_supported(PleFormat::BF16) && !ple_vram_supported(PleFormat::NGQ2), "BF16 and NGQ2 are not supported");
++    std::printf("%s\n", failures ? "ple_vram_test: FAILED" : "ple_vram_test: all passed");
++    return failures ? 1 : 0;
++}
+diff --git a/engine/src/prefill/moe_fused_iq.cu b/engine/src/prefill/moe_fused_iq.cu
+index 5553adf4..01d9aff9 100644
+--- a/engine/src/prefill/moe_fused_iq.cu
++++ b/engine/src/prefill/moe_fused_iq.cu
+@@ -3278,6 +3278,10 @@ const DevInfo& dev_info() {
+                         d.occ_kqd5 = o5;
+                         d.occ_kqd6 = o6;
+                     }
++                    // STRATA_PF_FUSED_SM75_Q4KD=1 (opt-in, Turing only): the Q4_K down behind a Q4_K / Q5_K gate/up too (half the layers of a Q4_K_M pack, else on the int8 dp4a kernels). Its minimum
++                    // reads the code sums the K-quant gate/up epilogue stores, as the Q5_K down does. Its own occupancy.  Author: Martin J.-D. Otis, 2026-12-27. Co-author: Claude.
++                    const char* q4kdv = std::getenv("STRATA_PF_FUSED_SM75_Q4KD");
++                    if (int o7 = 1 << 20; kqd_on && q4kdv != nullptr && q4kdv[0] == '1' && setup_ww<T_Q4_K, false, 2>(o7)) { d.kqd4 = true; d.occ_kqd4 = o7; }
+                 }
+                 if (int o5 = 1 << 20; setup_ww<T_Q8_0, false, 2>(o5)) { d.kq8 = true; d.occ_kq8 = o5; }
+             }
+@@ -3735,7 +3739,7 @@ bool d_covered_on(int t, const DevInfo& d) {
+ // kKqDownGeo: the Q5_K / Q6_K downs behind a Q4_K / Q5_K gate/up, and the Q6_K down behind a Q6_K gate/up, when STRATA_PF_FUSED_KQD set them up - d.kqd)
+ bool t75_pair_ok(const DevInfo& d, int gu_type, int d_type) {
+     if (gu_type == T_Q2_0) return d_type == T_Q2_0;
+-    if (gu_type == T_Q4_K || gu_type == T_Q5_K) return d.kq && (d_type == T_Q5_1 || (d_type == T_Q8_0 && d.kq8) || ((d_type == T_Q5_K || d_type == T_Q6_K) && d.kqd));
++    if (gu_type == T_Q4_K || gu_type == T_Q5_K) return d.kq && (d_type == T_Q5_1 || (d_type == T_Q8_0 && d.kq8) || ((d_type == T_Q5_K || d_type == T_Q6_K) && d.kqd) || (kKqDownGeo && d_type == T_Q4_K && d.kqd4));
+     if (gu_type == T_Q6_K) return d.q6k && (d_type == T_Q8_0 || (d_type == T_Q6_K && d.kqd));
+     if (gu_type == T_Q8_0) return d.q8gu && d_type == T_Q8_0;
+     if (t75_bit(gu_type, true) == 0 || (d.t75_set & t75_bit(gu_type, true)) == 0) return false;
+@@ -4214,6 +4218,10 @@ bool native_supported(int gu_type, int d_type) {
+             const DevInfo& d = dev_info();
+             return d.ok && d.kq && d.kqd && (!d.t75 || d.kqd) && d.occ_nt <= 0 && !d.ws;
+         }
++        if ((gu_type == T_Q4_K || gu_type == T_Q5_K) && d_type == T_Q4_K) {   // Q4_K_M packs on Turing (STRATA_PF_FUSED_SM75_Q4KD=1); every other card: unchanged
++            const DevInfo& d = dev_info();
++            return d.t75 && d.ok && d.kq && d.kqd4 && d.occ_nt <= 0 && !d.ws;
++        }
+         if (gu_type == T_IQ4_XS && d_type == T_Q4_K) {   // UD-IQ4_XS: the i-quant gate/up writes the code sums the Q4_K down's minimum reads (kKqDownGeo, above); the card class is the K-quant set's (d.kq)
+             const DevInfo& d = dev_info();
+             return d.ok && d.kq && d.kqd4 && !d.t75 && d.occ_nt <= 0 && !d.ws;
+@@ -4533,7 +4541,7 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
+ #endif
+ #if !defined(__HIPCC__)
+     // (d_covered_on says nothing for a K-quant down by itself: behind an i-quant gate/up it has no code sums to read, native_supported only takes it behind Q4_K / Q5_K)
+-    const bool kqd_pair = kKqDownGeo && d.kqd && ((g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) && (g.d_type == T_Q5_K || g.d_type == T_Q6_K) || (g.gu_type == T_Q6_K && g.d_type == T_Q6_K && d.q6k) || (g.gu_type == T_IQ4_XS && g.d_type == T_Q4_K && d.kqd4));
++    const bool kqd_pair = kKqDownGeo && d.kqd && ((d.t75 && d.kqd4 && (g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) && g.d_type == T_Q4_K) || (g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) && (g.d_type == T_Q5_K || g.d_type == T_Q6_K) || (g.gu_type == T_Q6_K && g.d_type == T_Q6_K && d.q6k) || (g.gu_type == T_IQ4_XS && g.d_type == T_Q4_K && d.kqd4));
+ #else
+     constexpr bool kqd_pair = false;
+ #endif
+@@ -4962,7 +4970,7 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
+     if (g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) {   // STRATA_PF_FUSED_KQ=1 (gu_covered / d_covered_on checked d.kq above); their own occupancy
+         const unsigned k_gu = (unsigned) std::min<int64_t>(tiles * (GU_ROWS_N / weight_rows(ww)), (int64_t) d.sms * d.occ_kq);
+         const unsigned k_d = (unsigned) std::min<int64_t>(tiles * (D_ROWS_N / weight_rows(ww)), (int64_t) d.sms * d.occ_kq);
+-        const bool kqd_down = kKqDownGeo && d.kqd && (g.d_type == T_Q5_K || g.d_type == T_Q6_K);   // the Q5_K / Q6_K down (STRATA_PF_FUSED_KQD)
++        const bool kqd_down = kKqDownGeo && d.kqd && (g.d_type == T_Q5_K || g.d_type == T_Q6_K || (d.t75 && d.kqd4 && g.d_type == T_Q4_K));   // the Q5_K / Q6_K down (STRATA_PF_FUSED_KQD), the Q4_K one on Turing (STRATA_PF_FUSED_SM75_Q4KD)
+         if (g.d_type != T_Q5_1 && !(g.d_type == T_Q8_0 && d.kq8) && !kqd_down) {
+             std::fprintf(stderr, "prefill fused experts (native): K-quant gate/up with down type %d is not covered here\n", g.d_type);
+             std::exit(1);
+@@ -4972,9 +4980,10 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
+         dbg_sync(s, "gate/up", b, g.gu_type, g.d_type, n, n_expert, ww, k_gu);
+         if constexpr (kKqDownGeo) {
+             if (kqd_down) {   // a K-quant down row is walked in 256-value super-blocks (two a row at K = 512), reading the code sums the gate/up epilogue stored in H's spare bytes
+-                const unsigned kk = (unsigned) std::min<int64_t>(tiles * (D_ROWS_N / weight_rows(ww)), (int64_t) d.sms * (g.d_type == T_Q5_K ? d.occ_kqd5 : d.occ_kqd6));
+-                const bool d16 = g_dm16_want && (g.d_type == T_Q5_K ? d.dm16_q5k : d.dm16_q6k);
++                const unsigned kk = (unsigned) std::min<int64_t>(tiles * (D_ROWS_N / weight_rows(ww)), (int64_t) d.sms * (g.d_type == T_Q5_K ? d.occ_kqd5 : g.d_type == T_Q4_K ? d.occ_kqd4 : d.occ_kqd6));
++                const bool d16 = g_dm16_want && (g.d_type == T_Q5_K ? d.dm16_q5k : g.d_type == T_Q4_K ? d.dm16_q4k : d.dm16_q6k);
+                 if (g.d_type == T_Q5_K) launch<T_Q5_K, false>(ww, kk, b, g, tb, ha, src, nullptr, dm, s, d16);
++                else if (g.d_type == T_Q4_K) launch<T_Q4_K, false>(ww, kk, b, g, tb, ha, src, nullptr, dm, s, d16);
+                 else launch<T_Q6_K, false>(ww, kk, b, g, tb, ha, src, nullptr, dm, s, d16);
+                 if (d16) g_dm16_used = true;
+                 dbg_sync(s, "down", b, g.gu_type, g.d_type, n, n_expert, ww, kk);
+diff --git a/engine/src/prefill/prefill.cpp b/engine/src/prefill/prefill.cpp
+index 204b8b7c..91108453 100644
+--- a/engine/src/prefill/prefill.cpp
++++ b/engine/src/prefill/prefill.cpp
+@@ -88,6 +88,7 @@
+ #include "strata/kernels/native_qsa_indexer.hpp"
+ #include "strata/kernels/ngram.hpp"
+ #include "strata/kernels/ple.hpp"
++#include "strata/kernels/ple_vram.hpp"
+ #include "strata/kernels/native_ple_postops.hpp"
+ #if defined(STRATA_HAVE_Q4S)
+ #include "strata/core/q4s_header.hpp"
+@@ -353,6 +354,8 @@ bool prompt_run_multi(const std::vector<MetalPromptSeg>& segs, std::string& err)
+ #endif
+ 
+ namespace {
++// ple_compact's value for --ple-io vram: the host buffer holds uint32 row numbers (1 to 3 are STRATA_PLE_COMPACT's raw rows)
++constexpr int kPleRowNumbers = 4;
+ // STRATA_PLE_COMPACT=1 (opt-in): the prompt chunk's PLE rows go up raw and are dequantized on the device (IQ4_NL tables
+ // held in memory); the same floats as the host dequant, 7x fewer bytes over PCIe
+ bool ple_compact_on() {
+@@ -3142,11 +3145,14 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
+         }
+     }
+     pf_mark("init: routing tables (pinned, mapped)", tr_last);
++    // --ple-io vram: these buffers carry row numbers, not rows
++    const bool ple_vram = ss.ple.table != nullptr && ss.ple.table->vram() != nullptr;
++    const size_t ple_host_values = (size_t) T * (ple_vram ? (size_t) strata::kernels::PLE_N_HEADS : (size_t) N);
+     for (int b = 0; b < 2; ++b) {
+         if (!m.ple_emb_host[b] &&
+-            (force_pageable() || cudaHostAlloc((void**) &m.ple_emb_host[b], (size_t) T * N * 4, cudaHostAllocDefault) != cudaSuccess)) {
++            (force_pageable() || cudaHostAlloc((void**) &m.ple_emb_host[b], ple_host_values * 4, cudaHostAllocDefault) != cudaSuccess)) {
+             cudaGetLastError();
+-            m.ple_pageable[b].resize(T * N);          // pageable: the upload is staged before it returns
++            m.ple_pageable[b].resize(ple_host_values);          // pageable: the upload is staged before it returns
+             m.ple_emb_host[b] = m.ple_pageable[b].data();
+         }
+         if (!m.ple_copied[b] && cudaEventCreateWithFlags(&m.ple_copied[b], cudaEventDisableTiming) != cudaSuccess)
+@@ -3158,12 +3164,13 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
+         const size_t ple_raw_row_max =
+             ple_bf16_table ? (size_t) strata::kernels::PLE_ROW_BYTES_BF16
+                            : (size_t) std::max(strata::kernels::PLE_ROW_BYTES, strata::kernels::PLE_ROW_BYTES_Q8_0);
+-        if (ple_compact_on() && m.ple_raw_dev == nullptr &&
++        if ((ple_compact_on() || ple_vram) && m.ple_raw_dev == nullptr &&
+             cudaMalloc((void**) &m.ple_raw_dev, (size_t) T * strata::kernels::PLE_N_HEADS * ple_raw_row_max) != cudaSuccess) {
+             m.ple_raw_dev = nullptr;
+             (void) cudaGetLastError();
+         }
+         if (m.ple_raw_dev != nullptr && m.ple_raw_row_cap == 0) m.ple_raw_row_cap = ple_raw_row_max;
++        if (ple_vram && m.ple_raw_dev == nullptr) ok = false;   // the row numbers have no other way to the card
+     }
+     // STRATA_PLE_COPY_STREAM: a stream of its own, not the expert copy stream - that one may hold a ring of blobs and
+     // waits on their slots' release, so a wait on it could idle the compute stream for longer than the DMA itself
+@@ -4646,7 +4653,7 @@ uint64_t Prefill::bytes_needed_impl(const core::ModelGeometry& g, const core::Se
+         for (int i = 0; i < (compact ? STAGE_GRP : stage_slots(T)); ++i) o.take<uint8_t>((size_t) MAXBLOB(), ok);
+     }
+     if (!strata::core::pf_alias_ple_enabled(strata::core::pf_alias_enabled())) f(T * N);
+-    if (ple_compact_on()) {
++    if (ple_compact_on() || (ss.ple.table != nullptr && ss.ple.table->vram() != nullptr)) {
+         // Count m.ple_raw_dev (11-21 MiB at 4096-8192 chunks), matching init()'s cudaMalloc sizing.
+         const bool ple_bf16_table = ss.ple.table != nullptr && std::strcmp(ss.ple.table->format(), "BF16") == 0;
+         const size_t ple_raw_row_max =
+@@ -5321,6 +5328,11 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
+             pv[0] = pv[1];
+             pv[1] = tok;
+         }
++        if (ss.ple.table->vram() != nullptr) {
++            std::memcpy(m.ple_emb_host[buf], m.ple_rows[buf].data(), (size_t) T * strata::kernels::PLE_N_HEADS * 4);
++            m.ple_compact[buf] = kPleRowNumbers;
++            return true;
++        }
+         // STRATA_PLE_COMPACT=1: raw IQ4_NL or Q8_0 rows into the same pinned buffer; ple_land uploads and dequantizes on GPU.
+         if (ple_compact_on() && m.ple_pageable[buf].empty() && m.ple_raw_dev != nullptr) {
+             if (ss.ple.table->gather_raw_iq4nl(m.ple_rows[buf].data(), (size_t) T, (uint8_t*) m.ple_emb_host[buf])) {
+@@ -5679,7 +5691,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
+             }
+             // #1996: the pageable fallback (no RAM to pin) goes up through a pinned slot; the pinned buffers as before
+             const int compact_fmt = m.ple_compact[ple_buf];
+-            const size_t raw_row_b = compact_fmt == 3   ? (size_t) strata::kernels::PLE_ROW_BYTES_BF16
++            const size_t raw_row_b = compact_fmt == kPleRowNumbers ? sizeof(uint32_t)
++                                     : compact_fmt == 3 ? (size_t) strata::kernels::PLE_ROW_BYTES_BF16
+                                      : compact_fmt == 2 ? (size_t) strata::kernels::PLE_ROW_BYTES_Q8_0
+                                                         : (size_t) strata::kernels::PLE_ROW_BYTES;
+             const size_t raw_bytes = (size_t) T * strata::kernels::PLE_N_HEADS * raw_row_b;
+@@ -5702,7 +5715,10 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
+                 return false;
+             }
+             if (compact_fmt != 0) {
+-                if (compact_fmt == 3) {
++                if (compact_fmt == kPleRowNumbers) {
++                    strata::kernels::ple_vram_gather(*ss.ple.table->vram(), (const uint32_t*) m.ple_raw_dev,
++                                                     T * strata::kernels::PLE_N_HEADS, m.ple_emb, m.cs);
++                } else if (compact_fmt == 3) {
+                     strata::kernels::ple_bf16_dequant(m.ple_raw_dev, T * strata::kernels::PLE_N_HEADS, m.ple_emb, m.cs);
+                 } else if (compact_fmt == 2) {
+                     strata::kernels::ple_q8_0_dequant(m.ple_raw_dev, T * strata::kernels::PLE_N_HEADS, m.ple_emb, m.cs);
+@@ -11678,7 +11694,10 @@ bool Prefill::run_suffix_batch(const std::vector<Seg>& segs, std::string& err) {
+                 seg_prev[sl.seg_idx] = {pv[0], pv[1]};
+             }
+             int compact_fmt = 0;
+-            if (ple_compact_on() && m.ple_pageable[0].empty() && m.ple_raw_dev != nullptr) {
++            if (m.ss->ple.table->vram() != nullptr) {
++                std::memcpy(m.ple_emb_host[0], m.ple_rows[0].data(), (size_t) T_tot * strata::kernels::PLE_N_HEADS * 4);
++                compact_fmt = kPleRowNumbers;
++            } else if (ple_compact_on() && m.ple_pageable[0].empty() && m.ple_raw_dev != nullptr) {
+                 if (m.ss->ple.table->gather_raw_iq4nl(m.ple_rows[0].data(), (size_t) T_tot, (uint8_t*) m.ple_emb_host[0]))
+                     compact_fmt = 1;
+                 else if (m.ss->ple.table->gather_raw_q8_0(m.ple_rows[0].data(), (size_t) T_tot, (uint8_t*) m.ple_emb_host[0]))
+@@ -11686,7 +11705,8 @@ bool Prefill::run_suffix_batch(const std::vector<Seg>& segs, std::string& err) {
+             }
+             if (compact_fmt == 0 && !m.ss->ple.table->gather_batch(m.ple_rows[0].data(), (size_t) T_tot, m.ple_emb_host[0], err))
+                 return false;
+-            const size_t raw_row_b = compact_fmt == 2 ? (size_t) strata::kernels::PLE_ROW_BYTES_Q8_0
++            const size_t raw_row_b = compact_fmt == kPleRowNumbers ? sizeof(uint32_t)
++                                     : compact_fmt == 2 ? (size_t) strata::kernels::PLE_ROW_BYTES_Q8_0
+                                                       : (size_t) strata::kernels::PLE_ROW_BYTES;
+             const size_t raw_bytes = (size_t) T_tot * strata::kernels::PLE_N_HEADS * raw_row_b;
+             const cudaError_t uerr =
+@@ -11699,7 +11719,10 @@ bool Prefill::run_suffix_batch(const std::vector<Seg>& segs, std::string& err) {
+                 err = "prefill (suffix batch): PLE upload failed";
+                 return false;
+             }
+-            if (compact_fmt == 2) strata::kernels::ple_q8_0_dequant(m.ple_raw_dev, T_tot * strata::kernels::PLE_N_HEADS, m.ple_emb, cs);
++            if (compact_fmt == kPleRowNumbers)
++                strata::kernels::ple_vram_gather(*m.ss->ple.table->vram(), (const uint32_t*) m.ple_raw_dev,
++                                                 T_tot * strata::kernels::PLE_N_HEADS, m.ple_emb, cs);
++            else if (compact_fmt == 2) strata::kernels::ple_q8_0_dequant(m.ple_raw_dev, T_tot * strata::kernels::PLE_N_HEADS, m.ple_emb, cs);
+             else if (compact_fmt == 1) strata::kernels::ple_iq4nl_dequant(m.ple_raw_dev, T_tot * strata::kernels::PLE_N_HEADS, m.ple_emb, cs);
+         }
+ 
+@@ -12196,6 +12219,10 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
+             pv[0] = pv[1];
+             pv[1] = tok;
+         }
++        if (m.ss->ple.table->vram() != nullptr) {
++            std::memcpy(m.ple_emb_host[buf], m.ple_rows[buf].data(), (size_t) T * strata::kernels::PLE_N_HEADS * 4);
++            return true;
++        }
+         return m.ss->ple.table->gather_batch(m.ple_rows[buf].data(), (size_t) T, m.ple_emb_host[buf], e);
+     };
+     std::string ple_next_err;
+@@ -12205,13 +12232,19 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
+         const auto tp = Clock::now();
+         if (!ple_next.get()) { err = ple_next_err; return false; }
+         // #1996: the pageable fallback (no RAM to pin) goes up through a pinned slot; the pinned buffers as before
+-        if ((m.ple_pageable[ple_buf].empty()
++        const strata::kernels::PleVram* const pv = m.ss->ple.table->vram();
++        if ((pv != nullptr
++                 ? cudaMemcpyAsync(m.ple_raw_dev, m.ple_emb_host[ple_buf], (size_t) T * strata::kernels::PLE_N_HEADS * 4,
++                                   cudaMemcpyHostToDevice, cs)
++             : m.ple_pageable[ple_buf].empty()
+                  ? cudaMemcpyAsync(m.ple_emb, m.ple_emb_host[ple_buf], (size_t) T * N * 4, cudaMemcpyHostToDevice, cs)
+                  : m.up_ring.h2d(m.ple_emb, m.ple_emb_host[ple_buf], (size_t) T * N * 4, cs)) != cudaSuccess ||
+             cudaEventRecord(m.ple_copied[ple_buf], cs) != cudaSuccess) {
+             err = std::string("prefill: the PLE rows' upload failed: ") + cudaGetErrorString(cudaGetLastError());
+             return false;
+         }
++        if (pv != nullptr)
++            strata::kernels::ple_vram_gather(*pv, (const uint32_t*) m.ple_raw_dev, T * strata::kernels::PLE_N_HEADS, m.ple_emb, cs);
+         if (gi + 1 < (int64_t) flat.size()) {
+             if (cudaEventSynchronize(m.ple_copied[ple_buf ^ 1]) != cudaSuccess) {
+                 err = std::string("prefill: the PLE rows' upload failed: ") + cudaGetErrorString(cudaGetLastError());
+diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
+index 27613bf1..425969dc 100644
+--- a/engine/src/program/generate.cpp
++++ b/engine/src/program/generate.cpp
+@@ -117,6 +117,7 @@
+ #include "strata/kernels/cpu/expert_layout.hpp"
+ #include "strata/kernels/cpu/hadamard.hpp"
+ #include "strata/kernels/ngram.hpp"
++#include "strata/kernels/ple_vram.hpp"
+ #include "strata/kernels/iq_kernels.hpp"
+ #include "strata/kernels/s2_expert_grouped.hpp"
+ #include "strata/kernels/sampler.hpp"
+@@ -1560,11 +1561,14 @@ void usage() {
+                  "  --ple-gguf PATH      required PLE table (original second GGUF shard); with --native, the model's\n"
+                  "                       shard that holds per_layer_token_embd.weight when not given\n"
+                  "  --no-ple             explicit diagnostic ablation of the PLE layer\n"
+-                 "  --ple-io direct|mmap|ram|anon  n-gram table reads (plan v0.3 P2). direct (default): unbuffered SSD\n"
++                 "  --ple-io direct|mmap|ram|anon|vram  n-gram table reads (plan v0.3 P2). direct (default): unbuffered SSD\n"
+                  "                       reads, the table never enters RAM or the file cache; mmap: A/B arm;\n"
+                  "                       ram: the whole table locked in RAM at start (VirtualLock on Windows,\n"
+                  "                       mlock elsewhere), so no SSD read sits on the prompt or token path\n"
+                  "                       anon: read the whole table sequentially into swappable anonymous memory at startup\n"
++                 "                       vram: the whole table in GPU memory (Q5_0, Q8_0 or IQ4_NL): the token and\n"
++                 "                       prompt paths send row numbers and read nothing from the SSD; refused when it\n"
++                 "                       does not fit beside --vram-reserve-mib\n"
+                  "  --ple-row-cache N    bounded cache of fetched rows, 90 B each (default 1048576; 0 = off)\n"
+                  "  --ple-inflight N     outstanding SSD reads (default 256)\n"
+                  "  --ple-delay-us U     fault injection: each row read completes no earlier than U us\n"
+@@ -6017,7 +6021,7 @@ int main(int argc, char** argv) {
+         return 2;
+     }
+ 
+-    if ((o.ple_io != "direct" && o.ple_io != "mmap" && o.ple_io != "ram" && o.ple_io != "anon") ||
++    if ((o.ple_io != "direct" && o.ple_io != "mmap" && o.ple_io != "ram" && o.ple_io != "anon" && o.ple_io != "vram") ||
+         o.ple_row_cache < 0 || o.ple_inflight < 1 ||
+         o.ple_inflight > 1024 || !(o.ple_delay_us >= 0)) {
+         std::fprintf(stderr, "strata generate: invalid --ple-io/--ple-row-cache/--ple-inflight/--ple-delay-us\n");
+@@ -7692,6 +7696,10 @@ int main(int argc, char** argv) {
+         ss.ple.w.conv1d_f16 = (const uint16_t*) wc->data;
+         return true;
+     };
++    struct PleVramGuard {
++        strata::kernels::PleVram v;
++        ~PleVramGuard() { strata::kernels::ple_vram_free(v); }
++    } ple_vram_guard;   // --ple-io vram (declared before the table that points at it)
+     strata::kernels::PleTable ple_table;
+     bool ple_lock_by_policy = false;   // the table was locked in RAM by the residency policy (not by --ple-io ram): #4518 may give the lock back
+     std::vector<float> ple_emb_host((size_t) strata::kernels::NG_N_EMBD);
+@@ -7731,6 +7739,11 @@ int main(int argc, char** argv) {
+             pio.keepalive_window_s = kw != nullptr && *kw ? std::clamp(std::atof(kw), 1.0, 86400.0) : 60.0;
+             if (pio.mode != strata::kernels::PleIo::Direct || !pio.io_thread) pio.keepalive_ms = 0;
+         }
++        const bool ple_in_vram = o.ple_io == "vram";
++        if (ple_in_vram) {   // the open file only gives the table's place; no row is read from it while tokens are made
++            pio.keepalive_ms = 0;
++            pio.cache_rows = 0;
++        }
+         if (!ple_table.open(o.ple_gguf, err, pio)) {
+             std::fprintf(stderr, "strata generate: %s\n", err.c_str());
+             return 1;
+@@ -7882,7 +7895,7 @@ int main(int argc, char** argv) {
+         }
+         // Recommend, never force: when the default direct reads measure slow, switch to the mapped reads (40-100x
+         // faster on the reporters' drives); an explicit --ple-io direct is kept and only warned about.
+-        if (pio.mode == strata::kernels::PleIo::Direct && ::strata::program::RuntimeConfig::value("STRATA_PLE_PROBE") == nullptr) {
++        if (pio.mode == strata::kernels::PleIo::Direct && !ple_in_vram && ::strata::program::RuntimeConfig::value("STRATA_PLE_PROBE") == nullptr) {
+             constexpr double kSlowRowsPerS = 15000.0;   // ~60 MB/s of 4 KiB pages; a healthy NVMe is >100k
+             const double rps = ple_direct_rows_per_s(ple_table);
+             if (rps >= kSlowRowsPerS)
+@@ -7927,6 +7940,17 @@ int main(int argc, char** argv) {
+                                      "recommended\n", o.ple_gguf.c_str(), dev.c_str());
+         }
+ #endif
++        if (ple_in_vram) {
++            const auto tv = Clock::now();
++            if (!strata::kernels::ple_vram_load(ple_table, (uint64_t) std::max(o.vram_reserve_mib, 0) << 20, ple_vram_guard.v, err)) {
++                std::fprintf(stderr, "strata generate: %s\n", err.c_str());
++                return 1;
++            }
++            ple_table.set_vram(&ple_vram_guard.v);
++            const double s = std::chrono::duration<double>(Clock::now() - tv).count();
++            std::fprintf(stderr, "strata generate: PLE table in GPU memory (--ple-io vram): %.2f GiB in %.1f s (%.2f GB/s)\n",
++                         (double) ple_table.table_bytes() / 1073741824.0, s, (double) ple_table.table_bytes() / 1e9 / std::max(s, 1e-3));
++        }
+         // the memory guard credits the process's own mapped file pages back only when they are not locked (conversation_memory.hpp)
+         strata::core::set_locked_own_file_bytes(ple_table.locked() ? ple_table.table_bytes() : 0);
+         if (pio.lock)
+@@ -7938,7 +7962,7 @@ int main(int argc, char** argv) {
+             std::fprintf(stderr, "strata generate: the SSD is kept awake while rows are read: one page of the table after "
+                                  "%.0f ms without a read, until %.0f s after the last request "
+                                  "(STRATA_SSD_KEEPALIVE=0 turns it off)\n", pio.keepalive_ms, pio.keepalive_window_s);
+-        else if (pio.mode == strata::kernels::PleIo::Direct)
++        else if (pio.mode == strata::kernels::PleIo::Direct && !ple_in_vram)
+             std::fprintf(stderr, "strata generate: SSD keep-alive off: the SSD may fall asleep between reads\n");
+ #if defined(STRATA_GPU_METAL)
+         if (metal_window_slim) {

@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+SPDX-FileCopyrightText: 2026 Martin J.-D. Otis
+SPDX-FileContributor: Martin J.-D. Otis
+Created: 2026-12-29
+-->
+
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Robot planner</title>
+  <style>
+    body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 14px sans-serif; }
+    canvas { width: 100%; min-height: 0; flex: 1; }
+    #map { flex: 2; }
+    .row { padding: 6px 12px; display: flex; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <canvas id="map"></canvas>
+  <canvas id="velocities"></canvas>
+  <div class="row">
+    <button id="compute">Compute</button>
+    <button id="start">Start</button>
+    <button id="stop">Stop</button>
+    <span id="clock"></span>
+    <label>Final time (s) <input id="final-time" size="6"></label>
+  </div>
+  <div class="row" id="message" role="status"></div>
+  <script type="module" src="/dist/app.js"></script>
+</body>
+</html>

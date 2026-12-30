@@ -466,6 +466,19 @@ checklist is the protection against an element the model invents. A mismatch sto
 whose message names the remedy: rerun the section scores with `grade_total.py RUBRIC GRADE --recompute --write OUT --yes`,
 then rerun assemble on OUT.
 
+**Two sets of settings (Issue #154).** `assets/ugs_config.json` is the default, on Ollama with one model at a time.
+`assets/ugs_config.rtx8000.json` is the set for the fast engines of `opt-local-vram-llm`: every model stays on the card,
+and the texts of the review are brought to the right length (six values differ). The dashboard writes
+its name in `config\ugs_config.json`, in the folder named by `RT_ENGINE_HOME`, once the grading roles have their model.
+The scripts follow that file when it exists, else the default. With models of the engines, start their set first and set `RT_OLLAMA_URL` to the address of the gateway in the
+window of the grading: the resolver and the bridge then ask that server. Proven by `test_settings_choice.py` and
+`test_two_models_loaded.py`.
+
+**Corrections for everybody, on Ollama too**: the whole report is graded (`grade.whole_report`), the run never stops for a
+question (`sections.wait_for_owner` is false), a figure answer that is incomplete is asked again with the missing
+criteria named, and an item that does not fit the window of the auditor is read in parts. Each value keeps its reason in
+the configuration file.
+
 ## Limits
 
 - Measured 2026-11-25 on two real reports: the titled figure and table numbers matched their lists, but a scanned

@@ -221,6 +221,20 @@ class OcrValidationTests(unittest.TestCase):
         self.assertIn("[equation p13 #2] y = k x", md)  # the specialised reading is what the page now says
         self.assertEqual(len(call.prompts), 1)  # the same model is no longer asked to confirm itself
 
+    def test_a_page_whose_transcription_is_unusable_is_settled_by_the_independent_readers(self):
+        # measured 2026-12-28: 3 dense pages of 19 were dropped although every equation had been read twice
+        for answers in (({"equations": "x", "extra": []}, {"equations": [], "extra": 3}), (NotRun("invalid", "bad"), NotRun("invalid", "bad"))):
+            md, record = self.settle(Call(*answers), {1: "a = b + c", 2: "q \\sim 7 z"})
+            self.assertEqual((record["status"], record["transcription"]), ("done", "invalid_answer"))
+            self.assertEqual([e["status"] for e in record["equations"]], ["verified", "needs_review"])
+            self.assertIn("[equation p13 #2] y = k x", md)  # not confirmed: the text layer string stays
+
+    def test_a_page_with_no_independent_reading_stays_not_run_and_a_model_out_of_reach_still_stops_the_step(self):
+        _, record = self.settle(Call({"equations": "x", "extra": []}, {"equations": [], "extra": 3}), {})
+        self.assertEqual(record["status"], "not_run")
+        with self.assertRaises(NotRun):
+            self.settle(Call(NotRun("unreachable", "down")), {1: "a = b + c"})
+
     def test_an_ocr_that_agrees_with_the_text_layer_alone_verifies_an_equation_the_model_got_wrong(self):
         call = Call(transcription((1, "totally different", ""), (2, "y = kx", "")))
         _, record = self.settle(call, {1: "a = b + c", 2: "y = k x"})

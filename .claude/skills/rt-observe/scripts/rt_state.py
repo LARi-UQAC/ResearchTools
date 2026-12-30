@@ -36,6 +36,9 @@ import collect_identity  # noqa: E402
 import collect_local  # noqa: E402
 import collect_rex  # noqa: E402
 import collect_mirrors  # noqa: E402
+import collect_models  # noqa: E402
+import model_choice  # noqa: E402
+import tuning_history  # noqa: E402
 import collect_progress  # noqa: E402
 import collect_rounds  # noqa: E402
 import collect_registry  # noqa: E402
@@ -47,6 +50,7 @@ import rt_actions  # noqa: E402
 import rt_openobserve  # noqa: E402
 import rt_redact  # noqa: E402
 import rt_server  # noqa: E402
+import rt_store  # noqa: E402
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = SKILL_ROOT.parent.parent.parent
@@ -207,6 +211,10 @@ def section_builders(repo_root=None, home=None, config=None):
         ("rounds", lambda now: _guarded(
             "the rounds panel",
             lambda: collect_rounds.collect(repo_root, home, now, config))),
+        # Issue #154, 2026-12-27: local models, coding bench and running measurement. Read-only.
+        ("models", lambda now: _guarded(
+            "the models panel",
+            lambda: collect_models.collect(config, repo_root, now))),
         # Phase 2/3 of the journal-durable plan (2026-09-24). Both are
         # additive, optional-by-default sections: with no 'postgres' or
         # 'openobserve' block in observe-config.json they report unavailable
@@ -476,7 +484,7 @@ _ANSWER_ID = re.compile(r"^[0-9a-f]{16}$")
 
 
 def voice_callables(config, cache, home, write_request=None, read=None,
-                    transcribe=None):
+                    transcribe=None, current=None):
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -498,6 +506,8 @@ def voice_callables(config, cache, home, write_request=None, read=None,
         write_request, read, transcribe (callable): injected for the suite;
         default to voice_ask.write_ask_request, voice_ask.read_answer and
         stt_engine.transcribe
+        current (callable): () -> config with the speech model chosen now, read
+        at each recording; None keeps `config`
 
     Outputs:
         (transcribe_fn, ask_fn, answer_fn) (tuple):
@@ -521,7 +531,7 @@ def voice_callables(config, cache, home, write_request=None, read=None,
     outbox_root = (home / text[2:]) if text.startswith("~/") else Path(text)
 
     def transcribe_fn(audio_bytes, language="auto"):
-        return transcribe(audio_bytes, config, language=language)
+        return transcribe(audio_bytes, current() if current else config, language=language)
 
     def ask_fn(question, language="auto"):
         state = cache.snapshot(datetime.now(timezone.utc), block=False)
@@ -572,10 +582,52 @@ def action_runner(args, config, cache, builders, clock):
         return rt_actions.Runner(
             Path(args.repo_root or REPO_ROOT), home,
             rt_actions.runner_values(config, config_value),
+            # The whitelist stays closed: these entries come from the settings of the measuring
+            # scripts, read again at each use so that a new model needs no restart.
+            extra_fn=lambda: collect_models.actions(config, args.repo_root or REPO_ROOT),
             section_fn=section_fn, clock=clock,
             remote_sink=audit_remote_sink(config, home))
     except rt_actions.ActionsError:
         return None
+
+
+def keeping_history(build, config, repo_root):
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Make the server keep every finished optimization each time it reads the models. The one-shot
+        report does not use it and writes nothing.
+
+    Inputs:
+        build (callable): the builder of the models section
+        config (dict): parsed observe-config.json
+        repo_root (Path): the repository root
+
+    Outputs:
+        build (callable): same argument, same section, with `history_database` added.
+    --------------------------------------------------------------------------
+    """
+    state = {"first": True}
+
+    def built(now):
+        """Purpose: keep the history, then build. Inputs: now (datetime). Outputs: dict."""
+        try:
+            data = collect_models.folders(config, repo_root)[1]
+        except collect_models.NotInstalled:
+            return build(now)
+        store = None
+        try:
+            store = rt_store.get_store(config)
+            kept = tuning_history.keep(data, store, everything=state["first"])
+            state["first"] = False
+            said = kept["database"]
+        except (rt_store.StoreError, OSError) as exc:
+            said = str(exc)
+        finally:
+            if store is not None:
+                store.close()
+        return dict(build(now), history_database=said)
+    return built
 
 
 def start_stt_warmup(config, warm=None, spawn=None):
@@ -690,13 +742,20 @@ def serve(args, config, out=None, err=None, clock=None,
     token = secrets.token_urlsafe(
         int(config_value(config, "server", "token_bytes")))
     builders = section_builders(args.repo_root, args.home, config)
+    if "models" in builders:
+        builders["models"] = keeping_history(builders["models"], config,
+                                             args.repo_root or REPO_ROOT)
     cache = rt_server.SnapshotCache(
         builders, _ttls(config), floors=_ttl_floors(config),
         envelope=lambda: {"repo": {"root": str(repo_root),
                                    "name": repo_root.name}})
     runner = action_runner(args, config, cache, builders, clock)
     home = Path(args.home) if args.home else Path.home()
-    transcribe_fn, ask_fn, answer_fn = voice_callables(config, cache, home)
+    def with_speech():
+        """Purpose: the settings with the speech model chosen now. Inputs: None. Outputs: dict."""
+        return model_choice.with_speech(config, args.repo_root or REPO_ROOT)
+
+    transcribe_fn, ask_fn, answer_fn = voice_callables(config, cache, home, current=with_speech)
     voice_caps = {"voice_question_chars":
                  config_value(config, "caps", "voice_question_chars")}
     try:
@@ -725,7 +784,7 @@ def serve(args, config, out=None, err=None, clock=None,
     # for the slowest one. Measured 2026-08-31: the services section runs
     # tier-1 `claude mcp list`, which reaches the network for 28 servers.
     cache.warm(clock())
-    (warmup or start_stt_warmup)(config)
+    (warmup or start_stt_warmup)(with_speech())
     out.write("rt-dashboard serving  %s\n" % url)
     out.write("  session token  %s\n" % token)
     out.write("  state          %sapi/state\n" % url)
@@ -770,7 +829,9 @@ def main(argv=None):
 
     try:
         config = load_config()
-    except ConfigError as exc:
+        # A choice of the speech model that cannot be read is refused here, not at the first recording.
+        model_choice.with_speech(config, args.repo_root or REPO_ROOT)
+    except (ConfigError, model_choice.Refused) as exc:
         sys.stderr.write("%s\n" % exc)
         return 2
 

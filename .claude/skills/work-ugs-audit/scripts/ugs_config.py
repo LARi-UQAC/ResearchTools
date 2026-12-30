@@ -6,6 +6,7 @@
 """ugs_config - reads the work-ugs-audit configuration."""
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -27,6 +28,12 @@ REQUIRED_KEYS = (
     "driver.evict_request_timeout_s",
     "driver.evict_wait_s",
     "driver.evict_poll_s",
+    "driver.keep_models_loaded",
+    "driver.parallel_calls",
+    "sections.wait_for_owner",
+    "grade.whole_report",
+    "files.replace_attempts",
+    "files.replace_pause_s",
     "rubric.section_heading_regex",
     "rubric.total_regex",
     "rubric.min_check_words",
@@ -39,8 +46,29 @@ REQUIRED_KEYS = (
 
 
 def default_path() -> Path:
-    """Returns the default path to the configuration file."""
-    return Path(__file__).resolve().parent.parent / "assets" / "ugs_config.json"
+    """
+    Purpose: The configuration file that every script reads when its caller names none.
+    Inputs: None (variable RT_ENGINE_HOME, the data folder of the fast engines).
+    Outputs: Path: when config/ugs_config.json of that folder exists (written by rt-dashboard), the file of
+        assets that its key `settings` names, or that file itself when it holds settings.
+        assets/ugs_config.json otherwise.
+    Raises: ConfigError: the named file is not one of assets.
+    """
+    assets = Path(__file__).resolve().parent.parent / "assets"
+    home = os.environ.get("RT_ENGINE_HOME")
+    chosen = Path(home) / "config" / "ugs_config.json" if home else None
+    if chosen is None or not chosen.is_file():
+        return assets / "ugs_config.json"
+    try:
+        held = json.loads(chosen.read_text(encoding="utf-8"))
+    except ValueError:
+        return chosen  # load() refuses it by name
+    if not isinstance(held, dict) or "settings" not in held:
+        return chosen
+    # The name comes from a file (R24): compared with the names that exist, never joined first.
+    if held["settings"] not in [path.name for path in assets.glob("ugs_config*.json")]:
+        raise ConfigError(f"{chosen} names settings that the skill does not have: {held['settings']}")
+    return assets / held["settings"]
 
 
 def load(path: Path) -> dict:

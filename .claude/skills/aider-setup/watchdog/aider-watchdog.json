@@ -29,13 +29,15 @@
   "modelServerNames": {
     "value": [
       "ollama",
-      "llama-server"
+      "llama-server",
+      "strata",
+      "strata-glimmer"
     ],
-    "provenance": "fixed list"
+    "provenance": "fixed list; strata and strata-glimmer added 2026-12-26 for the engines of the RTX 8000"
   },
   "ollamaURL": {
     "value": "http://127.0.0.1:11434",
-    "provenance": "fixed list"
+    "provenance": "same address as ollama.api_base of context-budget.json"
   },
   "callTimeoutSeconds": {
     "value": 30,

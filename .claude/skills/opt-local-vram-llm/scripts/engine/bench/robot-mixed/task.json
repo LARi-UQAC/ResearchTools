@@ -1,0 +1,36 @@
+{
+  "name": "robot planner in four languages",
+  "checks": 31,
+  "plans": [
+    { "name": "world", "suite": "rust", "files": ["config.json", "core/src/lib.rs", "core/src/world.rs"], "tests": ["core/tests/world.rs"] },
+    { "name": "planner", "suite": "rust", "files": ["core/src/lib.rs", "core/src/planner.rs"], "tests": ["core/tests/planner.rs"] },
+    { "name": "trajectory", "suite": "rust", "files": ["core/src/lib.rs", "core/src/trajectory.rs", "core/src/main.rs"], "tests": ["core/tests/trajectory.rs", "core/tests/program.rs"] },
+    { "name": "service", "suite": "go", "files": ["service/simulation.go", "service/server.go", "service/main.go"], "tests": ["service/simulation_test.go", "service/server_test.go"] },
+    { "name": "map view", "suite": "typescript", "files": ["web/types.ts", "web/map_view.ts"], "tests": ["web/test/map_view.test.ts"] },
+    { "name": "velocity view and page", "suite": "typescript", "files": ["web/velocity_view.ts", "web/controls.ts", "web/app.ts", "web/index.html"], "tests": ["web/test/velocity_view.test.ts", "web/test/controls.test.ts"] },
+    { "name": "independent check", "suite": "python", "files": ["report/check_run.py", "requirements.txt"], "tests": ["report/test/test_check_run.py"] }
+  ],
+  "shared": ["config.json"],
+  "suites": {
+    "rust": { "program": "rust\\bin\\cargo.exe", "arguments": ["test", "--offline", "--manifest-path", "core/Cargo.toml"], "count": "test result: \\w+\\. (\\d+) passed", "sum": true },
+    "go": { "program": "go\\bin\\go.exe", "arguments": ["test", "-C", "service", "-v", "-timeout", "30s", "./..."], "count": "(?m)^--- PASS" },
+    "typescript": { "program": "node\\node.exe", "arguments": ["--test", "--test-timeout=30000", "web/test/*.test.ts"], "count": "(?m)^\\S* ?tests (\\d+)", "sum": true },
+    "python": { "arguments": ["-m", "unittest", "discover", "-s", "report/test", "-p", "test_*.py"], "count": "Ran (\\d+) test", "sum": true }
+  },
+  "hidden": { "accept_world.rs": "core/tests", "accept_planner.rs": "core/tests", "accept_trajectory.rs": "core/tests", "accept_page.mjs": "", "reference_check.py": "" },
+  "box": { "memoryMiB": 4096, "processes": 16 },
+  "fixes": 2,
+  "minutesPerPlan": 20,
+  "testSeconds": 120,
+  "acceptSeconds": 400,
+  "maxTokens": { "off": 14336, "xhigh": 40000 },
+  "temperature": 0.6,
+  "topP": 0.95,
+  "mapTokens": 4096,
+  "chatHistoryTokens": 16384,
+  "chatHistoryProvenance": "Above this size Aider asks the model to summarize the conversation, and throws the summary away at the end of a plan. Value of the settings used in CalculCanada, chosen 2026-12-27. Without it: 87 requests instead of 48, 19 % of the prompt reused instead of 46 % (robot planner, 2026-12-29).",
+  "aiderPython": "%APPDATA%\\uv\\tools\\aider-chat\\Scripts\\python.exe",
+  "kit": "..\\..\\..\\aider-setup\\config",
+  "fast": "..\\..\\..\\aider-setup\\scripts\\aider-fast",
+  "provenance": "Plans, specification and checks written on 2026-12-27 and accepted by the owner the same day: each language is used where it helps. The reference solution (solution\\) passes 31 checks in 46 s in the box; acceptSeconds leaves room for slow programs of a model. box: the Rust compiler and the linker need more memory and processes than Python; chosen, not measured. fixes, tokens, sampling, minutesPerPlan: those of bench\\robot\\task.json."
+}

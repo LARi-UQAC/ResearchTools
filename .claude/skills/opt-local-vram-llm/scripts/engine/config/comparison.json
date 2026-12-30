@@ -1,0 +1,245 @@
+{
+  "repetitions": 3,
+  "reference": "llama.cpp",
+  "memoryMs": 2000,
+  "stopAboveMemoryLimits": true,
+  "maxThermalStops": 2,
+  "estimatedTrialS": 200,
+  "workloads": {
+    "factor": [
+      "short",
+      "plan-step"
+    ],
+    "final": [
+      "short",
+      "plan-step",
+      "audit"
+    ]
+  },
+  "corpus": "config\\corpus\\code-cpp.txt",
+  "templates": {
+    "plan-step": "Here are the files of the project.\n\n```cpp\n{corpus}\n```\n\nTask independent of these files. {task}",
+    "audit": "Here is a file of the project.\n\n```cpp\n{corpus}\n```\n\nWrite a complete and detailed audit of this code. For every function: its role, its defects, the cause and the proposed correction."
+  },
+  "engines": {
+    "llama.cpp": {
+      "reference": {
+        "context": "budget",
+        "speculation": "model",
+        "kv": "f16",
+        "table": "vram",
+        "ngram": false,
+        "gpuSampler": false,
+        "flash": true,
+        "draftTokens": 2
+      },
+      "factors": {
+        "draftTokens": [
+          1,
+          3,
+          4,
+          6
+        ],
+        "gpuSampler": [
+          true
+        ],
+        "ngram": [
+          true
+        ],
+        "pMin": [
+          0.5,
+          0.75
+        ],
+        "kv": [
+          "q8_0"
+        ],
+        "draftKv": [
+          "q8_0"
+        ],
+        "microBatch": [
+          256,
+          1024,
+          2048
+        ],
+        "flash": [
+          false
+        ],
+        "threads": [
+          4,
+          14
+        ],
+        "context": [
+          32768,
+          131072
+        ]
+      }
+    },
+    "ik_llama.cpp": {
+      "reference": {
+        "context": "budget",
+        "speculation": "model",
+        "kv": "f16",
+        "table": "vram",
+        "ngram": false,
+        "gpuSampler": false,
+        "flash": true,
+        "draftTokens": 2
+      },
+      "factors": {
+        "draftTokens": [
+          1,
+          3,
+          4,
+          6
+        ],
+        "ngram": [
+          true
+        ],
+        "pMin": [
+          0.5
+        ],
+        "kv": [
+          "q8_0"
+        ],
+        "draftKv": [
+          "q8_0"
+        ],
+        "microBatch": [
+          1024,
+          2048
+        ],
+        "flash": [
+          false
+        ],
+        "threads": [
+          4
+        ],
+        "context": [
+          32768,
+          131072
+        ]
+      }
+    },
+    "strata": {
+      "reference": {
+        "context": "budget",
+        "speculation": "model",
+        "kv": "fp16",
+        "draftTokens": 7,
+        "suffix": "0"
+      },
+      "factors": {
+        "draftTokens": [
+          4,
+          15
+        ]
+      }
+    },
+    "strata-turing": {
+      "reference": {
+        "context": "budget",
+        "speculation": "model",
+        "kv": "fp16",
+        "draftTokens": 15,
+        "suffix": "0"
+      },
+      "factors": {
+        "draftTokens": [
+          4,
+          7
+        ],
+        "suffix": [
+          "auto"
+        ],
+        "kv": [
+          "q8_0"
+        ],
+        "prefillChunk": [
+          1024,
+          2048
+        ],
+        "fastExp": [
+          true
+        ],
+        "context": [
+          32768,
+          131072
+        ]
+      }
+    },
+    "strata-moe": {
+      "reference": {
+        "context": "budget",
+        "speculation": "model",
+        "kv": "fp16",
+        "draftTokens": 4,
+        "pMin": 0.5,
+        "prefillChunk": 2048,
+        "vramReserveMiB": 512
+      },
+      "factors": {
+        "draftTokens": [
+          2,
+          3,
+          6
+        ],
+        "pMin": [
+          0.3,
+          0.7
+        ],
+        "prefillChunk": [
+          1024,
+          4096
+        ],
+        "context": [
+          32768,
+          131072
+        ]
+      }
+    },
+    "ollama": {
+      "reference": {
+        "context": "budget",
+        "speculation": "engine",
+        "kv": "f16",
+        "flash": true,
+        "microBatch": 512
+      },
+      "factors": {
+        "kv": [
+          "q8_0"
+        ],
+        "microBatch": [
+          1024
+        ],
+        "flash": [
+          false
+        ]
+      }
+    }
+  },
+  "phases": {
+    "thinkingStarts": [
+      "to=self<\\|message\\|>",
+      "<think>"
+    ],
+    "thinkingEnds": [
+      "to=user<\\|message\\|>",
+      "</think>"
+    ],
+    "codeFence": "```"
+  },
+  "speculationFactors": [
+    "draftTokens",
+    "pMin",
+    "draftKv"
+  ],
+  "excluded": {
+    "vLLM, SGLang, TensorRT-LLM, ExLlama": "Not measured: they need the weights in another format than the GGUF file already present, and no model may be downloaded."
+  },
+  "provenance": "Starting settings: best settings measured on 2026-12-26 for llama.cpp and Strata. estimatedTrialS: estimate, replaced by the measured duration from the first trial.",
+  "onRequest": {
+    "strata": "Published version: keeps the embedding table in shared GPU memory (about 900 MiB) and reads the model through a memory map in RAM. Replaced by strata-turing, patched and built here. Measured only when -Engines names it.",
+    "ollama": "Keeps the embedding table (721 MiB) in shared GPU memory, with no option to move it: 892 MiB measured, limit 400. Measured only when -Engines names it."
+  }
+}

@@ -5,6 +5,7 @@
 
 import hashlib
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -22,8 +23,10 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from ugs_text import StepContext, PromptError, fill, page_blocks, select_pages
+from ugs_ask import UNREADABLE_NOTE
 from ugs_bridge import NotRun
 from ugs_grade import VERDICTS, grade_item, note_from_verdicts, verdict_key
+import parallel_units
 import ugs_sections
 from rubric_split import item_prompt_text
 
@@ -31,6 +34,46 @@ from rubric_split import item_prompt_text
 LANGUAGE_SLOT = "LANGUAGE_OF_REPORT"
 # The keys of the auditor's own note in a grade record (plan 35): its verdicts, then the note and level computed from them.
 NOTE_KEYS = ("audit_elements", "audit_score", "audit_level")
+_LOG = logging.getLogger(__name__)
+
+
+LEFT_OUT_NOTE = ("\n\nPages not shown here for lack of room: {pages}. The reader of the grade read them. Never call an element absent or a quote "
+                 "false because of what they may hold.")
+
+
+def _fitting_pages(numbers: List[int], anchors: set, max_share: float, fits: Callable[[List[int]], bool]) -> Optional[List[int]]:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        The pages an audit prompt keeps when all of them do not fit: the fewest are left out, the farthest from the item first.
+
+    Inputs:
+        numbers (List[int]): the pages the grader read, ascending.
+        anchors (set): the pages of the section of the item and the quoted pages; none of them is ever left out.
+        max_share (float): the largest share of `numbers` that may be left out.
+        fits (Callable): whether the prompt with these pages is within the window.
+
+    Outputs:
+        pages (List[int] or None): the pages kept, ascending; None when no allowed choice fits or there is no anchor.
+    --------------------------------------------------------------------------
+    """
+    near = [n for n in numbers if n in anchors]
+    if not near:
+        return None
+    others = sorted((n for n in numbers if n not in anchors), key=lambda n: (-min(abs(n - a) for a in near), n))
+    most = min(len(others), int(len(numbers) * max_share))
+    if not most or not fits(sorted(set(numbers) - set(others[:most]))):
+        return None
+    low, high = 0, most  # `high` pages left out fit, `low` do not
+    while high - low > 1:
+        middle = (low + high) // 2
+        if fits(sorted(set(numbers) - set(others[:middle]))):
+            high = middle
+        else:
+            low = middle
+    kept = sorted(set(numbers) - set(others[:high]))
+    return kept if fits(kept) else None  # asked last, so the note of the prompt names the pages of this choice
+
 
 def _schema_for(schema: dict, wanted: int) -> dict:
     """
@@ -63,7 +106,8 @@ def audit_item(
     call: Callable,
     ctx: StepContext,
     language: Optional[str] = None,
-    section_pages: Optional[List[int]] = None
+    section_pages: Optional[List[int]] = None,
+    anchor_pages: Optional[List[int]] = None
 ) -> dict:
     """
     Purpose: Audit a single graded item.
@@ -76,8 +120,10 @@ def audit_item(
         language: Optional[str] - The report language ('fr' or 'en'), filled into LANGUAGE_OF_REPORT when the
             audit prompt holds that slot; None when the prompt has no such slot.
         section_pages: Optional[List[int]] - The 1-based pages of the section of the item (plan 37). The auditor sees
-            exactly the pages the grader saw, then the quotes. A prompt that does not fit is not run, never shown with
-            fewer pages. None keeps the earlier choice of cited and keyword pages.
+            exactly the pages the grader saw, then the quotes. A prompt that does not fit is not run, unless
+            `ctx.audit_max_left_out` allows the few farthest pages to be left out (see _fitting_pages); the prompt names
+            them. None keeps the earlier choice of cited and keyword pages.
+        anchor_pages: Optional[List[int]] - The 1-based pages of the section of the item, never left out with the quoted ones.
     Outputs:
         dict - The audit result {verdict, reason, pages_sent}: the pages the auditor was shown (plan 43), absent from a result that did not run.
     Raises:
@@ -105,7 +151,10 @@ def audit_item(
     # Plan 34 (2026-12-06): the budget is what the WHOLE prompt may hold, as grade_item budgets its own. The template,
     # the record and the quotes are counted once and taken off the window first; the pages get the rest.
     budget = ctx.window_tokens - ctx.reserve_tokens
+    count = ctx.audit_count or ctx.count
     quotes = _quotes_block(record)
+
+    left_out_note = ""
 
     def build(numbers: List[int]) -> str:
         """
@@ -120,24 +169,43 @@ def audit_item(
             PromptError: If the template and the values do not match.
         --------------------------------------------------------------------------
         """
-        evidence = (page_blocks(pages, numbers) if numbers else "") + quotes
+        evidence = (page_blocks(pages, numbers) if numbers else "") + quotes + left_out_note
         return fill(prompt_template, {**values, "EVIDENCE_PAGES": evidence})
 
-    overhead = _count_or_none(ctx.count, build([]))
+    overhead = _count_or_none(count, build([]))
     if overhead is None or overhead > budget:
+        _LOG.warning("[AUDIT] item %s over budget: %s tokens for the grade and its quotes alone, for %d", item["id"], overhead, budget)
         return _not_run_over_budget()
     page_budget = budget - overhead
 
     if section_pages is not None:
         numbers = sorted({n for n in section_pages if 1 <= n <= len(pages)})
         if not numbers:  # no page of the section is in the report: a different fault from a prompt that is too large
+            _LOG.warning("[AUDIT] item %s not audited: section_pages_missing", item["id"])
             return {"verdict": "not_run", "reason": "section_pages_missing"}
-        tokens = _count_or_none(ctx.count, build(numbers))
+        tokens = _count_or_none(count, build(numbers))
+        if (tokens is None or tokens > budget) and ctx.audit_max_left_out > 0:
+            # The quotes are listed after the pages: they need not be in the record too.
+            values["GRADE_RECORD"] = json.dumps({k: v for k, v in record_for_prompt.items() if k != "evidence"} if quotes else record_for_prompt)
+            tokens = _count_or_none(count, build(numbers))
+            if tokens is None or tokens > budget:
+                def fits(kept: List[int]) -> bool:
+                    """Whether the prompt with these pages and the note on the others is within the window."""
+                    nonlocal left_out_note
+                    left_out_note = LEFT_OUT_NOTE.format(pages=", ".join(str(n) for n in numbers if n not in kept))
+                    size = _count_or_none(count, build(kept))
+                    return size is not None and size <= budget
+                kept = _fitting_pages(numbers, set(_cited_pages(record)) | set(anchor_pages or []), ctx.audit_max_left_out, fits)
+                if kept:
+                    _LOG.warning("[AUDIT] item %s audited on %d pages of %d", item["id"], len(kept), len(numbers))
+                    numbers, tokens = kept, _count_or_none(count, build(kept))
         if tokens is None or tokens > budget:
+            _LOG.warning("[AUDIT] item %s over budget: %s tokens for %d, %d of them for the grade and its quotes, %d pages",
+                         item["id"], tokens, budget, overhead, len(numbers))  # ids and numbers only
             return _not_run_over_budget()
         cited_kept, extra = numbers, []
     else:
-        whole = _count_or_none(ctx.count, page_blocks(pages, list(range(1, len(pages) + 1))))
+        whole = _count_or_none(count, page_blocks(pages, list(range(1, len(pages) + 1))))
         if whole is not None and whole <= page_budget:
             cited_kept, extra = [], list(range(1, len(pages) + 1))
         else:
@@ -146,7 +214,7 @@ def audit_item(
     # The final prompt is counted once. A few tokens of joins can separate the sum of the parts from the whole, so
     # the least important page goes first: a keyword page, then the highest cited page, until the prompt fits.
     while True:
-        prompt_tokens = _count_or_none(ctx.count, build(sorted(cited_kept + extra)))
+        prompt_tokens = _count_or_none(count, build(sorted(cited_kept + extra)))
         if prompt_tokens is not None and prompt_tokens <= budget:
             break
         if extra:
@@ -157,10 +225,10 @@ def audit_item(
             return _not_run_over_budget()
     prompt = build(sorted(cited_kept + extra))
 
-    last_error = None
+    last_error, fault = None, ""
     for attempt in range(ctx.audit_retries + 1):
         try:
-            answer = call(prompt, schema)
+            answer = call(prompt + fault, schema)
             verdict = answer.get("verdict")
             if verdict not in ("agree", "disagree"):
                 raise NotRun("invalid", f"Unknown verdict: {verdict}")
@@ -171,19 +239,27 @@ def audit_item(
                 # unknown word is asked again, never completed or cut (the note would be a guess).
                 verdicts = answer.get("elements")
                 if not isinstance(verdicts, list) or len(verdicts) != wanted or any(v not in VERDICTS for v in verdicts):
-                    raise NotRun("invalid", "the auditor must give one verdict per element of the grade")
+                    raise NotRun("invalid", f"the auditor must give one verdict per element of the grade, {wanted} in all")
                 result["elements"] = list(verdicts)
             return result
         except NotRun as e:
             # The bridge refused the prompt as over_budget (the window of the model): asking again sends the same
             # prompt, so the item is recorded not_run and the run goes on, as grade_item does (plan 34).
             if e.kind == "over_budget":
+                _LOG.warning("[AUDIT] item %s not audited: over_budget, refused by the bridge", item["id"])
                 return _not_run_over_budget()
             if not e.retryable:
                 raise
             last_error = e
+            # The model server is seeded: the same prompt gives the same refused answer, so the fault goes back with it, as in
+            # ugs_ask.ask (an audit of 4 reports of 5 stayed not run after 3 complete tries, 2026-12-28).
+            if e.kind == "unparsable":
+                fault = UNREADABLE_NOTE
+            elif e.kind == "invalid":
+                fault = f"\n\nYour previous answer was refused: {e.reason}. Answer again."
             continue
 
+    _LOG.warning("[AUDIT] item %s not audited: %s", item["id"], last_error.kind if last_error else "no attempt")  # ids and codes only
     return {
         "verdict": "not_run",
         "reason": last_error.reason if last_error else "exhausted retries"
@@ -295,13 +371,13 @@ def _budgeted_pages(item: dict, record: dict, pages: List[str], page_budget: int
     for number in _cited_pages(record):
         if not 1 <= number <= len(pages):
             continue
-        tokens = _count_or_none(ctx.count, page_blocks(pages, [number]))
+        tokens = _count_or_none(ctx.audit_count or ctx.count, page_blocks(pages, [number]))
         if tokens is None or used + tokens > page_budget:
             break
         cited_kept.append(number)
         used += tokens
     rest = [n for n in range(1, len(pages) + 1) if n not in cited_kept]
-    chosen = select_pages(item, [pages[n - 1] for n in rest], page_budget - used, ctx.count, ctx.min_word_len)
+    chosen = select_pages(item, [pages[n - 1] for n in rest], page_budget - used, ctx.audit_count or ctx.count, ctx.min_word_len)
     return cited_kept, sorted(rest[i - 1] for i in chosen)
 
 def _unflagged(record: Dict[str, Any]) -> Dict[str, Any]:
@@ -533,10 +609,10 @@ def audit_report(
     Raises:
         NotRun: If the model fails with an unretryable error during audit.
     """
-    items = []
     rubric_items = {item["id"]: item for item in rubric["items"]}
     
-    for record in grade["items"]:
+    def audit_one(record: dict) -> tuple:
+        """The new record of one item, and whether it was audited in this call (then it is saved and marked)."""
         item_id = record["item_id"]
         item = rubric_items.get(item_id)
         
@@ -544,15 +620,13 @@ def audit_report(
         if record["status"] != "rated":
             new_record = dict(record)
             new_record["audit"] = "not_run"
-            items.append(new_record)
-            continue
+            return new_record, False
             
         if not item:
             # Should not happen if grade is valid against rubric
             new_record = dict(record)
             new_record["audit"] = "not_run"
-            items.append(new_record)
-            continue
+            return new_record, False
 
         # Plan 30, Task 1: an item audited before (agree or disagree) on this same grade is not audited again; a
         # not_run audit is retried.
@@ -564,11 +638,11 @@ def audit_report(
         if record.get("elements") and "audit_score" not in record:
             settled = False
         if settled and record.get("audit_fingerprint") == audit_fingerprint(record):
-            items.append(dict(record))
-            continue
+            return dict(record), False
 
         # Audit
         section_pages = None
+        section_entry = ((sections or {}).get("items") or {}).get(item_id) or {}
         item_pages = pages  # a boundary page of the section is cut to the part that belongs to the item (owner, 2026-12-17)
         if record.get("revised_from") is not None:
             section_pages = list(record.get("pages_sent") or [])  # plan 48: the pages the reviser read, descriptions included
@@ -576,23 +650,23 @@ def audit_report(
             item_pages = ugs_sections.pages_for_item(pages, sections, item_id)
             entry = (sections.get("items") or {}).get(item_id)
             if entry is None or entry.get("status") != "ok":
+                _LOG.warning("[AUDIT] item %s not audited: no pages for its section", item_id)
                 new_record = _unflagged(record)
                 new_record["audit"] = "not_run"
-                items.append(new_record)
-                if on_item:
-                    on_item(item_id, new_record)
-                continue
+                return new_record, True
             section_pages = entry["pages"]
-        audit_result = audit_item(item, record, item_pages, call, ctx, language, section_pages=section_pages)
+        audit_result = audit_item(item, record, item_pages, call, ctx, language, section_pages=section_pages,
+                                  anchor_pages=section_entry.get("pages"))
+        shown = audit_result.get("pages_sent")
+        if section_pages and shown and len(shown) < len(set(section_pages)):
+            section_pages = shown  # the decision holds the same pages and a longer note: all of them would not fit either
         
         if audit_result["verdict"] == "agree":
             new_record = _with_note(_unflagged(record), audit_result, item)
             new_record["audit"] = "agree"
             new_record["audit_fingerprint"] = audit_fingerprint(record)
             new_record["audit_pages_sent"] = audit_result["pages_sent"]
-            items.append(new_record)
-            if on_item:
-                on_item(item_id, new_record)
+            return new_record, True
                 
         elif audit_result["verdict"] == "disagree":
             # Owner, 2026-12-18: the disagreement goes to the grader in ONE call and the grader decides the final grade;
@@ -601,30 +675,36 @@ def audit_report(
                 decided = arbitrate_item(
                     item, record, audit_result, item_pages, grade_call or call, ctx, language, calibration_note,
                     report_id=grade.get("report_id"), section_pages=section_pages)
+                if decided.get("status") != "rated":
+                    _LOG.warning("[AUDIT] item %s disagreement not decided: %s", item_id, decided.get("validation"))
             except NotRun as e:
                 if not e.retryable:
                     raise
+                _LOG.warning("[AUDIT] item %s disagreement not decided: %s", item_id, e.kind)
                 decided = None
             if decided is None or decided.get("status") != "rated":
                 new_record = _unflagged(record)
                 new_record["audit"] = "not_run"
-                items.append(new_record)
-                if on_item:
-                    on_item(item_id, new_record)
-                continue
+                return new_record, True
             new_record = _finish_arbitration(record, decided, audit_result, item)
-            items.append(new_record)
-            if on_item:
-                on_item(item_id, new_record)
+            return new_record, True
 
         else:
             # not_run
             new_record = _unflagged(record)
             new_record["audit"] = "not_run"
-            items.append(new_record)
-            if on_item:
-                on_item(item_id, new_record)
+            return new_record, True
 
+    records = grade["items"]
+    items = [None] * len(records)
+
+    def audited(index: int, result: tuple) -> None:
+        """Keep one record and save it."""
+        items[index], new = result
+        if new and on_item:
+            on_item(records[index]["item_id"], items[index])
+
+    parallel_units.run(range(len(records)), lambda index: audit_one(records[index]), audited, parallel_units.workers())
     return {
         "report_id": grade["report_id"],
         "loop": grade["loop"],

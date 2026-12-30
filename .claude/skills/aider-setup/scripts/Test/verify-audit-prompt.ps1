@@ -57,6 +57,8 @@ $required = @{
         "Writing nothing is never the right answer",
         "APPEND under it anyway",
         "Write the report in English",
+        "Only a finding marked Critical, Serious gets a line in progress.md",
+        "This is review round 2 of this plan",
         "is a FAILED review"
     )
     "auditMessage" = @(
@@ -80,6 +82,11 @@ $planName  = "planN.md"
 $fatNote   = ""
 $of        = ""
 $auditPath = "audit.md"
+# The prompt also takes the note on which findings reopen a plan. The real
+# function builds it, with both options on, so that a cut is seen here too.
+. (Join-Path (Split-Path -Parent $Driver) "aider-attempts.ps1")
+$auditRound = 2
+$auditScope = [pscustomobject]@{ Severities = @("Critical", "Serious"); LaterRoundsCheckOnly = $true }
 
 $failures = 0
 foreach ($name in $required.Keys) {

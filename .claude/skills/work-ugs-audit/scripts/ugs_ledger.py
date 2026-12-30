@@ -8,6 +8,8 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+import file_replace
+
 class LedgerError(ValueError):
     pass
 
@@ -339,7 +341,7 @@ def write(path: Path, text: str) -> None:
     try:
         with open(fd, 'w', encoding='utf-8') as f:
             f.write(text)
-        Path(tmp_path).replace(path)
+        file_replace.replace(tmp_path, path)
     except:
         if Path(tmp_path).exists():
             Path(tmp_path).unlink()

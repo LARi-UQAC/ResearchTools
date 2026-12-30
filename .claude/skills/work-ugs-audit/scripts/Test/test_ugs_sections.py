@@ -659,6 +659,72 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(ugs_sections.apply_assignments(self.result, {"I02": "7"}, len(PAGES))["items"]["I02"]["pages"], [7])
         self.assertEqual(ugs_sections.apply_assignments(self.result, {"I02": "P3-4,6"}, len(PAGES))["items"]["I02"]["pages"], [3, 4, 6])
 
+    def by_text(self, first, second, content=(1, 2, 3, 4, 5), count=None):
+        ctx = make_ctx()
+        ctx.count = count or ctx.count
+        ctx.prompts["sections_item_pages"] = (SKILL / "prompts" / "sections_item_pages.md").read_text(encoding="utf-8")
+        ctx.schemas["sections_item_pages"] = json.loads((SKILL / "prompts" / "schemas.json").read_text(encoding="utf-8"))["sections_item_pages"]
+        self.models = [ScriptedModel({"I02": list(first)}), ScriptedModel({"I02": list(second)})]
+        return ugs_sections.locate_by_text(self.result, RUBRIC, PAGES, list(content), self.models, ctx)
+
+    def test_an_item_without_a_heading_gets_its_pages_from_the_text_even_when_another_item_holds_them(self):
+        held = self.result["items"]["I03"]["pages"]
+        new = self.by_text([{"pages": held, "match": "close"}], [], content=range(1, len(PAGES) + 1))
+        entry = new["items"]["I02"]
+        self.assertEqual((entry["status"], entry["pages"], entry["how"], entry["page"]), ("ok", held, "text", held[0]))
+        self.assertEqual(new["items"]["I03"], self.result["items"]["I03"])
+        self.assertEqual(self.models[1].prompts, [])  # the second model is asked only when the first is not sure
+        self.assertEqual(self.result["items"]["I02"]["status"], "section_not_found")
+
+    def test_a_report_larger_than_the_window_is_shortened_also_when_the_counter_refuses_it(self):
+        """The counter of the bridge raises over_budget for a text over the window (Ollama); any other refusal still stops."""
+        sizes = []
+
+        def count(text):
+            sizes.append(len(text))
+            if len(sizes) < 3:
+                raise NotRun("over_budget", "larger than the window")
+            return 1
+        new = self.by_text([{"pages": [2], "match": "close"}], [], count=count)
+        self.assertEqual(new["items"]["I02"]["pages"], [2])
+        self.assertGreater(sizes[0], sizes[2])
+
+        def unreachable(text):
+            raise NotRun("unreachable", "no daemon")
+        with self.assertRaises(NotRun):
+            self.by_text([{"pages": [2], "match": "close"}], [], count=unreachable)
+
+    def test_the_second_model_is_asked_when_the_first_is_not_sure(self):
+        new = self.by_text([{"pages": [2], "match": "weak"}], [{"pages": [4, 3], "match": "close"}])
+        self.assertEqual(new["items"]["I02"]["pages"], [3, 4])
+
+    def test_no_sure_answer_leaves_the_item_without_a_section(self):
+        new = self.by_text([{"pages": [], "match": "weak"}], [{"pages": [], "match": "close"}, {"pages": [], "match": "weak"}])
+        self.assertEqual(new["items"]["I02"]["status"], "section_not_found")
+
+    def test_a_page_that_is_not_a_content_page_is_refused_and_asked_again(self):
+        new = self.by_text([{"pages": [99], "match": "close"}, {"pages": [2], "match": "close"}], [])
+        self.assertEqual(new["items"]["I02"]["pages"], [2])
+        self.assertIn("99", self.models[0].prompts[1])
+
+    def test_no_section_as_chosen_by_the_owner_is_never_changed(self):
+        self.result = ugs_sections.apply_assignments(self.result, {"I02": "none"}, len(PAGES))
+        self.assertEqual(self.by_text([], [])["items"]["I02"], self.result["items"]["I02"])
+        self.assertEqual(ugs_sections.settle_alone(self.result, [1], len(PAGES))["items"]["I02"], self.result["items"]["I02"])
+
+    def test_with_no_owner_an_item_without_a_section_is_read_on_every_content_page(self):
+        new = ugs_sections.settle_alone(self.result, [2, 3, 5], len(PAGES))
+        entry = new["items"]["I02"]
+        self.assertEqual((entry["status"], entry["pages"], entry["how"]), ("ok", [2, 3, 5], "whole_report"))
+        self.assertEqual(new["items"]["I01"], self.result["items"]["I01"])
+        self.assertFalse(ugs_sections.needs_review(new))
+        self.assertEqual(new["settled_by"], "program")
+        self.assertNotIn("settled_by", self.result)
+
+    def test_with_no_owner_and_no_content_page_the_report_still_waits(self):
+        with self.assertRaises(ValueError):
+            ugs_sections.settle_alone(self.result, [], len(PAGES))
+
     def test_pages_and_a_heading_can_be_given_together_and_the_note_sits_on_the_heading(self):
         new = ugs_sections.apply_assignments(self.result, {"I02": f"{self.intro},p7-8"}, len(PAGES))
         entry = new["items"]["I02"]

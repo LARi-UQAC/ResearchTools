@@ -18,6 +18,7 @@ import fitz
 
 # The validation codes are owned by ugs_grade (R2): the annex only labels them.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ugs_config
 from ugs_grade import GRADE_CODES, element_losses, load_grade_scale
 from page_coverage import PAGE_COVERAGE_CHECK_ID
 from crossref_checks import (CHECK_IDS, CITATION_CHECK_ID, COUNT_CHECK_IDS, APPENDIX_CHECK_ID, UNTITLED_CHECK_ID, TITLE_KIND_CHECK_ID,
@@ -474,7 +475,7 @@ def _share_losses(losses: list, target: Decimal, decimals: int) -> list:
     return [value * quantum for value in shown]
 
 
-def read_score_decimals(path: Path = DEFAULT_LABELS.parent / "ugs_config.json") -> int:
+def read_score_decimals(path: Path = ugs_config.default_path()) -> int:
     """
     --------------------------------------------------------------------------
     Purpose:
@@ -518,7 +519,7 @@ def _cut_words(text: str, max_words: int) -> str:
     return " ".join(words[:max_words]) + "..."
 
 
-def read_element_label_words(path: Path = DEFAULT_LABELS.parent / "ugs_config.json") -> int:
+def read_element_label_words(path: Path = ugs_config.default_path()) -> int:
     """
     --------------------------------------------------------------------------
     Purpose:

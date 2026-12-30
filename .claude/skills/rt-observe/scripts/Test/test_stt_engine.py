@@ -6,6 +6,7 @@
 """Tests for stt_engine.py. Never loads a real STT model - the loader is
 always injected, so this suite runs with no faster-whisper install (R21)."""
 import io
+import json
 import sys
 import tempfile
 import threading
@@ -67,6 +68,29 @@ class TranscribeCase(unittest.TestCase):
         stt_engine.transcribe(b"a", CONFIG, loader=loader)
         stt_engine.transcribe(b"b", CONFIG, loader=loader)
         self.assertEqual(calls["n"], 1)
+
+    def test_another_model_in_the_settings_replaces_the_loaded_one(self):
+        import stt_engine
+        stt_engine.reset_loaded_model()
+        other = json.loads(json.dumps(CONFIG))
+        other["voice"]["stt"]["model_size"] = {"value": "another-model"}
+        loaded = []
+
+        def loader(name):
+            return lambda: loaded.append(name) or _FakeModel([_FakeSegment(name)])
+
+        self.assertEqual("first", stt_engine.transcribe(b"a", CONFIG, loader=loader("first")))
+        self.assertEqual("second", stt_engine.transcribe(b"a", other, loader=loader("second")))
+        self.assertEqual("second", stt_engine.transcribe(b"a", other, loader=loader("third")))
+        self.assertEqual(["first", "second"], loaded)
+
+        def broken():
+            raise OSError("no such model")
+
+        with self.assertRaises(stt_engine.SttUnavailable):
+            stt_engine.transcribe(b"a", CONFIG, loader=broken)
+        self.assertEqual("back", stt_engine.transcribe(b"a", other, loader=loader("back")),
+                         "the old model left its memory before the new one was loaded")
 
     def test_missing_dependency_is_a_named_error(self):
         import stt_engine
@@ -184,6 +208,51 @@ class WarmCase(unittest.TestCase):
 
         reason = stt_engine.warm(CONFIG, loader=broken)
         self.assertIn("requirements-voice", reason)
+
+
+class CardCase(unittest.TestCase):
+    """The speech model loads on the card given to it, by its slot number."""
+
+    def load(self, card, environ):
+        import stt_engine
+        seen = {}
+
+        def model(name, **options):
+            seen.update(options, name=name, order=environ.get("CUDA_DEVICE_ORDER"))
+            if name == "broken":
+                raise RuntimeError("no memory")
+            return seen
+        stt_engine.load_on_card(model, "broken" if card == "broken" else "m",
+                                {"device": "cuda", "compute_type": "int8"},
+                                None if card is None else {"index": 1}, environ)
+        return seen
+
+    def test_the_slot_order_is_asked_during_the_load_only(self):
+        environ = {}
+        seen = self.load("other", environ)
+        self.assertEqual((1, "PCI_BUS_ID"), (seen["device_index"], seen["order"]))
+        self.assertEqual({}, environ, "a program started later must not see it")
+
+    def test_without_a_card_nothing_changes(self):
+        seen = self.load(None, {})
+        self.assertNotIn("device_index", seen)
+        self.assertIsNone(seen["order"])
+
+    def test_a_load_that_fails_puts_the_order_back(self):
+        environ = {}
+        with self.assertRaisesRegex(RuntimeError, "no memory"):
+            self.load("broken", environ)
+        self.assertEqual({}, environ)
+
+    def test_another_card_in_the_settings_loads_the_model_again(self):
+        import stt_engine
+        stt_engine.reset_loaded_model()
+        loads = []
+        for card in ("Card X", "Card X", "Card Y"):
+            stt = dict(CONFIG["voice"]["stt"], card={"value": card})
+            stt_engine._loaded_model({"voice": {"stt": stt}}, lambda: loads.append(1) or "model")
+        stt_engine.reset_loaded_model()
+        self.assertEqual(2, len(loads))
 
 
 class CudaDllCase(unittest.TestCase):

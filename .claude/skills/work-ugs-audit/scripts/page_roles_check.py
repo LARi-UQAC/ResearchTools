@@ -28,6 +28,7 @@ for _folder in (SCRIPTS_DIR, FIGURE_SCRIPTS):
     if str(_folder) not in sys.path:
         sys.path.insert(0, str(_folder))
 
+import front_pages
 import page_roles
 import ugs_ask
 import ugs_config
@@ -35,9 +36,11 @@ import ugs_config
 PROMPT_FILE = SCRIPTS_DIR.parent / "prompts" / "page_roles.md"
 CHECK_PROMPT_FILE = SCRIPTS_DIR.parent / "prompts" / "contents_check.md"
 SCHEMAS_FILE = SCRIPTS_DIR.parent / "prompts" / "schemas.json"
-SETTING_KEYS = ("dpi", "retries")
+SETTING_KEYS = ("dpi", "retries", "late_pages")
 STATE_FILE = "page_roles.json"
 FRONT_ROLES = ("cover", "version_signature", "table_of_contents", "list_of_figures", "list_of_tables", "executive_summary")
+LIST_MARKERS = ("table_of_contents_markers", "figure_list_markers", "table_list_markers")
+LIST_ROLES = ("table_of_contents", "list_of_figures", "list_of_tables")
 ROLE_CONTENT = "content"
 EXCLUDED_ROLES = ("cover", "version_signature")  # pages never read or judged, as page_coverage's excluded roles
 DONE, NOT_RUN = "done", "not_run"
@@ -55,7 +58,7 @@ def read_settings(path: Optional[Path] = None) -> Dict[str, Any]:
         path (Path or None): the configuration JSON; None reads ugs_config.default_path().
 
     Outputs:
-        settings (dict): dpi and retries, positive numbers.
+        settings (dict): dpi, retries and late_pages, positive numbers.
 
     Raises:
         ValueError: the file is unreadable or a key is absent, not a number or not positive (R3, the message names the key).
@@ -205,6 +208,28 @@ def _settle_block(text: str, answer: Dict[str, Any], call: Callable, template: s
             "block": {"first": answer["contents_first_line"], "last": answer["contents_last_line"]} if confirmed else None}
 
 
+def is_list_page(roles: List[str]) -> bool:
+    """Purpose: Tell whether a page is only a table of contents or a list of figures or tables. Inputs: roles (list of str), the
+    roles the model gave. Outputs: bool, False when the page also holds content."""
+    return ROLE_CONTENT not in roles and any(role in LIST_ROLES for role in roles)
+
+
+def names_a_list(text: str) -> bool:
+    """
+    Purpose: Tell whether a page names a table of contents or a list of figures or tables anywhere in its text, in either
+        language: a reason to ask the model what the page is, never a decision.
+    Inputs:
+        text (str): the text of the page.
+    Outputs:
+        bool: True when a marker of assets/front_matter.json is in the text, case and accents ignored.
+    Raises:
+        front_pages.FrontMatterConfigError: the marker file is missing or malformed.
+    """
+    data = front_pages.load_front_matter()
+    flat = front_pages._normalize(text)
+    return any(front_pages._normalize(word) in flat for key in LIST_MARKERS for words in data[key].values() for word in words)
+
+
 def check_report(pdf_path: Path, texts: List[str], call: Callable, settings: Dict[str, Any], fit: Dict[str, Any],
                  image_dir: Path, state: Optional[Dict[str, Any]] = None,
                  on_page: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
@@ -212,9 +237,13 @@ def check_report(pdf_path: Path, texts: List[str], call: Callable, settings: Dic
     --------------------------------------------------------------------------
     Purpose:
         Show the pages of a report to the vision model one after the other from page 1, and stop at the first page it calls
-        content: that page is where the content begins.
+        content: that page is where the content begins. Then ask about the later pages that may be a list.
 
     Details:
+        A summary or a foreword is content and may stand before the table of contents (measured 2026-12-28: five reports of
+        five). So, in the `late_pages` pages that follow the first content page, a page that names a list, or that follows a
+        page the model called a list, is asked too. The model decides, as before. A late page with no usable answer is
+        `not_run` and stays content; the check goes on.
         No number decides where the content begins: the model does, page by page. A page already `done` in `state` is not
         asked again, so a stopped run resumes. A page that answers `content` and also holds a contents block gives the first
         and the last line of the block, found again in the page text (`block` is None when they are not found, and the page
@@ -226,7 +255,7 @@ def check_report(pdf_path: Path, texts: List[str], call: Callable, settings: Dic
         pdf_path (Path): the PDF of the report.
         texts (List[str]): the text of each page, in order, for the model to copy a line from and to find the block again.
         call (Callable): the vision call, call(prompt, schema, images=None) -> dict.
-        settings (dict): the result of read_settings.
+        settings (dict): the result of read_settings (dpi, retries, late_pages).
         fit (dict): max_long_edge, photo_colors and jpeg_quality of the image sent to the model.
         image_dir (Path): where the images of the pages are written.
         state (dict | None): the document saved by an earlier call, to resume.
@@ -250,8 +279,15 @@ def check_report(pdf_path: Path, texts: List[str], call: Callable, settings: Dic
     check_template = CHECK_PROMPT_FILE.read_text(encoding="utf-8")
     validate, validate_check = _validator(), _check_validator()
     document = fitz.open(str(pdf_path))
+    first = None  # the first content page, once known
+    listed = False  # the page before is a list of the front matter
     try:
         for number in range(1, min(document.page_count, len(texts)) + 1):
+            if first is not None:
+                if number > first + int(settings["late_pages"]):
+                    break
+                if not listed and not names_a_list(texts[number - 1]):
+                    continue
             record = doc["pages"].get(str(number))
             if record is None or record["status"] != DONE:
                 prompt = template.replace("{{TEXT}}", texts[number - 1] if texts[number - 1].strip() else "(the page has no text layer)")
@@ -265,7 +301,10 @@ def check_report(pdf_path: Path, texts: List[str], call: Callable, settings: Dic
                     doc["pages"][str(number)] = {"status": NOT_RUN, "code": CODE_INVALID}
                     if on_page is not None:
                         on_page(doc)
-                    return doc
+                    if first is None:
+                        return doc
+                    listed = False
+                    continue
                 record = {"status": DONE, "roles": answer["roles"]}
                 if answer["roles"] == [ROLE_CONTENT] and answer["contents_block_present"]:
                     record.update(_settle_block(texts[number - 1], answer, call, check_template, check_schema, validate_check,
@@ -273,10 +312,12 @@ def check_report(pdf_path: Path, texts: List[str], call: Callable, settings: Dic
                 doc["pages"][str(number)] = record
                 if on_page is not None:
                     on_page(doc)
-            if ROLE_CONTENT in doc["pages"][str(number)]["roles"]:
+            roles = doc["pages"][str(number)]["roles"]
+            listed = first is not None and is_list_page(roles)
+            if first is None and ROLE_CONTENT in roles:
+                first = number
                 doc["first_content"] = number
                 doc["complete"] = True
-                return doc
     finally:
         document.close()
     return doc
@@ -295,7 +336,9 @@ def settle(doc: Dict[str, Any], script_roles: Dict[str, Any], script_excluded: L
         listed as changed. Otherwise the pages before the first content page take their roles from the model: a cover or a
         version and signature page is excluded, the other front roles are front pages that no item needs. The pages from the
         first content page on are content: an exclusion of the script past that page (a signature table inside the report)
-        is kept (the first content page itself is content, whatever the script said), a front role the script found past it is dropped. A page of the report that holds a contents block gives
+        is kept (the first content page itself is content, whatever the script said), a front role the script found past it is dropped.
+        A later page that the model itself called a list takes that role, and `body_start` is then the page after the last of
+        them, as in find_front_roles. A page of the report that holds a contents block gives
         `inline_contents` the first and last line of the block, which the language step does not read.
 
     Inputs:
@@ -319,7 +362,13 @@ def settle(doc: Dict[str, Any], script_roles: Dict[str, Any], script_excluded: L
     for number in range(1, first):
         for role in doc["pages"][str(number)]["roles"]:
             roles[role] = (roles[role] or []) + [number]
-    roles["body_start"] = first
+    late = [number for number in sorted(int(key) for key in doc["pages"]) if number > first
+            and is_list_page(doc["pages"][str(number)].get("roles") or [])]
+    for number in late:
+        for role in LIST_ROLES:
+            if role in doc["pages"][str(number)]["roles"]:
+                roles[role] = (roles[role] or []) + [number]
+    roles["body_start"] = late[-1] + 1 if late else first
     blocks = {str(number): record["block"] for number, record in doc["pages"].items() if record.get("block")}
     if blocks:
         roles["inline_contents"] = blocks

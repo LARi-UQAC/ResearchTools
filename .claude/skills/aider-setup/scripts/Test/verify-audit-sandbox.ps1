@@ -31,10 +31,14 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Driver = ""
+    [string]$Driver = "",
+    [string]$BudgetFile = ""
 )
 
 $ErrorActionPreference = "Stop"
+$ownEngineHome = $env:RT_ENGINE_HOME
+$env:RT_ENGINE_HOME = ""   # not the settings chosen on this computer (R21)
+try {   # given back at the end: a variable of this window outlives the script
 if ($Driver -eq "") {
     $Driver = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) "aider-plan.ps1"
 }
@@ -103,10 +107,14 @@ $stubBody = @(
     ':: ever reached, which is how this suite first reported a guard failure'
     ':: that was really a fixture failure.'
     'echo %* | findstr /C:"--exit" >nul && ( echo Main model: ollama_chat/qwen3.8-aider & exit /b 0 )'
-    'if not exist "%C%" ( echo 1> "%C%" & goto WRITER )'
-    'goto REVIEWER'
+    ':: The role comes from the folder, not from the number of the call: with the option that continues the open'
+    ':: steps, the second call is the writer again. Only the reviewer works in a sandbox folder.'
+    'echo %CD%| findstr /E /C:"-sandbox" >nul && ( echo 1> "%C%" & goto REVIEWER )'
+    'goto WRITER'
     ':WRITER'
     ('echo VALUE = 2 > "' + (Join-Path $proj "widget.py") + '"')
+    ':: A writer that leaves its step open is blocked before the review, so the step is ticked.'
+    ('(echo # Progress& echo.& echo ## plan1.md& echo - [x] widget.py) > "' + (Join-Path $plans "progress.md") + '"')
     'exit /b 0'
     ':REVIEWER'
     ':: The report goes to the audit.md in the CURRENT directory, which is what'
@@ -134,6 +142,16 @@ Set-Content -LiteralPath (Join-Path $stub "aider.cmd") -Value $stubBody -Encodin
 # lookup touches anything real.
 
 $env:PATH = $stub + ";" + $env:PATH
+$ownBudget = ""
+if (-not $BudgetFile) {
+    # No engine runs here: the same configuration, with the models not loaded and no Aider kept ready.
+    $settings = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $Driver)) "config\context-budget.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($settings.ollama.PSObject.Properties.Name -contains "keep_models_loaded") { $settings.ollama.keep_models_loaded = $false }
+    if ($settings.PSObject.Properties.Name -contains "speed") { $settings.PSObject.Properties.Remove("speed") }
+    $ownBudget = $BudgetFile = Join-Path (Split-Path -Parent (Split-Path -Parent $Driver)) ("config\budget-" + [guid]::NewGuid().ToString("N") + ".tmp.json")   # beside the files it names
+    [System.IO.File]::WriteAllText($BudgetFile, ($settings | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding $false))
+}
+$budgetArgument = @(); if ($BudgetFile) { $budgetArgument = @("-BudgetFile", $BudgetFile) }   # another configuration, e.g. with an option on
 $out = ""
 try {
     # -Path, not -Project. The driver takes the project as -Path and there is
@@ -144,11 +162,12 @@ try {
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $Driver `
               -Path $proj `
               -Model "ollama_chat/qwen3.8-aider" `
+              @budgetArgument `
               -TestCommand "python -m unittest discover -s Test -p test_*.py" `
               2>&1 | Out-String
 } catch {
     $out = $_ | Out-String
-}
+} finally { if ($ownBudget) { Remove-Item -LiteralPath $ownBudget -ErrorAction SilentlyContinue } }
 
 $after = ""
 if (Test-Path -LiteralPath (Join-Path $proj "widget.py")) {
@@ -185,3 +204,4 @@ Write-Host ""
 Write-Host ("passed {0}, failed {1}" -f $passed, $failed)
 Write-Host ("workspace: {0}" -f $root) -ForegroundColor DarkGray
 exit ([int]($failed -gt 0))
+} finally { $env:RT_ENGINE_HOME = $ownEngineHome }

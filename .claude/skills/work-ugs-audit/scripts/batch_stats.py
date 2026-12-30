@@ -30,11 +30,13 @@ Outputs:
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from string import Template
 from statistics import mean, stdev
+
+import file_replace
+import ugs_config
 
 class LoopStateError(RuntimeError):
     """Raised when loop_state.json exists but cannot be read as a loop counter (review round 2 F: never reset)."""
@@ -61,7 +63,7 @@ def write_json_atomic(path: Path, data: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     try:
         tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, path)
+        file_replace.replace(tmp, path)
     finally:
         if tmp.exists():
             tmp.unlink()
@@ -288,7 +290,7 @@ def main(argv=None):
             # Let's assume we load config to get max_loops.
             
             # Load config
-            config_path = Path(__file__).resolve().parent.parent / "assets" / "ugs_config.json"
+            config_path = ugs_config.default_path()
             # We don't have ugs_config imported here easily without circular deps or path issues.
             # Let's just hardcode the path to calibration targets for max_loops?
             # No, max_loops is in calibration_targets.json.
@@ -346,7 +348,7 @@ def main(argv=None):
     }
     
     # Load outlier_z from config
-    config_path = Path(__file__).resolve().parent.parent / "assets" / "ugs_config.json"
+    config_path = ugs_config.default_path()
     try:
         config = json.loads(config_path.read_text(encoding="utf-8"))
         outlier_z = config["batch.outlier_z"]["value"]

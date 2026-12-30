@@ -61,6 +61,15 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 TOKEN_RE = re.compile(r"\{([a-z_]+)\}")
 
+
+
+def _run_states(section):
+    """Purpose: the state of each measuring program, in one line, for a receipt.
+    Inputs: section (dict): the `models` section. Outputs: text (str)."""
+    return ", ".join("%s %s" % (name, (run or {}).get("state", "never started"))
+                     for name, run in section.get("runs", {}).items())
+
+
 # name -> (snapshot section it reads, predicate(section) -> (ok, detail))
 VERIFIERS = {
     "mirrors_no_lost": ("mirrors", lambda s: (
@@ -77,7 +86,22 @@ VERIFIERS = {
     "green_stamp": ("repo_state", lambda s: (
         s.get("green", {}).get("value") == "green",
         "green=%s" % s.get("green", {}).get("value"))),
+    # Issue #154, 2026-12-27: the actions built by collect_models from the settings of the scripts.
+    "measurement_started": ("models", lambda s: (
+        bool(s.get("busy")), "runs=%s" % _run_states(s))),
+    "measurement_stopped": ("models", lambda s: (
+        not s.get("busy"), "runs=%s" % _run_states(s))),
+    "engine_running": ("models", lambda s: (
+        bool(s.get("served")), "served=%s" % ", ".join(s.get("served", [])))),
+    "engine_stopped": ("models", lambda s: (
+        not s.get("served"), "served=%s" % ", ".join(s.get("served", [])))),
+    # Issue #154, 2026-12-29: the choice is in force when the files, read again, hold it.
+    "choice_active": ("models", lambda s, action: (
+        action["id"] in s.get("active", []), "active=%s" % ", ".join(s.get("active", [])))),
 }
+# These predicates also receive the action, and accept a section that is unavailable: the choice of
+# the speech model does not need the engines.
+WITH_ACTION = ("choice_active",)
 
 
 class ActionsError(RuntimeError):
@@ -129,6 +153,9 @@ class Runner:
                                effect check. None means verification is
                                unavailable and SAYS so rather than passing.
         which, run, clock, ident, profile_fn (callable): injected seams
+        extra_fn (callable): () -> entries in the form of actions.json that
+                             follow the files of this computer, read again at
+                             each use. None (the default) adds nothing.
         remote_sink (callable): payload -> (ok, detail), the journal-durable
                                 plan's second sink (Phase 2). None (the
                                 default, and every call site before 2026-09-24)
@@ -147,7 +174,7 @@ class Runner:
 
     def __init__(self, repo_root, home, values, catalog=None, section_fn=None,
                  which=None, run=None, clock=None, ident=None, profile_fn=None,
-                 settings_path=None, remote_sink=None):
+                 settings_path=None, remote_sink=None, extra_fn=None):
         self.repo_root = Path(repo_root)
         self.home = Path(home)
         self.values = dict(values)
@@ -161,7 +188,22 @@ class Runner:
         self.settings_path = (Path(settings_path) if settings_path
                               else self.home / ".claude" / "settings.json")
         self.remote_sink = remote_sink
-        self._by_id = {a["id"]: a for a in self.catalog["actions"]}
+        self.extra_fn = extra_fn
+        self._by_id = {}
+        self._entries()
+
+    def _entries(self):
+        """
+        Purpose: the whitelist of this moment: actions.json, then the entries built from the
+            settings of this computer. The whitelist stays closed, since nothing of a request
+            enters here, and an entry of actions.json is never replaced.
+        Inputs: None. Outputs: entries (list[dict]); `_by_id` holds the same ones.
+        """
+        entries = list(self.catalog["actions"])
+        known = {a["id"] for a in entries}
+        entries += [a for a in (self.extra_fn() if self.extra_fn else ()) if a["id"] not in known]
+        self._by_id = {a["id"]: a for a in entries}
+        return entries
 
     # -- resolution -----------------------------------------------------
     def _active_profile(self):
@@ -243,7 +285,7 @@ class Runner:
         """What the page renders. Each entry says whether it can run HERE, and
         an entry that cannot carries the reason instead of a dead button."""
         entries = []
-        for action in self.catalog["actions"]:
+        for action in self._entries():
             entry = {
                 "id": action["id"],
                 "label": action["label"],
@@ -252,6 +294,7 @@ class Runner:
                 "destructive": bool(action.get("destructive")),
                 "confirm": action.get("confirm"),
                 "verify": action.get("verify"),
+                "group": action.get("group"),
             }
             if entry["kind"] == "inbox":
                 entry["available"] = True
@@ -280,6 +323,8 @@ class Runner:
         ----------------------------------------------------------------------
         """
         action_id = body.get("id")
+        if self.extra_fn:
+            self._entries()             # a model may have been added or removed since the page was read
         action = self._by_id.get(action_id)
         if action is None:
             return self._refused(404, "no action %r is on the whitelist. The "
@@ -373,13 +418,15 @@ class Runner:
         except Exception as exc:                        # noqa: BLE001
             return None, ("the %s section could not be re-read: %s: %s"
                           % (section_name, type(exc).__name__, exc))
-        if not isinstance(section, dict) or section.get("status") not in (
-                "ok", None):
+        if not isinstance(section, dict) or (
+                section.get("status") not in ("ok", None)
+                and not (name in WITH_ACTION and "active" in section)):
             return None, ("the %s section is %s, so the effect could not be "
                           "checked: %s" % (section_name, section.get("status"),
                                            section.get("reason")))
         try:
-            ok, detail = predicate(section)
+            ok, detail = (predicate(section, action) if name in WITH_ACTION
+                          else predicate(section))
         except Exception as exc:                        # noqa: BLE001
             return None, "the effect check raised: %s: %s" % (
                 type(exc).__name__, exc)

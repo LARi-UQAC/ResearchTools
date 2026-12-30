@@ -119,6 +119,31 @@ class Base(unittest.TestCase):
                 io.open(path, encoding="utf-8").read().splitlines() if line]
 
 
+class NewEntries(Base):
+    """The entries built from the files of the engines: a model added while the dashboard runs."""
+
+    def test_a_new_entry_is_offered_and_runs_without_a_restart(self):
+        extra = []
+        runner = self.runner(catalog=fake_catalog())
+        runner.extra_fn = lambda: list(extra)
+        new = dict(fake_catalog()["actions"][0], id="bench.quick.new.strata")
+        ask = {"id": new["id"], "confirm": True}
+        self.assertEqual(404, runner.run(ask)["http_status"])
+        extra.append(new)
+        self.assertEqual("ok", runner.run(ask)["status"])
+        self.assertIn(new["id"], [e["id"] for e in runner.catalogue()])
+        extra.clear()
+        self.assertNotIn(new["id"], [e["id"] for e in runner.catalogue()])
+        self.assertEqual(404, runner.run(ask)["http_status"], "an entry that is gone cannot run")
+
+    def test_the_files_never_replace_an_entry_of_the_whitelist(self):
+        first = fake_catalog()["actions"][0]
+        runner = self.runner(catalog=fake_catalog())
+        runner.extra_fn = lambda: [dict(first, argv=["other"])]
+        runner.catalogue()
+        self.assertEqual(first["argv"], runner._by_id[first["id"]]["argv"])
+
+
 class Whitelist(Base):
 
     def test_an_id_that_is_not_on_the_whitelist_cannot_run(self):

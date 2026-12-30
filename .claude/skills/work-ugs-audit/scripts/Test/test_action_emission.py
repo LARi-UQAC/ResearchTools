@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -65,6 +66,19 @@ def rated_answer(evidence=None) -> dict:
     """A rated answer below the maximum, with evidence, so the text of the page is named in the call."""
     return {"status": "rated", "score": 5, "comment": "ok",
             "evidence": evidence if evidence is not None else [{"page": 1, "quote": MARKER}]}
+
+
+WHOLE = mock.patch("evidence_coverage.enabled", return_value=False)  # these suites prove one step; the option has its own suites
+
+
+def setUpModule():
+    """Start the default of always."""
+    WHOLE.start()
+
+
+def tearDownModule():
+    """Put the option back."""
+    WHOLE.stop()
 
 
 class TestStepContextDefault(unittest.TestCase):

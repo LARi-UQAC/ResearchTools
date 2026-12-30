@@ -76,6 +76,10 @@ class Calls:
                 return self.confirm or {"verdicts": [{"verdict": "agree", "reason": "r"}]}
             if props == {"text"}:
                 return {"text": " ".join(["word"] * 220)}
+            if props == {"sentences"}:
+                # 220 words in all, spread over the number of sentences asked.
+                count = schema["properties"]["sentences"]["minItems"]
+                return {"sentences": [" ".join(["word"] * (220 // count + (i < 220 % count))) for i in range(count)]}
             return {"notes": "n"}
         return call
 

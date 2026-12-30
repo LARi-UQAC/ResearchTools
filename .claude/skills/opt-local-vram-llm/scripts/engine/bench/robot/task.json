@@ -1,0 +1,21 @@
+{
+  "name": "robot planner",
+  "checks": 25,
+  "plans": ["world", "planner", "trajectory", "arcs", "render_map", "render_velocity", "app"],
+  "data": ["config.json", "requirements.txt"],
+  "testFolder": "Test",
+  "fixes": 2,
+  "minutesPerPlan": 20,
+  "testSeconds": 120,
+  "acceptSeconds": 180,
+  "maxTokens": { "off": 14336, "xhigh": 40000 },
+  "temperature": 0.6,
+  "topP": 0.95,
+  "mapTokens": 4096,
+  "chatHistoryTokens": 16384,
+  "chatHistoryProvenance": "Above this size Aider asks the model to summarize the conversation, and throws the summary away at the end of a plan. Value of the settings used in CalculCanada, chosen 2026-12-27. Without it: 87 requests instead of 48, 19 % of the prompt reused instead of 46 % (robot planner, 2026-12-29).",
+  "aiderPython": "%APPDATA%\\uv\\tools\\aider-chat\\Scripts\\python.exe",
+  "kit": "..\\..\\..\\aider-setup\\config",
+  "fast": "..\\..\\..\\aider-setup\\scripts\\aider-fast",
+  "provenance": "Specification and plans: example of the skill aider-setup, unchanged. Checks: written from the specification on 2026-12-26, never shown to a model. fixes, tokens, sampling: writer pass of aider-plan.ps1. minutesPerPlan: the slowest plan of the runs of 2026-12-27 took about 5 minutes."
+}

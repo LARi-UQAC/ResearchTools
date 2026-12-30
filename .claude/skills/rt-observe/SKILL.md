@@ -74,6 +74,40 @@ Live MCP connection state exists on no file on disk, so the roster read from con
 reported as *configured, liveness unavailable* unless the `claude` binary is on PATH. That is
 stated on screen rather than blanked.
 
+## Models and roles (2026-12-29, Issue #154)
+
+The tab **Models & Resolver** shows the local models by task (coding, grading, writing, review), what was measured for
+each on the card, and the buttons Optimize, Bench, Start and Stop of the fast engines of
+[opt-local-vram-llm](../opt-local-vram-llm/SKILL.md). It is also where a model is chosen. Tick a model, then:
+
+| Button | Written in | Read by |
+|---|---|---|
+| Use M as Coder, Auditor | `config\aider\` of the data folder | `aider-setup` |
+| Use M as Grader, Vision, Reviewer... | the role, through `model_resolver.py --adopt-role`, and `config\ugs_config.json`, which names the set of settings, once every grading role has a model of the card | `work-ugs-audit`, reviews |
+| Thinking: off, low, high, xhigh | `config\model-efforts.json`, one value per model | `ollama_bridge.py` |
+| Speech recognition: model and card | `.claude/local-voice-stt.json` | the voice panel, at the next recording |
+| Back to Ollama | removes the choice and gives back the roles held before | |
+
+The data folder is `RT_ENGINE_HOME`. Without it the tab says so and nothing else changes: every skill stays on Ollama
+and thinking stays off. The page sends an identifier only. The server builds the command from its own list, asks for a
+confirmation, then reads the file again: a choice that is not in the file is shown as not done. `model_choice.py` refuses
+(exit 2) a model that is not optimized, does not fit, has the other role of the pair, has a smaller window than its role
+needs, or whose card is absent. The replaced files are kept beside the new ones, with `previous` in their name.
+The settings of the kit are a copy: when `aider-setup/config` changes later, the choice is shown as out of date, the kit
+refuses to run on it (exit 2), and the choice is made again.
+
+Every line names the role and the card of its model. The table Speech does the same for speech to text (STT) and text to
+speech (TTS, the voice of the browser, no card). When no card is chosen, speech takes the first card that is not the one
+of the engines (`gpuUuid` of `machine.json`), because Optimize and Bench refuse a card that already holds a model. A
+chosen card that is absent is refused by name.
+
+`start_long.py` starts and stops the comparison of the engines and the bench of the speech models. `tuning_history.py`
+keeps one line per optimization in `results\tuning-history.jsonl`, and in PostgreSQL when the journal uses it.
+
+**Limits.** A role goes to a model of the engines only while its set is started. The effort is kept per model, not per task, because
+the bridge knows only the model. Proven by `test_collect_models.py`, `test_model_choice.py`, `test_start_long.py`,
+`test_stt_engine.py` and `test_tuning_history.py`, on invented data.
+
 ## Actions of the local roles (2026-11-17)
 
 `collect_local.py` reads the action records that a local role writes to the bridge log (`event` equal to `action`,

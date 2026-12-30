@@ -1,0 +1,60 @@
+diff --git a/src/models/qwen35.cpp b/src/models/qwen35.cpp
+index 30d2466..eabed3a 100644
+--- a/src/models/qwen35.cpp
++++ b/src/models/qwen35.cpp
+@@ -1,6 +1,9 @@
+ #include "models.h"
+ #include "llama-memory-recurrent.h"
+ 
++#include <cmath>
++#include <cstdlib>
++
+ void llama_model_qwen35::load_arch_hparams(llama_model_loader & ml) {
+     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS,       hparams.f_norm_rms_eps);
+     ml.get_key_or_arr(LLM_KV_ROPE_DIMENSION_SECTIONS,    hparams.rope_sections, 4, true);
+@@ -541,6 +544,20 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_ffn(ggml_tensor * cur, cons
+     return cur;
+ }
+ 
++// Number of vocabulary ids that the MTP head scores, from LLAMA_MTP_DRAFT_VOCAB.
++// Input: n_vocab, rows of the head. Output: n_vocab when the variable is absent, not a number or out of range.
++static int64_t llama_mtp_draft_vocab(int64_t n_vocab) {
++    static const int64_t wanted = [] {
++        const char * env = getenv("LLAMA_MTP_DRAFT_VOCAB");
++        const int64_t n = env ? strtoll(env, nullptr, 10) : 0;
++        if (n > 0) {
++            LLAMA_LOG_INFO("%s: MTP drafts use the first %lld ids of the vocabulary\n", "llama_mtp_draft_vocab", (long long) n);
++        }
++        return n;
++    }();
++    return wanted > 0 && wanted < n_vocab ? wanted : n_vocab;
++}
++
+ // LLM_GRAPH_TYPE_DECODER_MTP draft head for Qwen3.5/3.6 dense series
+ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
+     : llm_graph_context(params) {
+@@ -701,7 +718,23 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
+     if (model.d2t) {
+         GGML_ASSERT(head_w->ne[1] == model.d2t->ne[0] && "QWEN MTP: selected LM head output dimension must match d2t draft vocabulary size");
+     }
+-    cur = build_lora_mm(head_w, cur);
++
++    // Optional: draft over the first ids of the vocabulary only (LLAMA_MTP_DRAFT_VOCAB=N, default: all).
++    // A BPE vocabulary is ordered by merge, so low ids are the frequent tokens. The head is a view, no
++    // extra memory. A token outside the range is never drafted: the target model writes it itself.
++    // Author: Martin Otis, with Claude. Date: 2026-12-28.
++    const int64_t n_head = llama_mtp_draft_vocab(head_w->ne[1]);
++    const bool short_head = !model.d2t && n_head < head_w->ne[1];
++    if (short_head) {
++        ggml_tensor * head_v = ggml_view_2d(ctx0, head_w, head_w->ne[0], n_head, head_w->nb[1], 0);
++        cur = ggml_mul_mat(ctx0, head_v, cur);
++        cb(cur, "mtp_short_head", -1);
++        ggml_tensor * rest = ggml_fill(ctx0,
++                ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, head_w->ne[1] - n_head, cur->ne[1]), -INFINITY);
++        cur = ggml_concat(ctx0, cur, rest, /*dim=*/ 0);
++    } else {
++        cur = build_lora_mm(head_w, cur);
++    }
+     cb(cur, "result_output", -1);
+ 
+     if (model.d2t) {

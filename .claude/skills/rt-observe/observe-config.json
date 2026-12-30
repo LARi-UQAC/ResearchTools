@@ -135,6 +135,11 @@
     }
   },
   "ttl_seconds": {
+    "models": {
+      "value": 5,
+      "unit": "seconds",
+      "provenance": "chosen 2026-12-27 - collect_models.py reads five small files, and the progress of a measurement is worth seeing within seconds"
+    },
     "usage": {
       "value": 600,
       "unit": "seconds between whole-transcript usage scans",
@@ -207,6 +212,31 @@
     }
   },
   "timeouts_seconds": {
+    "engine_start": {
+      "value": 480,
+      "unit": "seconds to load a set of models",
+      "provenance": "chosen 2026-12-27 - two models of about 20 GB each, limited to 240 s each by config/gateway.json of the scripts"
+    },
+    "card_list": {
+      "value": 10,
+      "unit": "seconds",
+      "provenance": "chosen 2026-12-28 - nvidia-smi answers in less than one second here; read once, when the page starts"
+    },
+    "role_change": {
+      "value": 60,
+      "unit": "seconds for one call of model_resolver.py",
+      "provenance": "chosen 2026-12-29 - the resolver itself waits for one 'ollama list'"
+    },
+    "long_start": {
+      "value": 60,
+      "unit": "seconds until a comparison or a speech bench has begun, or is stopped",
+      "provenance": "chosen 2026-12-29 - same limit as Start-LlmDetached of the scripts"
+    },
+    "engine_detach": {
+      "value": 90,
+      "unit": "seconds until a measurement has begun, or a stop is finished",
+      "provenance": "chosen 2026-12-27 - the scripts themselves wait at most 60 s for the first progress line (Start-LlmDetached)"
+    },
     "subprocess_default": {
       "value": 20,
       "unit": "seconds",
@@ -260,7 +290,146 @@
       "provenance": "specified 2026-11-09 - the Ollama daemon and the runner it starts for the loaded model, the same two names the watchdog sums"
     }
   },
+  "meters": {
+    "window_s": {
+      "value": 10,
+      "unit": "seconds",
+      "provenance": "owner, 2026-12-27 - a live mean covers the last 10 seconds"
+    },
+    "instant_s": {
+      "value": 1.5,
+      "unit": "seconds",
+      "provenance": "chosen 2026-12-28 - the live file has several lines a second, so this is the speed of now without the jump of a single pass"
+    },
+    "silent_s": {
+      "value": 5,
+      "unit": "seconds",
+      "provenance": "chosen 2026-12-28 - the card is read ten times a second; after this silence the meters show nothing rather than an old value"
+    },
+    "tail_bytes": {
+      "value": 65536,
+      "unit": "bytes",
+      "provenance": "chosen 2026-12-28 - a line of the card file has about 60 bytes, so this holds more than 10 seconds at 10 lines a second"
+    },
+    "short_tokens": {
+      "value": 1000,
+      "unit": "tokens",
+      "provenance": "chosen 2026-12-28 - the programs of the short tests have prompts under 500 tokens"
+    },
+    "long_tokens": {
+      "value": 10000,
+      "unit": "tokens",
+      "provenance": "chosen 2026-12-28 - the reading test of the optimizer has prompts of 19,000 to 23,300 tokens"
+    },
+    "tasks": {
+      "value": {
+        "coding": {
+          "label": "Coding",
+          "scored": true,
+          "writes": "kit",
+          "set": "coding",
+          "note": "Before the kit starts, start the models: coding.",
+          "roles": {
+            "coder": {
+              "title": "Coder"
+            },
+            "auditor": {
+              "title": "Auditor"
+            }
+          }
+        },
+        "grading": {
+          "label": "Grading",
+          "scored": false,
+          "writes": "roles",
+          "set": "grading",
+          "note": "Give all four roles a model of the card before a batch: the settings of the card come with the last one, and the window of the grading needs RT_OLLAMA_URL = the address of these models.",
+          "roles": {
+            "ugs-grader": {
+              "title": "Grader"
+            },
+            "ugs-auditor": {
+              "title": "Auditor"
+            },
+            "ugs-vision": {
+              "title": "Vision"
+            },
+            "ugs-equation-reader": {
+              "title": "Equations"
+            }
+          }
+        },
+        "writing": {
+          "label": "Writing",
+          "scored": false,
+          "roles": {
+            "writer": {
+              "title": "Writer",
+              "card": "RTX A1000"
+            }
+          }
+        },
+        "review": {
+          "label": "Review",
+          "scored": false,
+          "writes": "roles",
+          "note": "With a model of the card, the window of the review needs RT_OLLAMA_URL = the address of this model. claude-ollama uses the same role and does not reach this address: name an Ollama model with -Model.",
+          "roles": {
+            "session": {
+              "title": "Reviewer"
+            }
+          }
+        }
+      },
+      "unit": "task -> roles of model_resolver.py, in the order of the page; scored means that the coding bench gives the roles. writes: what a choice changes, kit (settings of aider-setup) or roles (model_resolver.py), absent when the task keeps its model; set: the set of gateway.json that serves the task",
+      "provenance": "specified: Issue #154, zone 2, and the owner on 2026-12-28. Card of the writer: owner, 2026-12-26"
+    },
+    "efforts": {
+      "value": [
+        "off",
+        "low",
+        "high",
+        "xhigh"
+      ],
+      "unit": "efforts that the engines accept (llmserve.py), off first",
+      "provenance": "owner, 2026-12-28: off for coding, xhigh for general use. off is what the skills send today"
+    },
+    "role_level": {
+      "value": "full",
+      "unit": "level of config/bench-coding.json",
+      "provenance": "owner, 2026-12-27 - the bench of the table is the robot planner"
+    },
+    "speed": {
+      "value": [
+        0,
+        350
+      ],
+      "unit": "tokens per second",
+      "provenance": "chosen 2026-12-28 - highest answer measured: 306 tokens per second"
+    },
+    "power": {
+      "value": [
+        0,
+        300
+      ],
+      "unit": "W",
+      "provenance": "chosen 2026-12-28 - highest reading measured: 291 W, limit of the card: 250 W"
+    },
+    "temperature": {
+      "value": [
+        20,
+        80
+      ],
+      "unit": "C",
+      "provenance": "chosen 2026-12-28 - 28 C at rest, engine stopped at 65 C, maximum of the maker 82 C"
+    }
+  },
   "caps": {
+    "models_history": {
+      "value": 20,
+      "unit": "runs of the coding bench listed",
+      "provenance": "chosen 2026-12-27 - the ranking keeps the last run of every model, this list is only the recent past"
+    },
     "rounds_max": {
       "value": 10,
       "unit": "round folders listed",
@@ -439,6 +608,10 @@
         "value": "cuda",
         "provenance": "chosen by the operator 2026-09-26 ('no CPU, all on GPU') - matches Devoir2's speech_device=cuda. Needs the NVIDIA runtime of requirements-voice-cuda.txt on a machine without a system CUDA Toolkit. Nothing larger than Whisper small fits beside the resident writer-role model without WDDM demoting part of the LLM to system RAM (measured 2026-09-26, per-process GPU Process Memory counters)"
       },
+      "card": {
+        "value": null,
+        "provenance": "owner, 2026-12-29 - null: the card that the engines do not use when there is one (an optimization refuses above 600 MiB used, this model takes 1,184), else the only or the largest card. A name of nvidia-smi chooses one; the dashboard writes the choice of this computer in .claude/local-voice-stt.json"
+      },
       "language": {
         "value": null,
         "provenance": "chosen 2026-09-26 - the per-request voice-panel dropdown (auto/en/fr) governs; this stays null as the fallback default when a caller omits language entirely"
@@ -467,6 +640,14 @@
     }
   },
   "paths": {
+    "model_state": {
+      "value": ".claude/local-model-state.json",
+      "provenance": "specified: the file written by model_resolver.py, relative to the repository root"
+    },
+    "engine_scripts": {
+      "value": ".claude/skills/opt-local-vram-llm/scripts/engine",
+      "provenance": "specified: Issue #154, folder of the measuring scripts, relative to the repository root. An absolute path is accepted for a copy kept elsewhere"
+    },
     "round_roots": {
       "value": ["docs/superpowers/todo", "docs/superpowers/plans"],
       "provenance": "specified: rule R38 and R26, where an effort's plan files wait (todo) or are being executed (plans), relative to the repository root"

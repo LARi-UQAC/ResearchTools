@@ -1,0 +1,4 @@
+# opt-local-vram-llm, fast engines - runtime dependencies. Added 2026-12-29 (Issue #154): the scripts imported them and declared nothing.
+tokenizers==0.23.3  # gateway/llmserve.py, gguftok.py: the tokenizer of a model file
+Jinja2==3.1.6       # gateway/llmserve.py, profiles.py: the chat template of a model
+numpy==2.4.6        # gateway/convert.py, draftlayer.py: conversion of a model

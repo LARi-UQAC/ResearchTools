@@ -142,6 +142,52 @@ as a candidate for the role, prints the `model_resolver.py --qualify` command, a
 tool measures memory and speed. Different criterion, different oracle, and adopting a tag
 changes what the local agents execute.
 
+## Second method: fast engines on a large card (Issue #154)
+
+`scripts/engine/` runs the same models faster than Ollama on a card with much memory (written for an RTX 8000,
+48 GB). **It is optional.** Without it, every skill keeps working on the installed Ollama and nothing below applies.
+The windows of the roles are never changed: an engine receives the window of ResearchTools.
+
+**Data folder.** The variable `RT_ENGINE_HOME` names one folder of this computer, outside the repository. It holds the
+engines, the models, `results\`, `state\` and `config\`. Copy `machine.example.json` and `tuned.example.json` of
+`scripts/engine/config/` there as `config\machine.json` and `config\tuned.json`, then write the identifiers and the
+limits of your own cards. When the variable or a file is missing, every script refuses (exit code 2) and names it.
+
+| Command (in `scripts/engine/`) | What it does | Rules in `config/` |
+|---|---|---|
+| `Build-Engine.ps1 -Name E` | Builds or downloads an engine named in the list, with its checksum | `engines.json` |
+| `Convert-Model.ps1 -Name M -Path F` | Prepares a new model for the Strata engine | `convert.json` |
+| `Optimize-Gateway.ps1 -Model M -Apply` | Tries one setting after the other, keeps it only if it is faster with the same quality, writes `tuned.json` | `tuning.json` |
+| `Optimize-Gateway.ps1 -Set S -Apply` | The same for two models kept together on the card, writes `gateway.json` in the data folder | `settune.json` |
+| `Compare-Engines.ps1 -Model M` | Same text on each engine: speed, power, temperature, memory, delays | `comparison.json` |
+| `Bench-Model.ps1 -Model M -Level quick, hard or full` | Coding only: programs checked by hidden tests | `bench-coding.json` |
+| `Start-Gateway.ps1 -Set S`, `Stop-Gateway.ps1` | Serves the models of a set on one local address, then frees the card | `gateway.json` |
+| `Stop-Measurement.ps1` | Stops the optimizer or the bench, with the engine it started | |
+| `Install-Writer.ps1` | A faster server for the `local-writer` role on a small card | `writer.json` |
+| `Optimize-Model.ps1`, `Start-Model.ps1`, `Stop-Model.ps1` | llama.cpp alone. Never run to the end, no skill uses them | `bench.json` |
+
+`-Detach` returns at once, the progress is in `state\`. Exit codes: 0 finished, 2 refused, 1 failure.
+
+**Protections.** The card is chosen by its identifier, never by its number. The engine is stopped at the temperature
+and at the shared memory limits of `machine.json`. A busy card is refused. The programs of the bench run in a closed
+box (`python gateway\sandbox.py --install` once per computer), on two processor cores.
+
+**Choosing a model for a task** is done in the dashboard ([../rt-observe/SKILL.md](../rt-observe/SKILL.md), "Models
+and roles"), never by an optimizer.
+
+**Python.** The scripts find `.venv-skills` of this clone by themselves (`scripts/lib/rt-venv.ps1`), so no environment
+has to be active and another active one changes nothing. When it is absent they refuse and name the command that builds
+it. A full path in a key `python` of `gateway.json` replaces it (`verify-gateway.ps1`).
+
+**Limits.** No lock is shared by the optimizer, the bench, the kit and the grading: a busy card is refused, nothing
+waits. The resolver only knows the models that Ollama lists: to give a role to a model of the engines, start its set
+first. A grading with these models needs `RT_OLLAMA_URL` set to the address of the gateway in its window.
+
+**Evidence.** Settings, engines and models were measured on the cards in the source project before the copy (184 series
+of requests, 19 coding benches, 22 reports graded, complete runs of the kit, December 2026). Here only the offline
+tests ran: `scripts/engine/Test/`, `scripts/test/verify-engine-tools.ps1`, `verify-engine-bench.ps1` and
+`verify-gateway.ps1`. The start of the models on the card was not checked after the copy.
+
 ## Expected failure
 
 A model whose weights nearly fill the card retains nothing, at any rung of any axis value.

@@ -39,6 +39,7 @@ import quote_match
 import reference_table
 import ugs_sections
 import crossref_checks
+import parallel_units
 
 # The one table of validation codes (R5). A code is snake_case, at most 30 characters, never report text.
 # A quote that no tier verifies is no longer an item refusal (review round 2, item 2): it makes its element partial.
@@ -1523,34 +1524,33 @@ def grade_report(
     Outputs:
         dict - The full grade report.
     """
-    items_to_grade = []
     existing_items = {}
     missing_max_chars = read_missing_max_chars(default_path())
     if existing and "items" in existing:
         for item in existing["items"]:
             existing_items[item["item_id"]] = item
 
-    for item in rubric["items"]:
-        item_id = item["id"]
-        if item_id in existing_items:
-            items_to_grade.append(existing_items[item_id])
-        else:
-            entry = None if sections is None else (sections.get("items") or {}).get(item_id)
-            if sections is not None and (entry is None or entry.get("status") != "ok"):
-                code = "section_not_found" if entry is None else entry.get("status", "section_not_found")
-                record = _no_answer_record(item_id, code, 0, code)
-            else:
-                record = grade_item(
-                    item, pages if sections is None else ugs_sections.pages_for_item(pages, sections, item_id),
-                    call, ctx, language, calibration_note, report_id, missing_max_chars,
-                    section_pages=None if entry is None else entry["pages"]
-                )
-            items_to_grade.append(record)
-            if on_item:
-                on_item(item_id, record)
+    def grade_one(item: dict) -> dict:
+        """The record of one item: graded on its own pages, or not run when its section is not settled."""
+        entry = None if sections is None else (sections.get("items") or {}).get(item["id"])
+        if sections is not None and (entry is None or entry.get("status") != "ok"):
+            code = "section_not_found" if entry is None else entry.get("status", "section_not_found")
+            return _no_answer_record(item["id"], code, 0, code)
+        return grade_item(
+            item, pages if sections is None else ugs_sections.pages_for_item(pages, sections, item["id"]),
+            call, ctx, language, calibration_note, report_id, missing_max_chars,
+            section_pages=None if entry is None else entry["pages"]
+        )
 
+    def graded(item: dict, record: dict) -> None:
+        """Keep one record and save it."""
+        existing_items[item["id"]] = record
+        if on_item:
+            on_item(item["id"], record)
+
+    parallel_units.run([item for item in rubric["items"] if item["id"] not in existing_items], grade_one, graded, parallel_units.workers())
     return {
         "report_id": report_id,
         "loop": loop,
-        "items": items_to_grade
+        "items": [existing_items[item["id"]] for item in rubric["items"]]
     }

@@ -782,6 +782,25 @@ class TestThinkingDoesNotEatTheReplyReserve(unittest.TestCase):
         payload = ob.build_payload("prompt", "some:tag", 7, 8192)
         self.assertIs(payload["think"], False)
 
+    def test_the_effort_chosen_in_the_dashboard_is_sent_for_that_model_only(self):
+        """Issue #154: a model of the fast engines can think, an Ollama model never does."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config" / "model-efforts.json"
+            path.parent.mkdir()
+            with mock.patch.dict(os.environ, {"RT_ENGINE_HOME": tmp}):
+                def think(model):
+                    return ob.build_payload("prompt", model, 7, 8192)["think"]
+                self.assertIs(think("fast:card"), False)
+                path.write_text('{"fast:card": "xhigh", "calm:card": "off"}', encoding="utf-8")
+                self.assertEqual("xhigh", think("fast:card"))
+                self.assertIs(think("calm:card"), False)
+                self.assertIs(think("some:tag"), False)
+                path.write_text("{", encoding="utf-8")
+                with self.assertRaisesRegex(ob.BridgeError, "cannot be read"):
+                    think("some:tag")
+            with mock.patch.dict(os.environ, {"RT_ENGINE_HOME": ""}):
+                self.assertIs(think("fast:card"), False)
+
     def test_a_daemon_that_rejects_the_field_is_retried_without_it_and_says_so(self):
         seen = []
 

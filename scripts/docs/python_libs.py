@@ -570,7 +570,7 @@ def find_findings(root: Path, envs: list, notes: dict, imports: dict) -> list:
     if skills.is_dir():
         for current, dirs, files in os.walk(skills, followlinks=False):
             here = Path(current)
-            dirs[:] = sorted(d for d in dirs if not _is_link(here / d))
+            dirs[:] = sorted(d for d in dirs if d not in notes["skip_dirs"] and not _is_link(here / d))
             if "requirements.txt" in files:
                 on_disk.append(here / "requirements.txt")
     on_disk += list(root.glob("requirements-docs.txt"))
@@ -584,6 +584,8 @@ def find_findings(root: Path, envs: list, notes: dict, imports: dict) -> list:
     runs_in = _scope_environments(envs)
     first = envs[0]["name"] if envs else ""
     for name, info in imports.items():
+        if name in notes.get("not_from_pip", {}):   # a library read from the sources of a program
+            continue
         dist = _import_to_dist(name, notes, declared_all)
         where = ", ".join(info["scopes"])
         if dist is None:

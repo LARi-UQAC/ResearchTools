@@ -59,6 +59,11 @@ run's fixed cost and task budget ([chapter 10](10-rt-observe-dashboard.md)). The
 the two executors is described in [chapter 11](11-local-coding.md).
 <!-- local-coding:end -->
 
+The kit has two sets of settings. The default runs on Ollama. The second one, chosen in the
+[dashboard](10-rt-observe-dashboard.md), uses the fast engines of `opt-local-vram-llm` and keeps both models on a large
+card. The student zip has the default only. `plan_clean.py` prepares the spec and the plans for the small writer model,
+and removes the licence comment of the documents: only the code keeps it.
+
 ## The nightly run
 
 `aider-setup` is not a wrapper around `local-coder`, and does not go through an interactive

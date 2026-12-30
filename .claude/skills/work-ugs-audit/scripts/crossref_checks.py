@@ -24,7 +24,12 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 SCRIPTS_DIR = Path(__file__).resolve().parent
 FIGURE_REVIEW_SCRIPTS = SCRIPTS_DIR.parent.parent / "figure-review" / "scripts"
 FIGURE_REVIEW_ASSETS = SCRIPTS_DIR.parent.parent / "figure-review" / "assets"
-DEFAULT_CONFIG_PATH = SCRIPTS_DIR.parent / "assets" / "ugs_config.json"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import ugs_config  # noqa: E402
+
+DEFAULT_CONFIG_PATH = ugs_config.default_path()
 DEFAULT_MARKERS_PATH = FIGURE_REVIEW_ASSETS / "element_markers.json"
 if str(FIGURE_REVIEW_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(FIGURE_REVIEW_SCRIPTS))

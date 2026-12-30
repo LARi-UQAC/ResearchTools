@@ -61,6 +61,9 @@ post-media/
 # braces for a --log override that lands inside the repo, not the primary control.
 .claude/local-model-state.json
 .claude/local-model-config.json
+# Servers of the models tuned with their own engine, and speech model chosen in rt-dashboard (Issue #154)
+.claude/local-model-servers.json
+.claude/local-voice-stt*.json
 .claude/.maintenance.lock
 loop-bridge-log.jsonl
 
@@ -154,3 +157,6 @@ site/
 .claude/skills/aider-setup/watchdog/aider-watchdog.exe
 # Measurements of the models on this machine, written by aider-watchdog reference.
 .claude/skills/aider-setup/config/model-reference.json
+
+# Report of a working session, for its owner only
+/myreport.md

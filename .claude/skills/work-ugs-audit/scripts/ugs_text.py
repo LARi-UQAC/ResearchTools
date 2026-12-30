@@ -69,6 +69,10 @@ class StepContext:
     min_word_len: int
     # Optional action emitter (ugs_events.make_emitter): None keeps every step silent, as before plan 10.
     emit: Optional[Callable[..., None]] = None
+    # The token counter of the auditor's own model; None counts with `count`. Two models cut one text into different tokens.
+    audit_count: Optional[Callable[[str], int]] = None
+    # The largest share of its pages an audit prompt that is too large may leave out (0: none, the item is then not audited).
+    audit_max_left_out: float = 0.0
 
 def _normalize_word(word: str) -> str:
     """

@@ -71,6 +71,8 @@ SECTION_TTL_KEY = {
     "rex": "rex",
     # Plan stages and review loops: a few folders and small ledgers.
     "rounds": "rounds",
+    # Issue #154: a few small files written by the measuring scripts.
+    "models": "models",
     # Phase 2/3 of the journal-durable plan (2026-09-24): both optional,
     # both reporting unavailable-with-reason rather than an empty panel when
     # postgres/openobserve are not configured.

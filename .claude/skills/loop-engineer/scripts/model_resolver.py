@@ -265,9 +265,13 @@ def _ollama_list_raw() -> str:
         back to an empty or cached inventory.
     --------------------------------------------------------------------------
     """
+    env = dict(os.environ)
+    if env.get("RT_OLLAMA_URL", "").strip():  # the server the bridge will ask, so both see the same models
+        env["OLLAMA_HOST"] = env["RT_OLLAMA_URL"].strip()
     try:
         proc = subprocess.run(
             ["ollama", "list"],
+            env=env,
             capture_output=True,
             text=True,
             timeout=OLLAMA_LIST_TIMEOUT_S,

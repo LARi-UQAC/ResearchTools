@@ -17,6 +17,7 @@ Stage: review, between audit and assemble.
 """
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -30,8 +31,13 @@ from rubric_split import item_prompt_text
 from ugs_bridge import NotRun
 from ugs_text import StepContext, fill, page_blocks
 
+_LOG = logging.getLogger(__name__)
+
 CONFIG_KEYS = {"summary_min_words": "review.summary_min_words", "summary_max_words": "review.summary_max_words",
-               "max_rewrites": "review.max_rewrites", "confirm_batch": "review.confirm_batch", "penalty_share": "review.penalty_share_per_problem",
+               "max_rewrites": "review.max_rewrites",
+               "count_by_spaces": "review.count_by_spaces", "words_per_sentence": "review.words_per_sentence",
+               "sentence_list": "review.sentence_list", "edit_to_length": "review.edit_to_length", "leave_out_sentence": "review.leave_out_sentence",
+               "confirm_batch": "review.confirm_batch", "penalty_share": "review.penalty_share_per_problem",
                "apply_deductions": "review.apply_deductions", "citation_min_words": "review.citation_min_words"}
 VERDICTS = ("sound", "doubtful", "wrong", "unclear")
 WRONG, AGREE, DISAGREE = "wrong", "agree", "disagree"
@@ -84,8 +90,8 @@ def load_settings(path: Optional[Path] = None) -> Dict[str, Any]:
     Inputs:
         path (Path | None): the configuration; None reads assets/ugs_config.json.
     Outputs:
-        Dict[str, Any]: summary_min_words, summary_max_words, max_rewrites, penalty_share, apply_deductions and
-        citation_min_words.
+        Dict[str, Any]: summary_min_words, summary_max_words, max_rewrites, count_by_spaces, words_per_sentence,
+        sentence_list, edit_to_length, leave_out_sentence, penalty_share, apply_deductions and citation_min_words.
     Raises:
         ReviewError: a key is missing, or a count is not a positive whole number (the key is named).
     """
@@ -100,11 +106,11 @@ def load_settings(path: Optional[Path] = None) -> Dict[str, Any]:
         if not isinstance(entry, dict) or "value" not in entry:
             raise ReviewError(f"missing key '{key}' in {config.name}")
         settings[name] = entry["value"]
-    for name in ("summary_min_words", "summary_max_words", "max_rewrites", "citation_min_words", "confirm_batch"):
+    for name in ("summary_min_words", "summary_max_words", "max_rewrites", "words_per_sentence", "citation_min_words", "confirm_batch"):
         if isinstance(settings[name], bool) or not isinstance(settings[name], int) or settings[name] < (1 if name == "confirm_batch" else 0):
             raise ReviewError(f"'{CONFIG_KEYS[name]}' must be a whole number of 0 or more in {config.name}")
-    if settings["summary_min_words"] > settings["summary_max_words"] or not isinstance(settings["apply_deductions"], bool):
-        raise ReviewError(f"the summary words or review.apply_deductions are malformed in {config.name}")
+    if settings["summary_min_words"] > settings["summary_max_words"] or not all(isinstance(settings[name], bool) for name in ("apply_deductions", "count_by_spaces", "sentence_list", "edit_to_length", "leave_out_sentence")):
+        raise ReviewError(f"the summary words, review.apply_deductions, review.count_by_spaces, review.sentence_list, review.edit_to_length or review.leave_out_sentence are malformed in {config.name}")
     return settings
 
 
@@ -481,6 +487,132 @@ def reviews_block(reviews: List[Dict[str, Any]]) -> str:
     return "\n\n".join(blocks)
 
 
+MIN_SENTENCES = 3  # below, it is no longer a text
+SENTENCES_ASK = ("The answer has one key only, sentences, instead of text: a list of exactly {count} strings, one sentence of about {words} words "
+                 "each, which read one after the other as one running text.")
+
+
+def _sentences_schema(count: int) -> Dict[str, Any]:
+    """Purpose: The schema of a text given as a list of sentences. Inputs: count (int). Outputs: dict, exactly `count` strings under `sentences`."""
+    return {"type": "object", "required": ["sentences"],
+            "properties": {"sentences": {"type": "array", "items": {"type": "string"}, "minItems": count, "maxItems": count}}}
+
+
+EDIT_ASK = ("You have already written the text below, one sentence per line, each with its number of words and the number it must have. It has {count} words in all and must have between "
+            "{low} and {high}. Do not write another text: give the same sentences again in the same order, with the same facts, and {what} about {gap} words "
+            "in all, sentence by sentence as written at the start of each line. The answer has one key only, sentences: a list of exactly {n} strings.\n{lines}")
+
+
+ONE_ASK = ("Rewrite the sentence below in its own language with about {wanted} words instead of {words}. Keep its facts and its meaning, add no fact, no comment and no advice. "
+           "The answer has one key only, sentences: a list of exactly one string.\n{sentence}")
+
+
+def _spaces_count(text: str) -> int:
+    """Purpose: Count the words as a word processor does. Inputs: text (str). Outputs: int, the parts between spaces that hold a letter or a digit."""
+    return sum(any(c.isalnum() for c in word) for word in text.split())
+
+
+def _edit_request(sentences: List[str], low: int, high: int, count: int) -> str:
+    """
+    Purpose: Ask for the same text at the right length instead of a new one.
+    Inputs:
+        sentences (list[str]): the closest text so far.
+        low, high (int): the accepted range of words.
+        count (int): the words of this text.
+    Outputs:
+        str: the request, which names the words of each sentence, the words it must have, and how many to remove or add in all.
+    """
+    long, middle = count > high, (low + high) / 2
+    return EDIT_ASK.format(count=count, low=low, high=high, what="remove" if long else "add", gap=abs(count - round(middle)),
+                           n=len(sentences), lines="\n".join(f"({_spaces_count(s)} words, must have {max(1, round(_spaces_count(s) * middle / count))}) {s}" for s in sentences))
+
+
+def _best_versions(before: List[str], after: List[str], middle: float) -> List[str]:
+    """
+    Purpose: Keep, for each sentence, the version that brings the whole text nearest to the length asked.
+    Details: The model corrects some sentences and lengthens others, so the total hardly moves. Sentences are taken from
+        the largest change to the smallest. The result is never farther from the target than `before`.
+    Inputs:
+        before (list[str]): the sentences of the closest text.
+        after (list[str]): the same sentences corrected by the model, in the same order and number.
+        middle (float): the number of words wanted for the whole text.
+    Outputs:
+        list[str]: the sentences kept, in the same order. Nothing is cut: each one is whole, as the model wrote it.
+    """
+    kept, total = list(before), sum(_spaces_count(s) for s in before)
+    change = [_spaces_count(b) - _spaces_count(a) for a, b in zip(before, after)]
+    for i in sorted(range(len(before)), key=lambda i: -abs(change[i])):
+        if after[i] and abs(total + change[i] - middle) < abs(total - middle):
+            kept[i], total = after[i], total + change[i]
+    return kept
+
+
+def _one_by_one(sentences: List[str], low: int, high: int, call: Callable, ctx: StepContext) -> List[str]:
+    """
+    Purpose: Bring a text into its range of words by asking for one sentence at a time, the longest first when the text is too long.
+    Details: Added 2026-12-27. Asked to correct the whole text, the real model kept its length (326, 326 then 259, 259 words for a
+        limit of 250), because it sees many sentences and one total. One sentence with one number is a request it can follow.
+    Inputs:
+        sentences (list[str]): the closest text.
+        low, high (int): the accepted range of words.
+        call (Callable): the model call.
+        ctx (StepContext): the prompts and schemas.
+    Outputs:
+        list[str]: the sentences in the same order. A sentence changes only when the text comes nearer to its range. Nothing is cut.
+    """
+    kept, middle = list(sentences), (low + high) / 2
+    total = sum(_spaces_count(s) for s in kept)
+    for i in sorted(range(len(kept)), key=lambda i: -_spaces_count(kept[i]) if total > high else _spaces_count(kept[i])):
+        if low <= total <= high:
+            break
+        words = _spaces_count(kept[i])
+        # Never less than half of a sentence nor more than twice: beyond, facts are lost or invented.
+        wanted = round(min(max(words + middle - total, words / 2), words * 2))
+        answer = ugs_ask.ask(call, ONE_ASK.format(words=words, wanted=wanted, sentence=kept[i]), _sentences_schema(1), None, ctx,
+                             lambda a: (a, None) if isinstance(a, dict) and isinstance(a.get("sentences"), list) and len(a["sentences"]) == 1 and isinstance(a["sentences"][0], str)
+                             else (None, "the answer needs the key sentences, a list of one string"))
+        new = answer["sentences"][0].strip() if answer else ""
+        change = _spaces_count(new) - words
+        if new and abs(total + change - middle) < abs(total - middle):
+            kept[i], total = new, total + change
+    return kept
+
+
+LEAVE_OUT_ASK = ("The text below is a little too long, so one of its sentences must be left out. Its sentences are numbered. Choose, among the numbers {numbers} only, the "
+                 "sentence the reader loses the least without, so that the others still read one after the other as one running text. Do not rewrite anything. "
+                 "The answer has one key only, sentence: the number chosen.\n{lines}")
+
+
+def _leave_out(sentences: List[str], low: int, high: int, call: Callable, ctx: StepContext) -> Optional[List[str]]:
+    """
+    Purpose: Bring a text that stayed too long into its range by leaving out whole sentences, each one chosen by the model.
+    Details: A sentence is offered only when the text stays long enough without it. The range is wider than a sentence, so this ends
+        in the range where rewriting may stop a few words above it (252 words for 250 at most, real report, 2026-12-28).
+    Inputs:
+        sentences (list[str]): the sentences of a text above `high` words.
+        low, high (int): the accepted number of words.
+        call (Callable): the model call.
+        ctx (StepContext): the retries.
+    Outputs:
+        list[str] or None: the sentences kept, unchanged and in order; None when no sentence can be left out or the model names none.
+    """
+    kept = list(sentences)
+    while sum(_spaces_count(s) for s in kept) > high:
+        total = sum(_spaces_count(s) for s in kept)
+        numbers = [i + 1 for i, s in enumerate(kept) if total - _spaces_count(s) >= low]
+        if not numbers or len(kept) <= MIN_SENTENCES:
+            return None
+        schema = {"type": "object", "required": ["sentence"], "properties": {"sentence": {"type": "integer", "enum": numbers}}}
+        prompt = LEAVE_OUT_ASK.format(numbers=", ".join(map(str, numbers)), lines="\n".join(f"{i + 1}. {s}" for i, s in enumerate(kept)))
+        chosen = ugs_ask.ask(call, prompt, schema, None, ctx,
+                             lambda a: (a["sentence"], None) if isinstance(a, dict) and type(a.get("sentence")) is int and a["sentence"] in numbers
+                             else (None, "the answer needs the key sentence, one of the numbers offered"))
+        if chosen is None:
+            return None
+        del kept[chosen - 1]
+    return kept
+
+
 def _write_text(prompt_name: str, values: Dict[str, str], call: Callable, ctx: StepContext, settings: Dict[str, Any],
                 text_key: str = "text") -> Tuple[str, int, int]:
     """
@@ -495,19 +627,70 @@ def _write_text(prompt_name: str, values: Dict[str, str], call: Callable, ctx: S
     Outputs:
         tuple: the text, its word count and the number of asks again.
     Raises:
-        ReviewError: the text is still out of range after `max_rewrites` asks again; code `summary_out_of_range`, never cut.
+        ReviewError: the text is still out of range after `max_rewrites` asks again, and leaving out whole sentences chosen by the
+            model (`leave_out_sentence`) did not help; code `summary_out_of_range`. The script itself never cuts a text.
     """
     low, high = settings["summary_min_words"], settings["summary_max_words"]
-    note, text, count = "", "", 0
+    note, text, count, scale = "", "", 0, 1.0
+    middle, per_sentence, as_list = (low + high) / 2, settings["words_per_sentence"], settings["sentence_list"]
+    if as_list and not per_sentence:
+        raise ReviewError("review.sentence_list needs review.words_per_sentence above 0")
+    sentences = max(MIN_SENTENCES, round(middle / per_sentence)) if as_list else 0
+    closest: Optional[Tuple[int, List[str]]] = None  # the words and the sentences of the text nearest to the range
+    above: Optional[Tuple[int, List[str]]] = None  # the shortest text above the range
+    planned, stuck, tries = sentences, False, []  # sentences of the next new text; the last correction did not help; words of each try
     for attempt in range(settings["max_rewrites"] + 1):
-        prompt = fill(ctx.prompts[prompt_name], dict(values, COUNT_NOTE=note, MIN_WORDS=str(low), MAX_WORDS=str(high)))
-        answer = ugs_ask.ask(call, prompt, ctx.schemas["review_summary"], None, ctx,
-                             lambda a: (a, None) if isinstance(a, dict) and isinstance(a.get(text_key), str) else (None, "the answer needs a text"))
-        text = answer[text_key].strip() if answer else ""
-        count = quote_match.word_count(text)
+        prompt = fill(ctx.prompts[prompt_name], dict(values, COUNT_NOTE=note, MIN_WORDS=str(round(low * scale)), MAX_WORDS=str(round(high * scale))))
+        if as_list:
+            # A model holds a number of sentences better than a number of words (measured 2026-12-27).
+            # A new text at each try varies as much as the first one and may circle around the range (4 of 18 blocked, 2026-12-27):
+            # from the second try on, the closest text is corrected. Correction alone blocked 3 reports of 3 for the third time
+            # (real model, 2026-12-27): after one that does not help, a new text is asked, with a corrected number of sentences.
+            editing = settings["edit_to_length"] and closest is not None and not stuck
+            sentences = len(closest[1]) if editing else planned
+            prompt += "\n" + (_edit_request(closest[1], low, high, closest[0]) if editing else SENTENCES_ASK.format(count=sentences, words=per_sentence))
+            answer = ugs_ask.ask(call, prompt, _sentences_schema(sentences), None, ctx,
+                                 lambda a: (a, None) if isinstance(a, dict) and isinstance(a.get("sentences"), list) and all(isinstance(s, str) for s in a["sentences"])
+                                 else (None, "the answer needs the key sentences, a list of strings"))
+            if answer and editing and len(answer["sentences"]) == len(closest[1]):
+                answer = dict(answer, sentences=_one_by_one(_best_versions(closest[1], [s.strip() for s in answer["sentences"]], middle), low, high, call, ctx))
+            text = " ".join(s.strip() for s in answer["sentences"]) if answer else ""
+        else:
+            answer = ugs_ask.ask(call, prompt, ctx.schemas["review_summary"], None, ctx,
+                                 lambda a: (a, None) if isinstance(a, dict) and isinstance(a.get(text_key), str) else (None, "the answer needs a text"))
+            text = answer[text_key].strip() if answer else ""
+        # By spaces, as a word processor and the model count: the other count makes two words of "l'analyse", so a French
+        # text of the right length was refused as too long.
+        count = _spaces_count(text) if settings["count_by_spaces"] else quote_match.word_count(text)
+        tries.append(count)
         if low <= count <= high:
             return text, count, attempt
-        note = f"Your previous text had {count} words. It must have between {low} and {high} words."
+        if as_list and settings["edit_to_length"]:
+            better = bool(count) and (closest is None or abs(count - middle) < abs(closest[0] - middle))
+            # A gain of a few words is not progress: at this pace, the tries left must reach the range, else a new text is asked
+            # (2 reports of 9 blocked at 267 and 285 words after gains of 5, 1 and 4 words, 2026-12-28).
+            gap, left = max(count - high, low - count), settings["max_rewrites"] - attempt
+            stuck = editing and (not better or abs(closest[0] - count) * left < gap)
+            if count and not editing:
+                planned = max(MIN_SENTENCES, round(sentences * middle / count))
+            if better:
+                closest = (count, [s.strip() for s in answer["sentences"] if s.strip()])
+            if count > high and (above is None or count < above[0]):
+                above = (count, [s.strip() for s in answer["sentences"] if s.strip()])
+        elif as_list and count:
+            note = f"Your previous sentences had {count / sentences:.0f} words on average."
+            planned = max(MIN_SENTENCES, round(sentences * middle / count))
+        elif per_sentence and count:
+            # A model misjudges a length by about the same factor each time: ask for less, or more, by that factor. The accepted range stays.
+            scale *= middle / count
+            note = f"Write exactly {max(1, int(middle * scale / per_sentence))} sentences."
+        else:
+            note = f"Your previous text had {count} words. It must have between {low} and {high} words."
+    kept = _leave_out(above[1], low, high, call, ctx) if above is not None and settings["leave_out_sentence"] else None
+    if kept:
+        text = " ".join(kept)
+        return text, _spaces_count(text), settings["max_rewrites"]
+    _LOG.warning("[REVIEW] %s out of range, words at each try: %s", prompt_name, tries)  # numbers only, never the text
     raise ReviewError(f"the general text stays out of range ({count} words)", CODE_OUT_OF_RANGE)
 
 

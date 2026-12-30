@@ -7,7 +7,7 @@
 plan_clean.py - strip from a spec or a plan what the local writer model cannot use.
 
 The writer model sees only the mounted project and takes every sentence as a fact about its own world.
-A rule number, a decision number, "the owner", a date or a header written for another program only
+A rule number, a decision number, "the owner", a date, a licence or a header written for another program only
 confuses it. This script applies the mechanical part of that cleaning, from the rules in plan-clean.json,
 and lists every hit it cannot fix so the author rewrites those by hand.
 """
@@ -21,6 +21,10 @@ EXIT_CLEAN = 0
 EXIT_HITS = 1
 EXIT_REFUSED = 2
 RULES_FILE = Path(__file__).resolve().parent / "plan-clean.json"
+LEDGER = "progress.md"
+# The FIRST comment of a document, under a title line at most, and only when it is the licence.
+LICENCE_HEADER = re.compile(
+    r"\A(\s*(?:#[^\n]*\n\s*)?)<!--(?:(?!-->).)*?SPDX-License-Identifier(?:(?!-->).)*-->\s*", re.DOTALL)
 
 
 def load_rules(path: Path) -> dict:
@@ -33,7 +37,7 @@ def load_rules(path: Path) -> dict:
         path (Path): the rules file
 
     Outputs:
-        rules (dict): strip_front_matter (bool), substitutions (list of dicts with compiled
+        rules (dict): strip_front_matter and strip_licence_header (bool), substitutions (list of dicts with compiled
             pattern and optional compiled line filter) and detect (compiled pattern)
 
     Raises:
@@ -44,7 +48,7 @@ def load_rules(path: Path) -> dict:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise ValueError(f"cannot read the rules file {path}: {error}")
-    for key in ("strip_front_matter", "substitutions", "detect"):
+    for key in ("strip_front_matter", "strip_licence_header", "substitutions", "detect"):
         if key not in raw:
             raise ValueError(f"key '{key}' is missing from {path}")
     subs = []
@@ -52,7 +56,8 @@ def load_rules(path: Path) -> dict:
         only = sub.get("only_lines_matching")
         subs.append({"name": sub["name"], "pattern": re.compile(sub["pattern"]), "replace": sub["replace"],
                      "only": re.compile(only) if only else None})
-    return {"strip_front_matter": bool(raw["strip_front_matter"]), "substitutions": subs,
+    return {"strip_front_matter": bool(raw["strip_front_matter"]),
+            "strip_licence_header": bool(raw["strip_licence_header"]), "substitutions": subs,
             "detect": re.compile(raw["detect"], re.IGNORECASE)}
 
 
@@ -75,6 +80,23 @@ def strip_front_matter(text: str) -> str:
     return text
 
 
+def strip_licence_header(text: str) -> str:
+    """
+    --------------------------------------------------------------------------
+    Purpose:
+        Remove the licence comment at the top of a Markdown document. The documents of a kit project
+        are in no repository, so it protects nothing and costs tokens at every reading.
+
+    Inputs:
+        text (str): the document, without its front matter
+
+    Outputs:
+        text (str): the document without that comment; any other comment stays
+    --------------------------------------------------------------------------
+    """
+    return LICENCE_HEADER.sub(r"\1", text, count=1)
+
+
 def clean_text(text: str, rules: dict) -> tuple:
     """
     --------------------------------------------------------------------------
@@ -92,6 +114,8 @@ def clean_text(text: str, rules: dict) -> tuple:
     """
     if rules["strip_front_matter"]:
         text = strip_front_matter(text)
+    if rules["strip_licence_header"]:
+        text = strip_licence_header(text)
     changes = {}
     lines = []
     for line in text.split("\n"):
@@ -115,7 +139,7 @@ def collect_files(targets: list) -> list:
         Expand the arguments into the Markdown files to clean.
 
     Inputs:
-        targets (list[str]): files, or folders searched for spec.md and plan*.md
+        targets (list[str]): files, or folders searched for spec.md, plan*.md and progress.md
 
     Outputs:
         files (list[Path]): sorted, unique
@@ -130,6 +154,7 @@ def collect_files(targets: list) -> list:
         if path.is_dir():
             found.update(path.glob("spec.md"))
             found.update(path.glob("plan*.md"))
+            found.update(path.glob(LEDGER))
         elif path.is_file():
             found.add(path)
         else:
@@ -166,7 +191,12 @@ def main(argv: list = None) -> int:
     report = []
     for path in files:
         original = path.read_text(encoding="utf-8")
-        cleaned, changes, hits = clean_text(original, rules)
+        if path.name == LEDGER:   # its marks and results are facts: only the header leaves
+            cleaned, changes, hits = original, {}, []
+            if rules["strip_licence_header"]:
+                cleaned = strip_licence_header(original)
+        else:
+            cleaned, changes, hits = clean_text(original, rules)
         changed = cleaned.replace("\r\n", "\n") != original.replace("\r\n", "\n")
         if args.write and changed:
             path.write_text(cleaned, encoding="utf-8", newline="\n")

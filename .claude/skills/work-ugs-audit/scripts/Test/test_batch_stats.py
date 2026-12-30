@@ -242,7 +242,7 @@ class TestLoopStateIntegrity(unittest.TestCase):
 
     def test_interrupted_write_keeps_the_previous_state(self):
         self.state.write_text(json.dumps({"loop": 1}), encoding="utf-8")
-        with patch("batch_stats.os.replace", side_effect=OSError("disk full")):
+        with patch("file_replace.os.replace", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 batch_stats.next_loop(self.state, 2, False)
         self.assertEqual(json.loads(self.state.read_text(encoding="utf-8")), {"loop": 1})

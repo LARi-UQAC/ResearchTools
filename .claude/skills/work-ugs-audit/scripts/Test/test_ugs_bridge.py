@@ -884,6 +884,26 @@ class ResidencyTests(unittest.TestCase):
         with self.assertRaises(ugs_bridge.NotRun):
             residency.before("auditor", 8192)
 
+    def test_the_model_of_another_server_leaves_only_before_a_load(self):
+        """Issue #154: a second Ollama holds the model of local-writer on the same card."""
+        daemon, calls = FakeDaemon([]), []
+        residency = ugs_bridge.Residency("http://daemon", 5, 10.0, 1.0, get=daemon.get, post=daemon.post,
+                                         sleep=lambda s: None, others=lambda: calls.append(1) or [])
+        residency.before("grader", 8192)
+        self.assertEqual(len(calls), 1)
+        daemon.held.append("grader:latest")
+        residency.before("grader", 8192)
+        residency.release()
+        self.assertEqual(len(calls), 1, "nothing loads, so the other server keeps its model")
+        residency.before("grader", 8192)
+        self.assertEqual(len(calls), 2)
+
+        def stays():
+            raise RuntimeError("writer:test is still on the card")
+        residency = ugs_bridge.Residency("http://daemon", 5, 10.0, 1.0, get=daemon.get, post=daemon.post, others=stays)
+        with self.assertRaisesRegex(ugs_bridge.NotRun, "still on the card"):
+            residency.before("grader", 8192)
+
     def test_the_release_at_the_end_of_a_run_leaves_the_card_free(self):
         daemon = FakeDaemon([])
         residency = self.make(daemon)

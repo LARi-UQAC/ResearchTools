@@ -26,6 +26,39 @@ next to it. Run `.\setup.ps1 -InstallAiderPath` once from the ResearchTools clon
 PowerShell scripts that need no Claude Code. Close the other programs first (the
 browser, the editors, Claude Code): a 21 GB writer and a 21 GB reviewer cannot both be resident in 32 GB, so the
 driver loads one model at a time and unloads it before the next stage, and everything else steals that memory.
+On a card that holds both models, `ollama.keep_models_loaded: true` in `context-budget.json` loads the writer and the
+reviewer once and keeps them; the run is refused when they do not both fit entirely in VRAM (`verify-keep-loaded.ps1`).
+
+The section `speed` of `context-budget.json` shortens a run without changing the steps (absent or `false`: off):
+
+- `stable_prompt`: files always in the same order, so a local engine reuses what it has read.
+- `plain_commit`: commit message made of the changed file names, no model asked.
+- `keep_ready`: one Aider waits with its imports done and takes the next step.
+- `keep_edits`: the edits of an answer are applied even when its text names a file outside the chat (Aider drops them).
+- `no_browser`: no web page is opened. With `--yes`, Aider opens its help page when an answer reaches the token limit.
+- `short_tests`: failed test output sent once instead of twice, one cause of failure in full once.
+- `short_audit`: the reviewer gets its report on the current plan; the project keeps the whole `audit.md`.
+- `reuse_tests`: the search of the best attempt uses the test results already known, it runs only versions never tested.
+
+Checks: `scripts/Test/test_aider_fast.py` and `scripts/Test/verify-aider-speed.ps1`.
+
+**Two sets of settings.** `config/` is the default, on Ollama. `config/rtx8000/` is the set for the fast engines of
+`opt-local-vram-llm`, with both models kept on a large card. The dashboard copies the chosen set in `config\aider` of the
+folder named by `RT_ENGINE_HOME`. The kit reads that folder when it exists, else `config/`: no variable, no change. "Back
+to Ollama" in the dashboard removes the choice. A copy made from an older version of the settings stops the run (exit 2)
+and asks to choose again.
+
+**Best attempt.** When the tests stay red, the driver goes back to the best attempt. The steps whose code went with that
+return are opened again and coded in the next fix session (`verify-attempts-driver.ps1`).
+
+**Second Ollama.** When `.claude/local-model-servers.json` gives a role its own Ollama on the same card, its model is
+unloaded before the kit loads one there (`model_server.py --release`). The other way is not covered: `local-writer` asked
+during a run may find no room for its model.
+
+**Licence comment.** The plans, the spec and the progress file of a kit project are in no repository, and the models read
+them at each call. `plan_clean.py` removes their licence comment (key `strip_licence_header` of `plan-clean.json`), the
+driver removes it from what it gives the reviewer, and the zip ships its protocol, rules and briefs without it
+(`provenance.json` keeps the licence). Code always keeps its header.
 
 | Goal | Command (from a DOS shell or PowerShell) |
 |---|---|
@@ -37,7 +70,8 @@ driver loads one model at a time and unloads it before the next stage, and every
   `.\.venv\Scripts\python.exe -m unittest discover -s Test -p "test_*.py"`. `aider-plan.ps1` takes it with
   `-TestCommand`, `aider-night` and `run-detached` with the environment variable `AIDER_TEST_COMMAND`. With none, a
   required test is a refusal, never a silent skip. Go and Rust projects use `go test -C <module> ./...` and
-  `cargo test --manifest-path <crate>/Cargo.toml`.
+  `cargo test --manifest-path <crate>/Cargo.toml`. TypeScript projects use `node --test "web/test/*.test.ts"` (Node 22.18
+  or later, nothing to install); the manual gives the limits.
 - **Always run `-DryRun` first.** It starts no model, writes nothing and catches a missing plan, an over-budget
   file or a missing key in seconds.
 - **Never** pass `-AllowCloud` or a cloud `-Model`, and do not use `-NoAudit` unless you only want the code: the
@@ -82,9 +116,9 @@ One project is its own directory with its own git repository and its own `.venv`
    never installs anything. Commit this baseline.
 4. **Clean the documents for the small writer model**, which sees only the project and takes every sentence as a
    fact about its own world. Run `python plan_clean.py <project>\docs\superpowers\plans` (a dry run), then add
-   `--write`. It removes a front matter header, rule and decision numbers, the "run by the local coder" wording,
+   `--write`. It removes a front matter header, the licence comment at the top, rule and decision numbers, the "run by the local coder" wording,
    and the instruction "run the file", and it lists every line it could not fix: rewrite or delete each one, and
-   run it again until it reports no hit left. Run it on the mounted project, never on the source plans. By hand,
+   run it again until it reports no hit left. In `progress.md` only the licence comment is removed. Run it on the mounted project, never on the source plans. By hand,
    remove what it cannot see for itself: people, roles and other tools ("the owner", "the cloud", "the
    session"), dates and the story of a value, where a document came from ("condensed from..."), other plans or
    projects, a header written for another program, a bare file name (it creates an empty file at the root),

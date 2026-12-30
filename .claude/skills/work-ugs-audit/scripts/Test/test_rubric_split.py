@@ -129,6 +129,19 @@ class SplitTests(unittest.TestCase):
                 split(SAMPLE + "\n---\n\n" + bad)
             self.assertIn("## 4. Annexes", str(ctx.exception))
 
+    def test_a_rubric_that_mixes_the_ways_to_number_keeps_every_section(self):
+        # measured 2026-12-28: `## 3-Title` was absorbed into the item before, 2.5 points kept of 22, with no message
+        text = "## 1. Resume (/1)\na\n## 2-Methode (/1.5)\nb\n## 3) Calculs (/10)\nc\n## 4 : Conclusion (/0,5)\nd\n"
+        rubric = rubric_split.split_rubric(text, "project_report", HEADING, TOTAL, LOOSE)
+        self.assertEqual([item["title"] for item in rubric["items"]], ["Resume", "Methode", "Calculs", "Conclusion"])
+        self.assertEqual(rubric["total_points"], 13)
+
+    def test_a_heading_with_a_hyphen_and_no_points_is_refused_naming_it(self):
+        text = "## 1. Resume (/1)\na\n## 2. Methode (/2)\nb\n## 3-Conclusion\nc\n"
+        with self.assertRaises(rubric_split.RubricSplitError) as raised:
+            rubric_split.split_rubric(text, "project_report", HEADING, TOTAL, LOOSE)
+        self.assertIn("3-Conclusion", str(raised.exception))
+
     def test_a_sub_heading_and_the_acronym_heading_are_not_refused(self):
         rubric = split(SAMPLE.replace("Selon l'ABC :", "### 2.1 Description\n\nSelon l'ABC :"))
         self.assertIn("### 2.1 Description", rubric["items"][1]["text"])

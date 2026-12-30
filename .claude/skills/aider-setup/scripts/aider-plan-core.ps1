@@ -166,17 +166,61 @@ function Get-FileCeiling([string]$fileName) {
 
 # The window is asked of aider, never declared: a number written in a file would
 # silently disagree with whatever model is actually loaded.
+# Purpose: the settings that the owner chose in rt-dashboard: folder config\aider of the data folder of the engines.
+# Inputs: none (variable RT_ENGINE_HOME). Outputs: string - the folder, "" when the variable or the choice is absent.
+function Get-ChosenKitConfig {
+    if ([string]::IsNullOrEmpty($env:RT_ENGINE_HOME)) { return "" }
+    $chosen = Join-Path $env:RT_ENGINE_HOME "config\aider"
+    if (Test-Path -LiteralPath (Join-Path $chosen "context-budget.json")) { return $chosen }
+    return ""
+}
+
+# Purpose: make room on the small card before a load: a second Ollama may hold the model of local-writer there.
+# Details: the work is done by model_server.py of the skill loop-engineer, which touches nothing when $base is not the
+#   installed Ollama and never starts a server. Without .claude\local-model-servers.json (every other computer, and the
+#   student kit) nothing runs.
+# Inputs: base (string) - the address that is about to load; scriptDir (string) - the folder of the running script;
+#   python (string) - an interpreter; timeout, wait, poll (int) - seconds.
+# Outputs: string - what was unloaded, "" when nothing had to be done. Raises: the model did not leave.
+function Clear-SecondServer([string]$base, [string]$scriptDir, [string]$python, [int]$timeout, [int]$wait, [int]$poll) {
+    $tool = Join-Path $scriptDir "..\..\loop-engineer\scripts\model_server.py"
+    if (-not (Test-Path -LiteralPath $tool) -or -not (Test-Path -LiteralPath (Join-Path $scriptDir "..\..\..\local-model-servers.json"))) { return "" }
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { $said = (& $python $tool --release --for $base --timeout $timeout --wait $wait --poll $poll 2>&1 | Out-String).Trim(); $code = $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
+    if ($code -ne 0) { throw "the small card has no room for the next model: $said" }
+    if ($said -like "unloaded:*") { return $said }
+    return ""
+}
+
+# Purpose: tell whether the settings chosen in rt-dashboard were made from other files than those of this copy of the kit.
+# Inputs: configDir (string) - the settings in use; scriptDir (string) - the folder of the running script.
+# Outputs: string[] - the files that changed or are missing since the choice. Empty when the settings are not a choice of
+#   the dashboard (no choice.json), or when no config folder stands beside the scripts folder (an installed kit).
+function Get-StaleChoice([string]$configDir, [string]$scriptDir) {
+    $mark = Join-Path $configDir "choice.json"
+    $source = Join-Path (Split-Path -Parent $scriptDir) "config"
+    if (-not (Test-Path -LiteralPath $mark) -or -not (Test-Path -LiteralPath $source)) { return @() }
+    $held = Get-Content -LiteralPath $mark -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($held.PSObject.Properties.Name -notcontains "sources") { return @("choice.json") }
+    return @($held.sources.PSObject.Properties | Where-Object {
+        $file = Join-Path $source $_.Name
+        -not (Test-Path -LiteralPath $file) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $_.Value
+    } | ForEach-Object { $_.Name })
+}
+
 # Purpose: find the folder that holds the kit configuration (context-budget.json, skills.json, model-settings.yml,
 #   aider.conf.yml, conventions.md, rules.md), without any install step.
 # Inputs: config (string) - a -Config file, or ""; budgetFile (string) - a -BudgetFile, or ""; scriptDir (string) - the
 #   folder of the running script; homeDir (string) - the home folder, "" for the current user's.
-# Outputs: string - the folder. In order: beside an explicit -Config, beside an explicit -BudgetFile, the "config"
-#   folder next to the scripts folder when it holds context-budget.json (this repository, or an unpacked kit), and
+# Outputs: string - the folder. In order: beside an explicit -Config, beside an explicit -BudgetFile, the settings chosen
+#   in rt-dashboard (Get-ChosenKitConfig), the "config" folder next to the scripts folder when it holds context-budget.json (this repository, or an unpacked kit), and
 #   last the ".config\aider" folder of the home, which an installed student kit uses.
 function Get-KitConfigDir([string]$config = "", [string]$budgetFile = "", [string]$scriptDir = "", [string]$homeDir = "") {
     # A path that does not exist is not resolved here: the caller refuses it by name.
     if ($config -ne "")     { return Split-Path -Parent $(if (Test-Path -LiteralPath $config) { (Resolve-Path -LiteralPath $config).Path } else { $config }) }
     if ($budgetFile -ne "") { return Split-Path -Parent $(if (Test-Path -LiteralPath $budgetFile) { (Resolve-Path -LiteralPath $budgetFile).Path } else { $budgetFile }) }
+    $chosen = Get-ChosenKitConfig
+    if ($chosen -ne "") { return $chosen }
     if ($scriptDir -ne "") {
         $beside = Join-Path (Split-Path -Parent $scriptDir) "config"
         if (Test-Path -LiteralPath (Join-Path $beside "context-budget.json")) { return (Resolve-Path -LiteralPath $beside).Path }
@@ -215,7 +259,8 @@ function Get-ModelWindow([string]$tag, [string]$settingsPath = "") {
     $metadata = Join-Path $HOME ".aider.model.metadata.json"
     $out = & $venvPython -c $py $tag $settings $metadata 2>$null
     if ($LASTEXITCODE -ne 0) { return -1 }
-    return [int]$out
+    # litellm prints lines of its own before the number when the engine does not answer.
+    return [int](@($out)[-1])
 }
 
 function Resolve-SkillStage($stage, $entry, $file) {
@@ -282,7 +327,15 @@ function Get-PlanText([string]$planPath) {
             }
         }
     }
-    return $text
+    return (Remove-LicenceHeader $text)
+}
+
+# The plans and the spec of a kit project are in no repository: their licence comment protects nothing and costs
+# tokens. plan_clean.py removes it from the files; this protects the reviewer when nobody ran it. Same pattern as
+# LICENCE_HEADER of plan_clean.py: the first comment only, and only the licence. Never called on code.
+function Remove-LicenceHeader([string]$text) {
+    return [regex]::Replace($text,
+        '(?s)\A(\s*(?:#[^\n]*\n\s*)?)<!--(?:(?!-->).)*?SPDX-License-Identifier(?:(?!-->).)*-->\s*', '$1')
 }
 
 function Get-PathsInText([string]$text) {
@@ -420,8 +473,11 @@ function Repair-AuditPlacement([string]$progressPath, [string]$planName) {
     return $moved.Count
 }
 
-function Test-IsExempt([string]$stem) {
+function Test-IsExempt([string]$stem, [string]$fileName = "") {
+    # Says whether a source file needs no test of its own. Inputs: its name without extension, its whole name.
+    # The whole name is compared with tests.exempt_file_patterns (2026-12-27): types.ts holds only types, types.py does not.
     foreach ($pat in $testExempt) { if ($stem -like $pat) { return $true } }
+    if ($fileName -ne "") { foreach ($pat in $testExemptFiles) { if ($pat -and $fileName -like $pat) { return $true } } }
     return $false
 }
 
@@ -511,6 +567,8 @@ function Start-Watchdog([int]$driverPid, [string]$runRecord, [string]$logs) {
     $reference = $env:AIDER_MODEL_REFERENCE
     if ([string]::IsNullOrEmpty($reference)) { $reference = Join-Path $script:KitConfigDir "model-reference.json" }
     $settings = if ($null -ne $exe) { Join-Path (Split-Path $exe -Parent) "aider-watchdog.json" } else { "" }
+    $own = Join-Path $script:KitConfigDir "aider-watchdog.json"   # same address as the other settings of that folder
+    if ($null -ne $exe -and (Test-Path -LiteralPath $own)) { $settings = $own }
     if ($null -eq $exe -or -not (Test-Path -LiteralPath $settings) -or -not (Test-Path -LiteralPath $reference)) {
         Write-Host "  WARNING: watchdog not started (needs aider-watchdog.exe, aider-watchdog.json and a reference file; set AIDER_MODEL_REFERENCE). The run goes on without it." -ForegroundColor Yellow
         return $null
@@ -617,8 +675,8 @@ function Get-BlockReport([string]$ledgerText, [string]$logDir, [int]$tailLines =
         }
         if ($testLog.Count -gt 0) {
             $tt = Get-LogText $testLog[0].FullName
-            $names = @([regex]::Matches($tt, '(?m)^(?:FAIL|ERROR): (\S+)|^--- FAIL: (\S+)|^test (\S+) \.\.\. FAILED') |
-                       ForEach-Object { ($_.Groups[1].Value + $_.Groups[2].Value + $_.Groups[3].Value) } | Select-Object -Unique)
+            $names = @([regex]::Matches($tt, '(?m)^(?:FAIL|ERROR): (\S+)|^--- FAIL: (\S+)|^test (\S+) \.\.\. FAILED|^\s*\u2716 (.+?) \([\d.]+ms\)|^\s*not ok \d+ - ([^\r\n]+)') |
+                       ForEach-Object { ($_.Groups[1].Value + $_.Groups[2].Value + $_.Groups[3].Value + $_.Groups[4].Value + $_.Groups[5].Value) } | Select-Object -Unique)
             if ($names.Count -gt 0) { $out.Add("Failing tests: " + ($names -join ", ") + ".") }
             $tail = @(($tt -split "\r?\n") | Where-Object { $_.Trim() -ne "" } | Select-Object -Last $tailLines)
             $out.Add("End of the test output ($($testLog[0].Name)):")
@@ -671,7 +729,7 @@ $QualityTestWeight = 0.2
 $QualityTestTimeoutSeconds = 300
 
 # The interpreter the test command starts with, or $null when it does not start with one. The quality stage
-# runs one test file at a time and needs a command that takes a file; only a Python interpreter is known to.
+# runs one test file at a time and needs a command that takes a file: a Python interpreter, or Node for TypeScript and JavaScript.
 # Input: the whole test command. Output: the interpreter path as written, or $null.
 function Get-TestInterpreter([string]$testCommand) {
     $c = $testCommand.Trim()
@@ -683,15 +741,37 @@ function Get-TestInterpreter([string]$testCommand) {
     } else {
         $first = ($c -split '\s+', 2)[0]
     }
-    if ((Split-Path $first -Leaf) -match '^python[\d.]*(\.exe)?$') { return $first }
+    if ((Split-Path $first -Leaf) -match '^(python[\d.]*|node)(\.exe)?$') { return $first }
     return $null
+}
+
+# Runs the tests of ONE file from the project folder, as the test command of the kit does. Until 2026-12-27 the file itself was
+# started (python Test\test_x.py): Python then searched the program in Test\ and not in the project, the import failed, and good
+# code counted as one failed test. Inputs: interpreter, test file, project folder, time limit in seconds. Output: the counts of
+# Get-TestCounts. At the limit the whole process tree is killed.
+function Measure-TestFile([string]$interp, [string]$file, [string]$projectRoot, [int]$seconds) {
+    $tmp = [System.IO.Path]::GetTempFileName()
+    try {
+        $isNode = (Split-Path $interp -Leaf) -match '^node(\.exe)?$'
+        $line = if ($isNode) { '/c ""{0}" --test "{1}" > "{2}" 2>&1"' -f $interp, $file.Replace('\', '/'), $tmp } else { '/c ""{0}" -m unittest discover -s "{1}" -p "{2}" > "{3}" 2>&1"' -f $interp, (Split-Path $file -Parent), (Split-Path $file -Leaf), $tmp }
+        $p = Start-Process -FilePath "cmd.exe" -ArgumentList $line -WorkingDirectory $projectRoot -PassThru -WindowStyle Hidden
+        if (-not $p.WaitForExit($seconds * 1000)) { & taskkill /T /F /PID $p.Id 2>&1 | Out-Null; $null = $p.WaitForExit(5000) }
+        return Get-TestCounts ([string](Get-Content -LiteralPath $tmp -Raw -Encoding UTF8))
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
 # Reads the end of a unittest run. Input: the output text. Output: total tests run and how many passed
 # (failures and errors are subtracted). Output that holds no "Ran N tests" line means the file never ran
 # (an import error, a syntax error), which counts as one test failed so the plan is not rewarded for it;
 # "Ran 0 tests" means the file holds no test and adds nothing.
+# The end of a Node run ("tests N", "fail N", "cancelled N", with a sign in front) is read in the same way: a file that
+# cannot be loaded is counted by Node itself as one failed test.
 function Get-TestCounts([string]$output) {
+    $node = [regex]::Matches($output, '(?m)^\S+ tests (\d+)\s*?\r?\n(?:\S+ \w+ \d+\s*?\r?\n)*?\S+ fail (\d+)\s*?\r?\n\S+ cancelled (\d+)')
+    if ($node.Count -gt 0) {
+        $g = $node[$node.Count - 1].Groups
+        return @{ total = [int]$g[1].Value; passed = [Math]::Max([int]$g[1].Value - [int]$g[2].Value - [int]$g[3].Value, 0) }
+    }
     $ran = [regex]::Matches($output, 'Ran (\d+) tests?')
     if ($ran.Count -eq 0) { return @{ total = 1; passed = 0 } }
     $total = [int]$ran[$ran.Count - 1].Groups[1].Value
@@ -704,6 +784,12 @@ function Get-TestCounts([string]$output) {
         }
     }
     return @{ total = $total; passed = [Math]::Max($total - $bad, 0) }
+}
+
+# Says whether the test command ran no test at all, which proves nothing even with exit code 0. Input: the output text.
+# Only the messages of unittest, pytest and Node are known; anything else is left alone rather than guessed at.
+function Test-RanNothing([string]$output) {
+    return ($output -match 'Ran 0 tests' -or $output -match 'no tests ran' -or $output -match '(?m)^\S+ tests 0\s*$')
 }
 
 # The message that makes the reviewer list and judge the requirements of one plan. Inputs: the plan file, the

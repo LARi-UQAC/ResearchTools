@@ -1,0 +1,113 @@
+{
+  "frontPort": 11444,
+  "loadTimeoutS": 240,
+  "engines": {
+    "llama.cpp": "llama",
+    "ik_llama.cpp": "ik"
+  },
+  "sets": {
+    "coding": {
+      "description": "Both models in VRAM for aider-setup: Glimmer codes, Swift Qwen4 audits. No pictures",
+      "contextProvenance": "Window of each role, never changed (owner, 2026-12-28), read in config/model-reference.json of aider-setup: coder 65,536, auditor 49,152",
+      "models": [
+        {
+          "name": "muse-glimmer-1.5:rtx8000",
+          "profile": "glimmer",
+          "context": 65536,
+          "port": 8091,
+          "ramMiB": 2400,
+          "options": []
+        },
+        {
+          "name": "swift-qwen4:rtx8000",
+          "profile": "swift-q4",
+          "context": 49152,
+          "port": 8090,
+          "ramMiB": 2400,
+          "options": [
+            "--args=--prompt-cache 4 --prompt-cache-every 2048 --prompt-cache-spread"
+          ]
+        }
+      ]
+    },
+    "grading": {
+      "description": "Both models in VRAM for work-ugs-audit, with pictures: Glimmer corrects, Swift Qwen4 audits",
+      "context": 65536,
+      "contextProvenance": "Window of the roles ugs-grader and ugs-auditor in ResearchTools (model_resolver.py --window), owner 2026-12-28",
+      "models": [
+        {
+          "name": "muse-glimmer-1.5:rtx8000",
+          "profile": "glimmer",
+          "port": 8091,
+          "ramMiB": 2400,
+          "options": [
+            "--vision",
+            "--env",
+            "GLIMMER_SWA_ROLLBACK=0",
+            "--args=--image-cache-mib 256",
+            "--env",
+            "GLIMMER_VISION_FP16=1"
+          ]
+        },
+        {
+          "name": "swift-qwen4:rtx8000",
+          "profile": "swift-q4",
+          "port": 8090,
+          "ramMiB": 2400,
+          "options": [
+            "--vision",
+            "--args=--prompt-cache 4 --prompt-cache-every 2048 --prompt-cache-spread --prefill 1024"
+          ]
+        }
+      ],
+      "measured": {
+        "campaign": "set-grading-65536",
+        "finished": "2026-12-28T15:56:53"
+      }
+    },
+    "glimmer": {
+      "description": "Muse Glimmer 1.5 alone",
+      "models": [
+        {
+          "name": "muse-glimmer-1.5:rtx8000",
+          "profile": "glimmer",
+          "port": 8091,
+          "ramMiB": 2400,
+          "options": [
+            "--vision",
+            "--env",
+            "GLIMMER_VISION_FP16=1"
+          ]
+        }
+      ]
+    },
+    "swift": {
+      "description": "Swift Qwen4 alone",
+      "models": [
+        {
+          "name": "swift-qwen4:rtx8000",
+          "profile": "swift-q4",
+          "port": 8090,
+          "ramMiB": 2400,
+          "options": []
+        }
+      ]
+    },
+    "glimmer-llama.cpp": {
+      "description": "Muse Glimmer 1.5 on llama.cpp, text only: slower than Strata, for a model or a change that Strata does not have",
+      "models": [
+        {
+          "name": "muse-glimmer-1.5:llama.cpp",
+          "engine": "llama.cpp",
+          "profile": "glimmer",
+          "port": 8091,
+          "ramMiB": 3000,
+          "options": [
+            "--drafts",
+            "15"
+          ]
+        }
+      ]
+    }
+  }
+}

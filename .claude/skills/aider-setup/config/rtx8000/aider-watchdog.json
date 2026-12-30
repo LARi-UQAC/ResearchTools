@@ -1,0 +1,70 @@
+{
+  "pollSeconds": {
+    "value": 30,
+    "provenance": "initial value, adjust after measuring"
+  },
+  "negligibleReferencePercent": {
+    "value": 10,
+    "provenance": "measured 2026-11-10: with 88% of the model on the CPU the GPU median is 8% for the reviewer model; a dimension below this share is not the one doing the work"
+  },
+  "lowReadings": {
+    "value": 6,
+    "provenance": "initial value, adjust after measuring"
+  },
+  "watchedStates": {
+    "value": [
+      "writing",
+      "auditing"
+    ],
+    "provenance": "fixed list"
+  },
+  "terminalStates": {
+    "value": [
+      "done",
+      "done_with_blocked",
+      "failed"
+    ],
+    "provenance": "fixed list"
+  },
+  "modelServerNames": {
+    "value": [
+      "ollama",
+      "llama-server",
+      "strata",
+      "strata-glimmer"
+    ],
+    "provenance": "fixed list; strata and strata-glimmer added 2026-12-26 for the engines of the RTX 8000"
+  },
+  "ollamaURL": {
+    "value": "http://127.0.0.1:11444",
+    "provenance": "same address as ollama.api_base of context-budget.json; the kit default is 11434"
+  },
+  "callTimeoutSeconds": {
+    "value": 30,
+    "provenance": "initial value, adjust after measuring"
+  },
+  "sampleSeconds": {
+    "value": 2,
+    "provenance": "author's choice, unmeasured: the sampling interval of the reference command"
+  },
+  "prompt": {
+    "value": "Write a complete Python module of about 600 lines for a two-dimensional grid path planner: the map, A* search, path smoothing, a trapezoidal speed profile, a command line and unit tests. Write only the code.",
+    "provenance": "changed 2026-12-26: the former 200-word paragraph lasts under 2 s at 160 tokens per second, too short for one sample"
+  },
+  "numPredict": {
+    "value": 4096,
+    "provenance": "changed 2026-12-26: about 25 s of decoding at 160 tokens per second, so about 10 samples"
+  },
+  "warmupNumPredict": {
+    "value": 8,
+    "provenance": "author's choice, unmeasured: tokens generated to load the model before measuring"
+  },
+  "generationTimeoutSeconds": {
+    "value": 600,
+    "provenance": "author's choice, unmeasured: upper bound of one measured generation"
+  },
+  "maxConsecutiveFailures": {
+    "value": 10,
+    "provenance": "author's choice, unmeasured: failed tours in a row (10 at 30 s is 5 minutes) before the watch gives up; added 2026-11-13 after one failed call ended it silently in night un5b"
+  }
+}

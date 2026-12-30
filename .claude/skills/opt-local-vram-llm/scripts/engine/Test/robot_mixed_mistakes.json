@@ -1,0 +1,20 @@
+{
+  "provenance": "2026-12-27: one small mistake each in the reference solution of bench/robot-mixed, and the hidden check that must refuse it.",
+  "mistakes": [
+    { "file": "core/src/world.rs", "from": "(cols - w) / 2, (rows - h) / 2", "to": "(cols - w + 1) / 2, (rows - h) / 2", "refused": "world: obstacle on its cells" },
+    { "file": "core/src/planner.rs", "from": "corners.iter().all(|&s| s > 0) || corners.iter().all(|&s| s < 0)", "to": "corners.iter().all(|&s| s >= 0) || corners.iter().all(|&s| s <= 0)", "refused": "planner: line of sight exact" },
+    { "file": "core/src/trajectory.rs", "from": "Trapezoid::new(a0, a1, duration, share)", "to": "Trapezoid::new(a0, a1, duration, share / 2.0)", "refused": "program: trajectory right" },
+    { "file": "core/src/trajectory.rs", "from": "collisions.push(samples.len())", "to": "collisions.push(samples.len() + 1)", "refused": "program: trajectory right" },
+    { "file": "core/src/main.rs", "from": "std::process::exit(2)", "to": "std::process::exit(1)", "refused": "program: invalid input" },
+    { "file": "service/server.go", "from": "o != \"\" && o != \"http://\"+r.Host", "to": "o == \"null\"", "refused": "service: commands refused" },
+    { "file": "service/simulation.go", "from": "for i := s.status.SamplesSent; i <", "to": "for i := max(s.status.SamplesSent-1, 0); i <", "refused": "service: a whole run" },
+    { "file": "service/simulation.go", "from": "for i := 0; i < s.status.SamplesSent; i++", "to": "for i := 1; i < s.status.SamplesSent; i++", "refused": "service: a late page" },
+    { "file": "service/server.go", "from": "exit.ExitCode() == 2", "to": "exit.ExitCode() == 3", "refused": "service: failures" },
+    { "file": "web/map_view.ts", "from": "frame.bottom - y * frame.scale", "to": "frame.bottom - (frame.bottom - y * frame.scale)", "refused": "page: square cells" },
+    { "file": "web/map_view.ts", "from": "config.grid.cell_size * 0.49", "to": "config.grid.cell_size * 0.9", "refused": "page: path, trail" },
+    { "file": "web/velocity_view.ts", "from": "[low - more, high + more]", "to": "[low, high]", "refused": "page: velocity" },
+    { "file": "web/controls.ts", "from": "samples: [], message: n > 0", "to": "message: n > 0", "refused": "page: state" },
+    { "file": "report/check_run.py", "from": "return min(side) <= 0 <= max(side)", "to": "return False", "refused": "report: every kind" },
+    { "file": "report/check_run.py", "from": "return 0 if all(x[\"ok\"] for x in results) else 1", "to": "return 0", "refused": "report: unreadable" }
+  ]
+}

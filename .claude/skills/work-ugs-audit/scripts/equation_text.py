@@ -27,8 +27,9 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import crossref_checks
+import ugs_config
 
-CONFIG_PATH = SCRIPTS_DIR.parent / "assets" / "ugs_config.json"
+CONFIG_PATH = ugs_config.default_path()
 SETTING_KEYS = {"math_fonts": "equations.math_fonts", "symbol_fonts": "equations.symbol_fonts",
                 "min_math_share": "equations.min_math_share", "group_gap_pt": "equations.group_gap_pt",
                 "mark_size_tolerance_pt": "equations.mark_size_tolerance_pt",

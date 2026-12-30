@@ -85,7 +85,8 @@ param(
     [string]$SkillsFile = "",
     [string[]]$CodeExtensions = @(".py", ".ps1", ".js", ".ts", ".tsx", ".jsx",
                                   ".cs", ".c", ".h", ".cpp", ".java", ".go",
-                                  ".rs", ".rb", ".sh", ".sql", ".m"),
+                                  ".rs", ".rb", ".sh", ".sql", ".m",
+                                  ".mts", ".cts", ".mjs", ".cjs"),
     # What a plan may name as a file to CREATE, which is wider than what
     # counts as source. Measured 2026-09-05: the example's plan1 step 1 says
     # "Create config.json", and .json was on neither list, so the file was
@@ -94,7 +95,7 @@ param(
     # spec.md, progress.md and the plans are the protocol, and a plan that
     # could rewrite them could rewrite its own instructions.
     [string[]]$DataExtensions = @(".json", ".txt", ".toml", ".yml", ".yaml",
-                                  ".cfg", ".ini", ".csv")
+                                  ".cfg", ".ini", ".csv", ".html", ".css")
 )
 
 # Skills are always on: the writer, the reviewer and the reopened plan each get
@@ -234,6 +235,13 @@ $venvPython = Join-Path (& uv tool dir).Trim() "aider-chat\Scripts\python.exe"
 # be installed or copied into the home folder. See Get-KitConfigDir in aider-plan-core.ps1.
 $configDir = Get-KitConfigDir $Config $BudgetFile $PSScriptRoot ""
 $script:KitConfigDir = $configDir
+$stale = @(Get-StaleChoice $configDir $PSScriptRoot)
+if ($stale.Count -gt 0) {
+    Write-Refusal @("REFUSED: the settings chosen in rt-dashboard were made before a change of this kit: $($stale -join ', ')",
+                    "  They would run with old rules. Choose the models again in rt-dashboard, tab Models & Resolver,",
+                    "  or click 'Back to Ollama' there.")
+    exit 2
+}
 if ($Config -eq "" -and (Test-Path -LiteralPath (Join-Path $configDir "aider.conf.yml"))) {
     $Config = Join-Path $configDir "aider.conf.yml"
 }
@@ -337,15 +345,37 @@ $auditMaxFiles  = [int](Get-BudgetValue $budget "audit.max_files_per_batch")
 $alwaysOnFiles  = @(Get-BudgetValue $budget "always_on_files" | ForEach-Object { Resolve-ConfigPath $budgetDir $_ })
 
 $ollamaBase     = [string](Get-BudgetValue $budget "ollama.api_base")
+# Aider asks the engine for its window at the address of its environment: without this, the configured one was not used.
+# The second variable remembers what a run set, so the next run in the same window follows its own settings.
+if (-not $env:OLLAMA_API_BASE -or $env:OLLAMA_API_BASE -eq $env:RT_AIDER_API_BASE) { $env:OLLAMA_API_BASE = $ollamaBase; $env:RT_AIDER_API_BASE = $ollamaBase }
 $unloadWait     = [int](Get-BudgetValue $budget "ollama.unload_wait_seconds")
 $unloadPoll     = [int](Get-BudgetValue $budget "ollama.unload_poll_seconds")
 $auditModel     = [string](Get-BudgetValue $budget "audit.model")
+# Option of 2026-12-26, for a card that holds both models. An absent key means false, the behaviour of always:
+# one model at a time, unloaded before the other loads.
+$keepModelsLoaded = ($budget.ollama.PSObject.Properties.Name -contains "keep_models_loaded") -and ($budget.ollama.keep_models_loaded -eq $true)
+if ($keepModelsLoaded) {
+    $loadTimeout = [int](Get-BudgetValue $budget "ollama.load_timeout_seconds")
+    . (Join-Path $PSScriptRoot "aider-keep-loaded.ps1")
+}
+# Speed options of 2026-12-27, all off when the section "speed" is absent: stable prompt, plain commit, Aider kept ready.
+. (Join-Path $PSScriptRoot "aider-speed.ps1")
+$aiderKeptReady = Enable-AiderSpeed $budget
+$shortAudit = Test-SpeedOption $budget "short_audit"
+# Options of 2026-12-27 for a suite that stays red: extra fix sessions, and the best version instead of the last. Off when absent.
+. (Join-Path $PSScriptRoot "aider-attempts.ps1")
+$attempts = Get-AttemptOptions $budget
+$acceptPlainReport = ($budget.audit.PSObject.Properties.Name -contains "accept_plain_report") -and ($budget.audit.accept_plain_report -eq $true)
+$auditScope = Get-AuditScope $budget   # which findings reopen a plan
 $auditPerPlan   = [bool](Get-BudgetValue $budget "audit.per_plan")
 $auditRounds    = [int](Get-BudgetValue $budget "audit.max_rounds_per_plan")
 $auditNoReportRetries = [int](Get-BudgetValue $budget "audit.no_report_retries")
+$auditMaxFindings = [int](Get-BudgetValue $budget "audit.max_findings")
 $testsRequired  = [bool](Get-BudgetValue $budget "tests.required")
 $testPatterns   = @(Get-BudgetValue $budget "tests.file_patterns")
 $testExempt     = @(Get-BudgetValue $budget "tests.exempt_name_patterns")
+$testExemptFiles = @()   # optional key: absent means that only the names above are exempt
+if ($budget.tests.PSObject.Properties.Name -contains "exempt_file_patterns") { $testExemptFiles = @($budget.tests.exempt_file_patterns) }
 $testCmd        = [string](Get-BudgetValue $budget "tests.command")
 if ($TestCommand -ne "") { $testCmd = $TestCommand }
 if ($testsRequired -and $testCmd -eq "") {
@@ -653,6 +683,9 @@ function Wait-ModelsUnloaded([string]$why) {
     #
     # The state is restored in a finally, because every exit from the loop below
     # is a `return`.
+    if ($keepModelsLoaded) { return }   # both models stay in VRAM
+    $second = Clear-SecondServer $ollamaBase $PSScriptRoot $venvPython 15 $unloadWait $unloadPoll
+    if ($second -ne "") { Write-Host "  second Ollama, $second, before $why" }
     $callerState = if ($null -ne $script:RunRecord) { $script:RunRecord["state"] } else { $null }
     $callerNote  = if ($null -ne $script:RunRecord) { $script:RunRecord["note"] }  else { $null }
     try {
@@ -701,7 +734,7 @@ function Wait-ModelsUnloaded([string]$why) {
     }
 }
 
-function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$logPath) {
+function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$logPath, [int]$auditRound = 1) {
     # A DIFFERENT model reviews than the one that wrote the code.
     #
     # The source files are embedded in the MESSAGE, not handed over with --read,
@@ -735,7 +768,7 @@ function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$l
         $body = Get-Content -LiteralPath $f -Raw -Encoding UTF8
         $sourceBlock += "`n`n----- $rel -----`n$body"
     }
-    $specBody = Get-Content -LiteralPath $spec -Raw -Encoding UTF8
+    $specBody = Remove-LicenceHeader (Get-Content -LiteralPath $spec -Raw -Encoding UTF8)
     $planBlock = Get-AuditPlanBlock $plansDir $planName
 
     $auditSkillBlock = ""
@@ -781,6 +814,7 @@ function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$l
            # writing its report in French on 2026-09-06 because nothing had
            # said otherwise, and this one had the same silence.
            "Write the report in English.`n`n" +
+           (Get-AuditScopeNote $auditScope $auditRound) +
            # An ORDER, not a pair of equals. audit.md is the report; the ledger
            # line is its consequence, and a consequence whose cause was never
            # written is a line nobody can act on because nothing says why.
@@ -846,6 +880,13 @@ function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$l
     $sandProgress = Join-Path $sandbox "progress.md"
     Copy-Item -LiteralPath $auditMd  -Destination $sandAudit    -Force
     Copy-Item -LiteralPath $progress -Destination $sandProgress -Force
+    # Option speed.short_audit: the reviewer sees its report on THIS plan, not those of the finished plans.
+    $otherReports = $null
+    if ($shortAudit) {
+        $parts = Split-AuditReport (Get-Content -LiteralPath $auditMd -Raw -Encoding UTF8) $planName
+        $otherReports = $parts.Others
+        Write-Utf8NoBom $sandAudit $parts.Mine
+    }
 
     # --no-git: there is no repository in the sandbox, so there is nothing for
     # the reviewer to commit into. The night's commits are the writer's
@@ -856,13 +897,33 @@ function Invoke-PlanAudit([string]$planName, [string[]]$changedFiles, [string]$l
     # Judged by the EFFECT rather than by trusting the sandbox to have worked
     # (R9).
     $before = Get-ProjectFingerprint
+    $plainTasks = @()
+    $textBefore = Get-Content -LiteralPath $sandAudit -Raw -Encoding UTF8
     $code = Invoke-Aider $argv $logPath $sandbox
     $null = Restore-ProjectIfTouched $before
 
+    # Option audit.accept_plain_report: a report written in the reply instead of an edit block is put in audit.md here.
+    if ($acceptPlainReport -and -not (Test-ReportWritten $textBefore (Get-Content -LiteralPath $sandAudit -Raw -Encoding UTF8))) {
+        $plain = Get-PlainReport (Get-Content -LiteralPath $logPath -Raw -Encoding UTF8) $planName
+        if ($plain -ne "") {
+            Write-Host "  the reviewer answered in plain text: its report is copied into audit.md" -ForegroundColor Yellow
+            Add-PlainReport $sandAudit $plain
+            $plainTasks = Get-PlainReportTasks $plain
+        }
+    }
+
+    # Judged here, on the file the reviewer had: audit.md is put together again below, so its size moves without a review.
+    $script:reportWritten = Test-ReportWritten $textBefore (Get-Content -LiteralPath $sandAudit -Raw -Encoding UTF8)
+
     # The report comes back only NOW, after the guard has run, so restoring a
     # trespass can never also discard the reviewer's own output.
-    Copy-Item -LiteralPath $sandAudit    -Destination $auditMd  -Force
+    if ($null -ne $otherReports) {
+        Write-Utf8NoBom $auditMd (Join-AuditReport $otherReports (Get-Content -LiteralPath $sandAudit -Raw -Encoding UTF8))
+    } else {
+        Copy-Item -LiteralPath $sandAudit    -Destination $auditMd  -Force
+    }
     Copy-Item -LiteralPath $sandProgress -Destination $progress -Force
+    foreach ($line in $plainTasks) { Add-LedgerLine $planName $line }
 
     # Anything else left in the sandbox is an edit the reviewer TRIED to make to
     # the code. Kept beside the log rather than deleted: it is the record of
@@ -1006,6 +1067,13 @@ function Invoke-Aider([string[]]$argv, [string]$logPath, [string]$workDir = "") 
         # it try to open 169.254.1.1, 192.168.1.1 and a private host, and the model never loaded.
         [System.IO.File]::WriteAllText($logPath, "", (New-Object System.Text.UTF8Encoding($true)))
         $noMark = New-Object System.Text.UTF8Encoding($false)
+        if ($aiderKeptReady) {
+            return (Invoke-ReadyAider ($argv + "--no-detect-urls") $workDir {
+                param($text)
+                [System.IO.File]::AppendAllText($logPath, $text + "`r`n", $noMark)
+                Write-Host $text
+            })
+        }
         & aider @argv --no-detect-urls 2>&1 | ForEach-Object {
             $text = "$_"
             [System.IO.File]::AppendAllText($logPath, $text + "`r`n", $noMark)
@@ -1025,6 +1093,10 @@ if (-not $DryRun) {
     New-Item -ItemType Directory -Force -Path $todoDir | Out-Null
 }
 $stamp  = Get-Date -Format "yyyyMMdd-HHmmss"
+# Option speed.reuse_tests: test results by commit, kept for the whole run.
+$script:knownTests = @{}
+$testMemo = Join-Path $logDir "$stamp-test-results.jsonl"
+$reuseTests = Enable-TestMemo $budget $testMemo
 $failed = 0
 # Counted separately from $failed, because the two now mean different things.
 # $failed says the run needs a person; $blockedPlans says how many plans that
@@ -1033,8 +1105,34 @@ $failed = 0
 # has to be able to tell them apart.
 $blockedPlans = 0
 
+# --- Both models in VRAM, loaded once (option keep_models_loaded) -----------
+if ($keepModelsLoaded) {
+    Write-Section "Models kept in VRAM"
+    $residentTags = @()
+    if (-not $QualityOnly) { $residentTags += $resolved }
+    if (-not $NoAudit -and $auditModel -ne "") { $residentTags += $auditModel }
+    if ($DryRun) {
+        Write-Host ("  would load once and keep: " + ($residentTags -join ", "))
+    } else {
+        Update-RunRecord @{ state = "loading"; note = "loading the writer and the reviewer once, for the whole run" }
+        $residentProblems = Initialize-ResidentModels $ollamaBase $residentTags $settingsFile $loadTimeout
+        if ($residentProblems.Count -gt 0) {
+            Write-Refusal (@("REFUSED: keep_models_loaded is true, but the models cannot stay in VRAM together.") +
+                           @($residentProblems | ForEach-Object { "  $_" }) +
+                           @("  Set ollama.keep_models_loaded to false in $BudgetFile to load one model at a time."))
+            Update-RunRecord @{ state = "failed"; note = "the models do not fit in VRAM together" }
+            exit 2
+        }
+        Write-Host "  both stay loaded: no reload between coding, audit and the next plan" -ForegroundColor Green
+    }
+}
+
 # The watchdog starts with the first plan and ends with the run (Stop-Watchdog below).
 $watchdog = $null
+if (-not $DryRun -and -not $keepModelsLoaded) {   # the first plan loads without a call of Wait-ModelsUnloaded
+    $second = Clear-SecondServer $ollamaBase $PSScriptRoot $venvPython 15 $unloadWait $unloadPoll
+    if ($second -ne "") { Write-Host "  second Ollama, ${second}, before the first plan" }
+}
 if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDir }
 
 # --- One plan per process --------------------------------------------------
@@ -1190,12 +1288,27 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
     Push-Location $proj
     try { $headBefore = (& git rev-parse HEAD 2>$null); if ($LASTEXITCODE -ne 0) { $headBefore = $null } }
     finally { Pop-Location }
+    $sectionBefore = (Get-PlanSection (Get-Content -LiteralPath $progress -Raw -Encoding UTF8) $plan.Name) -join "`n"
 
     $code = Invoke-Aider $argv (Join-Path $logDir "$stamp-$($plan.BaseName).log")
     Write-Host "  exit=$code"
     if (Test-WatchdogStop $logDir $plan.Name) {
         Write-Host "  the watchdog stopped this plan; it stays undone -> next plan" -ForegroundColor Yellow
         continue plans
+    }
+
+    # tests.open_step_sessions (option): the plan goes on in a new session while steps are open. A step marked [!] stops it.
+    for ($more = 1; $more -le $attempts.OpenStepSessions; $more++) {
+        $sectionNow = (Get-PlanSection (Get-Content -LiteralPath $progress -Raw -Encoding UTF8) $plan.Name) -join "`n"
+        $openSteps = Get-OpenSteps $sectionNow
+        if ($openSteps.Count -eq 0 -or $sectionNow -match '(?m)^\s*-\s*\[!\]') { break }
+        Write-Host "  $($openSteps.Count) step(s) still open: session $more of $($attempts.OpenStepSessions) to continue the plan" -ForegroundColor Yellow
+        Write-Utf8NoBom $planMsgFile ($message + (Get-OpenStepsNote $openSteps (@($targets) + $progress)))
+        $code = Invoke-Aider $argv (Join-Path $logDir "$stamp-$($plan.BaseName)-r$planRound-more$more.log")
+        if (Test-WatchdogStop $logDir $plan.Name) {
+            Write-Host "  the watchdog stopped this plan; it stays undone -> next plan" -ForegroundColor Yellow
+            continue plans
+        }
     }
 
     # --- Tests: coverage first, then the suite -----------------------------
@@ -1219,7 +1332,7 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
                 $ext = [System.IO.Path]::GetExtension($rel)
                 if ($CodeExtensions -notcontains $ext) { continue }
                 $stem = [System.IO.Path]::GetFileNameWithoutExtension($rel)
-                if (Test-IsExempt $stem) { continue }
+                if (Test-IsExempt $stem ([System.IO.Path]::GetFileName($rel))) { continue }
                 if ($null -eq (Find-TestFile $rel)) { $missing += $rel }
             }
         }
@@ -1232,7 +1345,55 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
 
         Write-Host "  running tests: $testCmd"
         Update-RunRecord @{ state = "testing"; note = "running the test command" }
-        $testCode = Invoke-TestCommand (Join-Path $logDir "$stamp-$($plan.BaseName)-tests.log")
+        $testLogPath = Join-Path $logDir "$stamp-$($plan.BaseName)-tests.log"
+        $testCode = Invoke-TestCommand $testLogPath
+        $script:lostSteps = @(); $script:lostOutput = ""
+        $bestTries = {
+            # Purpose: bring back the version of this plan with the most passing tests, and open again the steps whose
+            #   code went away with the other one. Inputs, outputs: None (testCode, lostSteps and lostOutput are set).
+            if (-not $attempts.KeepBest -or $null -eq $headBefore) { return }
+            $known = $null
+            if ($reuseTests) {   # the results Aider noted, those of earlier searches, and the run that just ended
+                $known = $script:knownTests
+                foreach ($e in (Read-TestMemo $testMemo).GetEnumerator()) { if (-not $known.ContainsKey($e.Key)) { $known[$e.Key] = $e.Value } }
+                $known["HEAD"] = Get-Content -LiteralPath $testLogPath -Raw -Encoding UTF8
+            }
+            $ledgers = @($progress, $auditMd | ForEach-Object { $_.Substring($proj.TrimEnd('\').Length + 1).Replace('\', '/') })
+            $r = Restore-BestAttempt $proj $headBefore $ledgers { $null = Invoke-TestCommand "$testLogPath.try.log" 6>$null; Get-Content -LiteralPath "$testLogPath.try.log" -Raw -Encoding UTF8 } $known
+            if ($null -ne $r) {
+                Write-Host ("  best attempt: {0} tests pass, the last one had {1} ({2} version(s) compared, {4} tested again, restored: {3})" -f $r.Passed, $r.LastPassed, $r.Tried, $r.Restored, $r.Ran) -ForegroundColor Yellow
+                if ($r.Restored) {
+                    $script:lostOutput = Get-Content -LiteralPath $testLogPath -Raw -Encoding UTF8
+                    $script:lostSteps = Reset-LostSteps $proj $progress $plan.Name $r.Best $sectionBefore
+                    if ($script:lostSteps.Count -gt 0) { Write-Host "  $($script:lostSteps.Count) step(s) open again: their code was in the version that was taken away" -ForegroundColor Yellow }
+                    $script:testCode = Invoke-TestCommand $testLogPath   # the files are others now, and so may be the result
+                }
+            }
+        }
+        if ($testCode -ne 0) { & $bestTries }
+        for ($fixSession = 1; ($testCode -ne 0 -or $script:lostSteps.Count -gt 0) -and $fixSession -le $attempts.FixSessions; $fixSession++) {
+            Write-Host "  $(if ($testCode -ne 0) { 'tests fail' } else { 'steps to write again' }): fix session $fixSession of $($attempts.FixSessions), with a fresh context" -ForegroundColor Yellow
+            Update-RunRecord @{ state = "writing"; note = "fix session $fixSession of $($attempts.FixSessions)" }
+            if (-not $reuseTests) { $null = Invoke-TestCommand $testLogPath }
+            $red = Get-Content -LiteralPath $testLogPath -Raw -Encoding UTF8
+            $fixFiles = @(@($targets) + (Get-FailingFiles $red $proj) | Select-Object -Unique)
+            if ($fixFiles.Count -gt $maxFilesTouched) { $fixFiles = $targets }
+            $fixMsg = Join-Path $logDir "$stamp-$($plan.BaseName)-r$planRound-fix$fixSession-prompt.txt"
+            $order = if ($script:lostSteps.Count -gt 0) { Get-LostStepsMessage $plan.Name $script:lostSteps $script:lostOutput $attempts.OutputChars } else { Get-FixMessage $plan.Name $red $attempts.OutputChars }
+            Write-Utf8NoBom $fixMsg $order
+            $script:lostSteps = @()
+            $fixArgs = @() + $baseArgs + @("--auto-test", "--test-cmd", $testCmd, "--read", $spec, "--read", $plan.FullName)
+            foreach ($r in $readOnly) { if ($fixFiles -notcontains $r) { $fixArgs += @("--read", $r) } }
+            foreach ($sp in $skillFiles["reopen"]) { $fixArgs += @("--read", $sp) }
+            $fixArgs += @($progress) + $fixFiles + @("--message-file", $fixMsg, "--yes", "--no-check-update", "--no-suggest-shell-commands")
+            $code = Invoke-Aider $fixArgs (Join-Path $logDir "$stamp-$($plan.BaseName)-fix$fixSession.log")
+            if (Test-WatchdogStop $logDir $plan.Name) {
+                Write-Host "  the watchdog stopped this plan; it stays undone -> next plan" -ForegroundColor Yellow
+                continue plans
+            }
+            $testCode = Invoke-TestCommand $testLogPath
+            if ($testCode -ne 0) { & $bestTries }
+        }
         if ($testCode -ne 0) {
             # A red suite is the student's to read in the morning, not a reason to
             # abandon every plan after this one. The ledger carries the exit code
@@ -1240,7 +1401,7 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
             Write-Host "  BLOCKED: tests fail (exit $testCode) after aider's fix attempts -> next plan" -ForegroundColor Yellow
             Add-LedgerLine $plan.Name "- [!] tests - suite still failing (exit $testCode) after the fix loop"
             Update-RunRecord @{ tests_exit = $testCode
-                                note = "the suite still failed after aider's three fix attempts" }
+                                note = "the suite still failed after aider's three fix attempts and $($attempts.FixSessions) fix session(s)" }
             $failed = 1; $blockedPlans++; continue plans
         }
         # Exit 0 is not enough. `unittest discover` finding NO test exits 0 and
@@ -1250,14 +1411,13 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         # ran nothing has proven nothing, and calling that a pass is the one
         # failure a student cannot see in the morning.
         #
-        # Conservative on purpose: -TestCommand is the caller's, so only the two
-        # signatures this kit can actually produce are treated as zero. Anything
-        # unrecognised is left alone rather than guessed at.
+        # Node does the same when its pattern matches no file (2026-12-27).
+        # Conservative on purpose: see Test-RanNothing.
         $testLog = Join-Path $logDir "$stamp-$($plan.BaseName)-tests.log"
         $ranNothing = $false
         if (Test-Path -LiteralPath $testLog) {
             $logText = Get-Content -LiteralPath $testLog -Raw -ErrorAction SilentlyContinue
-            if ($logText -and ($logText -match 'Ran 0 tests' -or $logText -match 'no tests ran')) {
+            if ($logText -and (Test-RanNothing $logText)) {
                 $ranNothing = $true
             }
         }
@@ -1273,6 +1433,10 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         Write-Host "  tests pass" -ForegroundColor Green
         Update-RunRecord @{ tests_exit = 0; note = "tests pass" }
         Add-LedgerLine $plan.Name "- [x] tests pass"
+        # Read again: a fix session or a restore came after the first reading, and a file that went away has nothing to review.
+        if ($null -ne $headBefore) {
+            $changed = @(Invoke-ProjectGit $proj @("diff", "--name-only", $headBefore, "HEAD") | Where-Object { Test-Path -LiteralPath (Join-Path $proj $_) })
+        }
         $changedSource = @()
         foreach ($rel in $changed) {
             if ($CodeExtensions -contains [System.IO.Path]::GetExtension($rel)) {
@@ -1321,10 +1485,9 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         Update-RunRecord @{ state = "auditing"; note = "the reviewer is reading the code; it cannot edit it" }
         Wait-ModelsUnloaded "the audit model loads"
 
-        # Measure the report BEFORE the pass, so "the audit wrote something" is a
-        # fact rather than an inference.
-        $auditSizeBefore = 0
-        if (Test-Path -LiteralPath $auditMd) { $auditSizeBefore = (Get-Item -LiteralPath $auditMd).Length }
+        # Set by Invoke-PlanAudit, which compares the text of the report before and
+        # after the pass, so "the audit wrote something" is a fact.
+        $script:reportWritten = $false
 
         # The reviewer sometimes answers in a format aider does not apply (a whole
         # file in a fence instead of an edit block), so audit.md does not grow
@@ -1335,14 +1498,12 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         while ($true) {
             $tryTag = ""
             if ($auditTry -gt 0) { $tryTag = "-try" + ($auditTry + 1) }
-            $null = Invoke-PlanAudit $plan.Name $changedSource (Join-Path $logDir "$stamp-$($plan.BaseName)-audit-r$planRound$tryTag.log")
+            $null = Invoke-PlanAudit $plan.Name $changedSource (Join-Path $logDir "$stamp-$($plan.BaseName)-audit-r$planRound$tryTag.log") $planRound
             if (Test-WatchdogStop $logDir $plan.Name) {
                 Write-Host "  the watchdog stopped this plan; it stays undone -> next plan" -ForegroundColor Yellow
                 continue plans
             }
-            $sizeNow = 0
-            if (Test-Path -LiteralPath $auditMd) { $sizeNow = (Get-Item -LiteralPath $auditMd).Length }
-            if ($sizeNow -gt $auditSizeBefore -or $auditTry -ge $auditNoReportRetries) { break }
+            if ($script:reportWritten -or $auditTry -ge $auditNoReportRetries) { break }
             $auditTry++
             Write-Host ("  the reviewer wrote no report; asking again (try {0} of {1})" -f ($auditTry + 1), ($auditNoReportRetries + 1)) -ForegroundColor Yellow
         }
@@ -1353,11 +1514,8 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
         # ended its turn. audit.md stayed at zero bytes, no ledger line was
         # reopened, and this block therefore printed "audit clean" for two plans
         # in a row. Judging the effect is the whole difference (R9).
-        $auditSizeAfter = 0
-        if (Test-Path -LiteralPath $auditMd) { $auditSizeAfter = (Get-Item -LiteralPath $auditMd).Length }
-
-        if ($auditSizeAfter -le $auditSizeBefore) {
-            Write-Host ("  STOP: the audit wrote nothing to audit.md ({0} bytes before, {1} after)." -f $auditSizeBefore, $auditSizeAfter) -ForegroundColor Yellow
+        if (-not $script:reportWritten) {
+            Write-Host "  STOP: the audit wrote nothing to audit.md: its text is the same as before." -ForegroundColor Yellow
             Write-Host "        Its log is the only record of what it thought: $stamp-$($plan.BaseName)-audit-r$planRound.log" -ForegroundColor Yellow
             # The reviewer may have written its findings into the LEDGER and
             # not into the report, which is what happened on 2026-09-06. That
@@ -1377,7 +1535,7 @@ if (-not $DryRun) { $watchdog = Start-Watchdog $PID $script:RunRecordPath $logDi
             Add-LedgerLine $plan.Name "- [!] audit - the reviewer wrote no report, so this plan is NOT audited"
             $failed = 1; $blockedPlans++; continue plans
         }
-        Write-Host ("  audit report grew by {0} bytes" -f ($auditSizeAfter - $auditSizeBefore))
+        Write-Host "  audit report written"
 
         # Before asking whether this plan is finished, make sure the answer is
         # not being decided by lines that landed in the wrong section. Measured
@@ -1467,8 +1625,8 @@ function Invoke-PlanQuality([string]$planPath, [string]$logPath) {
 }
 
 # Runs the test files a plan names, one at a time, and returns what Get-QualityScore needs: total and passed
-# counts summed over the files, or $null when they cannot be run (the test command does not start with a Python
-# interpreter, so the driver does not know how to run one file; or the plan names no test file that exists).
+# counts summed over the files, or $null when they cannot be run (the test command starts neither with a Python
+# interpreter nor with Node, so the driver does not know how to run one file; or the plan names no test file that exists).
 # Run by the DRIVER with the interpreter of the test command, never by the model. Each file has a time limit
 # and its whole process tree is killed at it, so a hung test cannot hold the run.
 function Measure-PlanTests([string]$planPath) {
@@ -1477,26 +1635,15 @@ function Measure-PlanTests([string]$planPath) {
     # Assigned first: Get-PlanTargets returns its list wrapped (`return , $found`), and piping that call directly
     # sends the whole list down the pipeline as ONE item, which became one command line holding every path.
     $targets = Get-PlanTargets $planPath
-    $files = @($targets | Where-Object { $_ -match '[\\/]Test[\\/]test_[^\\/]+\.py$' -and (Test-Path -LiteralPath $_ -PathType Leaf) })
+    $files = @($targets | Where-Object { $_ -match $(if ((Split-Path $interp -Leaf) -match '^node') { '\.(test|spec)\.[cm]?[jt]s$' } else { '[\\/]Test[\\/]test_[^\\/]+\.py$' }) -and (Test-Path -LiteralPath $_ -PathType Leaf) })
     if ($files.Count -eq 0) { return $null }
     $total = 0; $passed = 0
     $prevUtf8 = $env:PYTHONUTF8
     $env:PYTHONUTF8 = "1"
     try {
         foreach ($f in $files) {
-            $tmp = [System.IO.Path]::GetTempFileName()
-            try {
-                $p = Start-Process -FilePath "cmd.exe" -ArgumentList ('/c ""{0}" "{1}" > "{2}" 2>&1"' -f $interp, $f, $tmp) -WorkingDirectory $proj -PassThru -WindowStyle Hidden
-                if (-not $p.WaitForExit($QualityTestTimeoutSeconds * 1000)) {
-                    & taskkill /T /F /PID $p.Id 2>&1 | Out-Null
-                }
-                $out = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8
-                if ($null -eq $out) { $out = "" }
-                $c = Get-TestCounts $out
-                $total += $c.total; $passed += $c.passed
-            } finally {
-                Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-            }
+            $c = Measure-TestFile $interp $f $proj $QualityTestTimeoutSeconds
+            $total += $c.total; $passed += $c.passed
         }
     } finally {
         $env:PYTHONUTF8 = $prevUtf8
@@ -1600,6 +1747,7 @@ if (-not $NoAudit -and -not $QualityOnly) {
         }
 
         $batchIndex = 0
+        $emptyBatches = @()
         foreach ($batch in $batches) {
             $batchIndex++
             $names = ($batch | ForEach-Object { Split-Path $_ -Leaf }) -join ", "
@@ -1612,6 +1760,12 @@ if (-not $NoAudit -and -not $QualityOnly) {
                             "contains rather than replacing it, under the heading " +
                             "'## final audit', creating that heading if it is not there. " +
                             "List the problems you find, " +
+                            # Measured 2026-12-27: the reviewer listed again the entries audit.md and
+                            # progress.md already held, each marked "duplicate of an earlier entry", until
+                            # the reply limit cut it, so aider had no complete block and applied nothing.
+                            "at most $auditMaxFindings, each of them once. A problem that audit.md or " +
+                            "progress.md already records is known: do not list it again, not even to " +
+                            "say that it remains. When the list is done, stop. Write them " +
                             "worst first, each with the file, the line, what is wrong and why " +
                             "it matters. Check at least hard-coded values that belong in " +
                             "configuration, silent fallbacks, missing error paths, a return " +
@@ -1684,7 +1838,20 @@ if (-not $NoAudit -and -not $QualityOnly) {
             Copy-Item -LiteralPath $auditMd -Destination $sandBatchAudit -Force
 
             $before = Get-ProjectFingerprint
-            $code = Invoke-Aider $argv (Join-Path $logDir "$stamp-audit-$batchIndex.log") $auditSandbox
+            # The text must CHANGE, the rule the per-plan audit already follows: audit.md is not empty
+            # when the plans were audited, so finding a report there says nothing about this pass.
+            $textBefore = Get-Content -LiteralPath $sandBatchAudit -Raw -Encoding UTF8
+            $batchTry = 0
+            while ($true) {
+                $tryTag = ""
+                if ($batchTry -gt 0) { $tryTag = "-try" + ($batchTry + 1) }
+                $code = Invoke-Aider $argv (Join-Path $logDir "$stamp-audit-$batchIndex$tryTag.log") $auditSandbox
+                $written = (Test-Path -LiteralPath $sandBatchAudit) -and (Test-ReportWritten $textBefore (Get-Content -LiteralPath $sandBatchAudit -Raw -Encoding UTF8))
+                if ($written -or $batchTry -ge $auditNoReportRetries) { break }
+                $batchTry++
+                Write-Host ("    the reviewer wrote no report; asking again (try {0} of {1})" -f ($batchTry + 1), ($auditNoReportRetries + 1)) -ForegroundColor Yellow
+            }
+            if (-not $written) { $emptyBatches += $batchIndex }
             $null = Restore-ProjectIfTouched $before
 
             # After the guard, never before: restoring a trespass must not also
@@ -1706,8 +1873,8 @@ if (-not $NoAudit -and -not $QualityOnly) {
             if (Test-Path -LiteralPath $auditMd) {
                 $auditWritten = ((Get-Item -LiteralPath $auditMd).Length -gt 0)
             }
-            if (-not $auditWritten) {
-                Write-Host "  STOP: no audit.md was written." -ForegroundColor Yellow
+            if (-not $auditWritten -or $emptyBatches.Count -gt 0) {
+                Write-Host ("  STOP: the final audit wrote nothing to audit.md for batch(es) {0}; its log holds the reply." -f ($emptyBatches -join ", ")) -ForegroundColor Yellow
                 $failed = 1
             } else {
                 Write-Host "  audit.md written" -ForegroundColor Green

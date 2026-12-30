@@ -627,6 +627,93 @@ table.mx tbody tr:hover th { color: var(--rt-blueprint); }
 .mx-detail .why { color: var(--rt-muted); }
 .mx-detail-empty { color: var(--rt-muted); font-size: var(--rt-t11); }
 
+/* ---- models and bench ---------------------------------------------------- */
+.a-models .panel-body { display: flex; flex-direction: column; gap: var(--rt-s4); }
+.md-pick { display: flex; flex-wrap: wrap; gap: var(--rt-s3) var(--rt-s4);
+  align-items: center; font-size: var(--rt-t11); }
+.md-pick label { display: flex; align-items: center; gap: var(--rt-s2); }
+.md-two { display: grid; gap: 0 var(--rt-s5);
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.md-scroll { overflow-x: auto; }
+table.md { border-collapse: collapse; width: 100%; font-size: var(--rt-t11); }
+table.md th, table.md td { text-align: right; white-space: nowrap;
+  padding: var(--rt-s1) var(--rt-s2);
+  border-bottom: 1px solid color-mix(in oklab, var(--rt-line) 32%, transparent); }
+table.md thead th { border-bottom: 1px solid var(--rt-line);
+  font-family: var(--rt-face-utility); font-size: var(--rt-t10); }
+table.md td { font-variant-numeric: tabular-nums; }
+table.md .md-name { text-align: left; }
+table.md .bad { color: var(--rt-alarm); font-weight: 600; }
+.bd-tasks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rt-s2);
+  margin-bottom: calc(-1 * var(--rt-s3)); }
+.bd-task { font: 600 var(--rt-t12) var(--rt-face-utility); padding: var(--rt-s1) var(--rt-s3);
+  color: var(--rt-ink); background: var(--rt-panel); border: 1px solid var(--rt-line);
+  border-radius: var(--rt-radius); cursor: pointer; }
+.bd-task[aria-pressed="true"] { background: var(--rt-blueprint); color: var(--rt-ground); }
+/* The table of the models: its head and the lines of the roles stay, the
+   challengers scroll. The lines of the roles are in the head for that reason. */
+.bd-scroll { overflow: auto; max-height: 46vh; border: 1px solid var(--rt-line); flex: none; }
+table.bd { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--rt-t12); }
+table.bd th, table.bd td { padding: var(--rt-s1) var(--rt-s2); white-space: nowrap;
+  text-align: right; border-bottom: 1px solid color-mix(in oklab, var(--rt-line) 45%, transparent); }
+table.bd thead { position: sticky; top: 0; z-index: 1; background: var(--rt-sunken); }
+table.bd thead th { text-align: center; font-family: var(--rt-face-utility);
+  font-size: var(--rt-t11); font-weight: 600; background: var(--rt-sunken); }
+table.bd small { display: block; font-weight: 400; color: var(--rt-muted); font-size: var(--rt-t10); }
+table.bd td { font-variant-numeric: tabular-nums; }
+table.bd .bd-left { text-align: left; }
+table.bd .bd-group { border-left: 3px double var(--rt-line); }
+table.bd .bd-tick { text-align: center; }
+table.bd .bd-tick input { width: 16px; height: 16px; accent-color: var(--rt-blueprint); }
+table.bd select { max-width: 150px; font: inherit; font-size: var(--rt-t11); }
+table.bd select.bad { color: var(--rt-alarm); }
+table.bd .bd-name { font-weight: 600; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+/* The tick box chooses the model, so it stays visible when the table is wider
+   than the panel. */
+table.bd .bd-pick { position: sticky; right: 0; background: var(--rt-panel); }
+table.bd thead th.bd-pick { background: var(--rt-sunken); }
+table.bd .bd-rolename, table.bd thead th.bd-rolename { vertical-align: top; text-align: left; font-family: var(--rt-face-utility);
+  font-size: var(--rt-t13); }
+table.bd .bd-role > *, table.bd thead .bd-role > th { background: var(--rt-wash); border-bottom: 1px solid var(--rt-line); }
+table.bd .bd-testing > td { background: color-mix(in oklab, var(--rt-ground) 82%, var(--rt-blueprint)); }
+table.bd .bd-live { font-weight: 700; }
+.bd-chip { margin-left: var(--rt-s2); padding: 1px 5px; border-radius: var(--rt-radius);
+  background: var(--rt-blueprint); color: var(--rt-ground); font-size: var(--rt-t10); }
+.bd-corner { min-width: 92px; }
+.bd-button { display: block; width: 100%; margin: 0 0 var(--rt-s1); padding: var(--rt-s2);
+  font: 600 var(--rt-t13) var(--rt-face-utility); color: var(--rt-ground);
+  background: var(--rt-blueprint); border: 1px solid var(--rt-ink);
+  border-radius: var(--rt-radius); cursor: pointer; }
+.bd-button:disabled { background: var(--rt-sunken); color: var(--rt-muted);
+  border-color: var(--rt-hatch); cursor: not-allowed; }
+.bd-choice { margin: var(--rt-s2) 0; }
+.bd-choice .act-row { flex-wrap: wrap; }
+.bd-choice .btn[aria-pressed="true"] { background: var(--rt-blueprint); color: var(--rt-ground); opacity: 1; }
+.bd-button:focus-visible { outline: 2px solid var(--rt-blueprint); outline-offset: 2px; }
+.bd-bar { position: relative; display: flex; align-items: center; justify-content: center;
+  height: 24px; border: 1px solid var(--rt-line); background: var(--rt-ground); }
+.bd-bar i { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(135deg,
+  color-mix(in oklab, var(--rt-ground) 45%, var(--rt-blueprint)) 0 5px,
+  color-mix(in oklab, var(--rt-ground) 70%, var(--rt-blueprint)) 5px 10px); }
+.bd-bar i.bd-unknown { opacity: 0.35; }
+.bd-bar b { position: relative; background: var(--rt-ground); padding: 0 var(--rt-s2); }
+/* One line, always: the owner asked for the meters side by side. */
+.bd-meters { display: grid; flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.1fr);
+  border: 1px solid var(--rt-line); border-top: 0; margin-top: calc(-1 * var(--rt-s4)); }
+.mt { text-align: center; padding: var(--rt-s2); border-right: 1px solid var(--rt-line); }
+.mt-name { font: 600 var(--rt-t13) var(--rt-face-utility); }
+.mt-unit { color: var(--rt-muted); font-size: var(--rt-t10); }
+.mt svg { display: block; width: 100%; max-width: 210px; margin: 0 auto; }
+.mt svg text { font-size: 12px; text-anchor: middle; fill: var(--rt-muted); }
+.mt-needle { fill: var(--rt-ink); }
+.mt-hub { fill: var(--rt-ground); stroke: var(--rt-ink); stroke-width: 5; }
+.mt-mark { stroke: var(--rt-ink); stroke-width: 2.5; }
+.mt-value { font-size: var(--rt-t19); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bd-facts { padding: var(--rt-s2) var(--rt-s3); font-size: var(--rt-t11); }
+.bd-facts div { display: flex; justify-content: space-between; padding: var(--rt-s1) 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--rt-line) 45%, transparent); }
+.bd-facts .bad { color: var(--rt-alarm); }
+
 /* ---- voice --------------------------------------------------------------- */
 .a-voice .panel-body { display: flex; flex-direction: column; align-items: center;
   gap: var(--rt-s3); padding-top: var(--rt-s4); }
@@ -1627,6 +1714,9 @@ svg.fanout .edge-hit { fill: none; stroke: transparent; stroke-width: 12; cursor
           <button class="tab" type="button" role="tab" id="tab-voice"
                   data-view="voice" aria-controls="pane-voice"
                   aria-selected="false" tabindex="-1">Voice</button>
+          <button class="tab" type="button" role="tab" id="tab-models"
+                  data-view="models" aria-controls="pane-models"
+                  aria-selected="false" tabindex="-1">Models &amp; Resolver</button>
         </div>
 
         <section class="panel pane a-matrix" id="pane-matrix" role="tabpanel"
@@ -1711,6 +1801,16 @@ svg.fanout .edge-hit { fill: none; stroke: transparent; stroke-width: 12; cursor
             <p id="voice-transcript"></p>
             <p id="voice-answer"></p>
           </div>
+        </section>
+
+        <section class="panel pane a-models" id="pane-models" role="tabpanel"
+                 aria-labelledby="tab-models" data-active="0">
+          <div class="panel-head">
+            <h2 class="panel-title" id="t-models">Models &amp; Resolver</h2>
+            <p class="panel-note">Local models measured by programs. Hidden tests
+              give the score, no language model does.</p>
+          </div>
+          <div class="panel-body" id="models"></div>
         </section>
       </div>
 
@@ -1856,7 +1956,7 @@ function stage() { return document.createElement("div"); }
    places name these six panels - the static buttons in the markup and the
    renderer that builds them - and a third copy is how a tab starts pointing at
    a panel nobody builds. The suite compares the two that remain. */
-var VIEW_TABS = ["matrix", "canvas", "fleet", "live", "voice"];
+var VIEW_TABS = ["matrix", "canvas", "fleet", "live", "voice", "models"];
 var RAIL_TABS = [
   { id: "repo", label: "Repository",
     build: function (state) { return renderRepoPanel(state); } },
@@ -2950,6 +3050,7 @@ function copyText(text, button) {
    A destructive action arms first and runs second, and the armed step shows the
    server's own confirm sentence rather than a generic "are you sure". */
 var ACTIONS = { status: "loading", list: [], reason: null };
+var catalogueAsked = null;
 var actionArmed = {};
 var actionRunning = {};
 var actionResult = {};
@@ -2969,12 +3070,12 @@ function loadCatalogue() {
                     reason: (answer.body || {}).reason
                             || "the server did not answer with a whitelist" };
       }
-      if (lastState) { renderRail(lastState); }
+      if (lastState) { renderActions(lastState); }
     })
     .catch(function (error) {
       ACTIONS = { status: "unavailable", list: [],
                   reason: "the whitelist could not be read: " + error };
-      if (lastState) { renderRail(lastState); }
+      if (lastState) { renderActions(lastState); }
     });
 }
 
@@ -2998,7 +3099,7 @@ function runAction(id, dryRun) {
   if (actionRunning[id]) { return; }
   actionRunning[id] = true;
   actionArmed[id] = false;
-  if (lastState) { renderRail(lastState); }
+  if (lastState) { renderActions(lastState); }
   postAction({ id: id, confirm: true, dry_run: !!dryRun })
     .then(function (result) { actionResult[id] = result; })
     .catch(function (error) {
@@ -3007,7 +3108,7 @@ function runAction(id, dryRun) {
     })
     .then(function () {
       actionRunning[id] = false;
-      if (lastState) { renderRail(lastState); }
+      if (lastState) { renderActions(lastState); }
       /* Availability changes with what just ran - a daemon that is now up, a
          script that was just regenerated - so the catalogue is re-read rather
          than assumed to still hold. */
@@ -3104,7 +3205,10 @@ function renderActionsPanel() {
     return panel;
   }
   ACTIONS.list.forEach(function (entry) {
-    if (entry.kind !== "inbox") { panel.appendChild(actionEntry(entry)); }
+    /* An entry with a group is shown by the tab of that group. */
+    if (entry.kind !== "inbox" && !entry.group) {
+      panel.appendChild(actionEntry(entry));
+    }
   });
   var messaging = ACTIONS.list.some(function (entry) {
     return entry.kind === "inbox";
@@ -3119,16 +3223,22 @@ function renderActionsPanel() {
 
 document.addEventListener("click", function (event) {
   if (!event.target.closest) { return; }
+  var task = event.target.closest("[data-md-task]");
+  if (task) {
+    modelChoice.task = task.getAttribute("data-md-task");
+    if (lastState) { renderModels(lastState); }
+    return;
+  }
   var arm = event.target.closest("[data-act-arm]");
   if (arm) {
     actionArmed[arm.getAttribute("data-act-arm")] = true;
-    if (lastState) { renderRail(lastState); }
+    if (lastState) { renderActions(lastState); }
     return;
   }
   var cancel = event.target.closest("[data-act-cancel]");
   if (cancel) {
     actionArmed[cancel.getAttribute("data-act-cancel")] = false;
-    if (lastState) { renderRail(lastState); }
+    if (lastState) { renderActions(lastState); }
     return;
   }
   var dry = event.target.closest("[data-act-dry]");
@@ -3230,6 +3340,632 @@ function railPlaceholder(label, section) {
   var panel = railPanel(label);
   unavailable(panel, label + " unavailable", section);
   return panel;
+}
+
+/* ---- models and bench ------------------------------------------------------
+   Issue #154. The choices come from the server and the page composes nothing
+   but an identifier: it looks that identifier up in the catalogue the server
+   sent, so a choice with no declared action has no button. */
+var modelChoice = { model: null, engine: null, level: null, tick: null, cards: {}, task: null };
+
+function currentChoice(section) {
+  /* The stored choice, corrected to what the server offers now. */
+  var choices = section.choices || {};
+  var models = choices.models || [];
+  var model = models.filter(function (m) { return m.name === modelChoice.model; })[0]
+    || models[0] || { name: null, engines: [] };
+  var levels = (choices.levels || []).map(function (l) { return l.id; });
+  return {
+    model: model.name, engines: model.engines,
+    engine: model.engines.indexOf(modelChoice.engine) === -1
+      ? (model.engines[0] || null) : modelChoice.engine,
+    level: levels.indexOf(modelChoice.level) === -1
+      ? (levels[0] || null) : modelChoice.level
+  };
+}
+
+function runText(name, run) {
+  /* One program, in one sentence. */
+  if (!run) { return name + ": never started"; }
+  var what = [run.model, run.engine, run.level].filter(Boolean).join(", ");
+  var text = name + ": " + run.state + (what ? " (" + what + ")" : "");
+  if (run.auditor) { text += ", auditor " + run.auditor; }
+  if (run.now) { text += ", now " + run.now; }
+  if (run.measures) { text += ", " + run.measures + " measures"; }
+  if (run.score !== undefined) { text += ", " + run.score + " of " + run.checks; }
+  if (run.reason) { text += ": " + run.reason; }
+  return text + (run.updated ? ", " + run.updated.replace("T", " ") : "");
+}
+
+function benchRows(rows, limits) {
+  /* The ranking, as cells. A value above its limit is marked. A value the
+     engine did not give is a dash, never a zero. */
+  var bound = limits || {};
+  function cell(value, digits, limit) {
+    var known = typeof value === "number";
+    return { text: known ? value.toFixed(digits) : "-",
+             bad: known && typeof limit === "number" && value > limit };
+  }
+  return (rows || []).map(function (r) {
+    return [
+      { text: r.place === undefined ? (r.date || "").slice(0, 10) : r.place },
+      { text: r.model, name: true }, { text: r.engine, name: true },
+      { text: cell(r.score, 1).text + " of " + r.checks },
+      { text: (r.scores || []).join(", ") },
+      cell(r.seconds_per_repetition, 0), cell(r.writing_tok_s, 1),
+      cell(r.power_mean_w, 0), cell(r.temp_max_c, 0, bound.temperature_c),
+      cell(r.vram_max_mib, 0), cell(r.ram_max_mib, 0),
+      cell(r.shared_max_mib, 0, bound.shared_mib),
+      { text: r.audit === undefined ? "-" : r.audit + " % by " + r.auditor, name: true }
+    ];
+  });
+}
+
+function benchTable(first, rows, limits) {
+  var table = el("table", "md");
+  var head = el("tr");
+  [first, "Model", "Engine", "Checks passed", "Each run", "Time (s)", "tok/s",
+   "Power (W)", "Max temp. (C)", "VRAM (MiB)", "RAM (MiB)", "Shared (MiB)",
+   "Second opinion"].forEach(function (name, i) {
+    var th = el("th", i === 1 || i === 2 || i === 12 ? "md-name" : null, name);
+    th.scope = "col";
+    head.appendChild(th);
+  });
+  var thead = el("thead");
+  thead.appendChild(head);
+  table.appendChild(thead);
+  var body = el("tbody");
+  benchRows(rows, limits).forEach(function (cells) {
+    var tr = el("tr");
+    cells.forEach(function (c) {
+      tr.appendChild(el("td", c.bad ? "bad" : c.name ? "md-name" : null, c.text));
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  var scroll = el("div", "md-scroll");
+  scroll.appendChild(table);
+  return scroll;
+}
+
+function choiceList(label, key, values, chosen) {
+  var box = el("label", null, label);
+  var list = document.createElement("select");
+  list.setAttribute("data-md", key);
+  values.forEach(function (value) {
+    var option = el("option", null, value);
+    option.value = value;
+    if (value === chosen) { option.setAttribute("selected", ""); }
+    list.appendChild(option);
+  });
+  box.appendChild(list);
+  return box;
+}
+
+function actionById(id) {
+  return ACTIONS.list.filter(function (entry) { return entry.id === id; })[0];
+}
+
+/* ---- the table of the models ----------------------------------------------
+   Layout drawn by the owner on 2026-12-27: best coder, auditor, challengers;
+   one tick box chooses the model of the two buttons; one line of meters. The
+   server gives every value and every identifier, the page only draws. */
+var METER_COLOURS = ["#46a92c", "#a9d722", "#f3c016", "#f79a14", "#f96d0e", "#e8201a"];
+
+function boardNumber(value, digits) {
+  /* A value that was not measured is a dash, never a zero. */
+  return typeof value === "number"
+    ? value.toLocaleString("en-US", { minimumFractionDigits: digits,
+                                      maximumFractionDigits: digits }) : "-";
+}
+
+function boardCells(row, running) {
+  /* The thirteen values of one line: [text, live]. During a measurement, what
+     the running program gives replaces the last result of its model, group by
+     group; a value it has not measured yet is a dash and not the old one. */
+  var live = row.testing && running && running.live;
+  var group = live ? running.program : null;
+  var now = live ? running.live.run || {} : {};
+  var mean = live ? running.live.mean || {} : {};
+  var first = live ? now : row.optimize || {};
+  var second = group === "bench" ? now : row.bench || {};
+  function top(value, instant) {
+    var known = [value, instant].filter(function (v) { return typeof v === "number"; });
+    return known.length ? Math.max.apply(null, known) : null;
+  }
+  var at = live ? running.live.now || {} : {};
+  var score = group === "bench" ? running.text
+    : row.bench ? boardNumber(row.bench.score, row.bench.score % 1 ? 1 : 0)
+      + " / " + row.bench.checks : "-";
+  var cells = [
+    [top(first.writing_max, at.writing), 0],
+    [live ? mean.writing : first.writing_mean, 0],
+    [first.reading, 0], [first.first_answer_s, 1],
+    [top(first.temp_max, at.temp), 0], [live ? mean.temp : first.temp_mean, 0],
+    [top(first.power_max, at.power), 0], [live ? mean.power : first.power_mean, 0]
+  ].map(function (c) { return [boardNumber(c[0], c[1]), !!live]; });
+  cells.push([score, group === "bench"]);
+  [["latency_ms", 0], ["jitter_ms", 1], ["joules_per_token", 2]].forEach(function (c) {
+    cells.push([boardNumber(second[c[0]], c[1]), group === "bench"]);
+  });
+  return cells;
+}
+
+function currentTask(board) {
+  /* The task in front, corrected to what the server offers. */
+  return board.tasks.filter(function (t) { return t.id === modelChoice.task; })[0]
+    || board.tasks[0];
+}
+
+function chosenCard(row) {
+  /* The card asked for this model: the choice of the viewer, else the card
+     the scripts are set for. */
+  var cards = row.cards || [];
+  return cards.filter(function (c) { return c.name === modelChoice.cards[row.model]; })[0]
+    || cards.filter(function (c) { return c.chosen; })[0] || null;
+}
+
+function boardButton(program, section, tick) {
+  /* What a button does now: {id, text, why}. No id means it cannot be used,
+     and `why` says the reason. While a program runs, its button stops it. */
+  var running = section.board.running;
+  var name = program === "optimizer" ? "Optimize" : "Bench";
+  if (running) {
+    return running.program === program
+      ? { id: "measure.stop", text: "Stop " + name, why: "stops this measurement" }
+      : { id: null, text: name, why: "one measurement at a time" };
+  }
+  var row = currentTask(section.board).rows.filter(function (r) { return r.model === tick; })[0];
+  if (!row) { return { id: null, text: name, why: "tick a model first" }; }
+  var kind = program === "optimizer" ? "optimize" : "bench";
+  var card = chosenCard(row);
+  if (card && card.refused) {
+    return { id: null, text: name, why: row.model + " on " + card.name + ": " + card.refused };
+  }
+  return { id: row.action[kind], text: name, why: row.refused[kind] || row.model };
+}
+
+function meterShape(low, high, value, mark, highIsGood) {
+  /* The six segments, the needle and the limit, as SVG paths of a 260 x 146
+     box. The needle stays on the scale; the figure under it gives the value. */
+  function at(angle, radius) {
+    var rad = Math.PI * (180 - angle) / 180;
+    return (130 + radius * Math.cos(rad)).toFixed(1) + " "
+      + (122 - radius * Math.sin(rad)).toFixed(1);
+  }
+  function angleOf(v) {
+    return 180 * Math.max(0, Math.min(1, (v - low) / (high - low)));
+  }
+  var colours = highIsGood ? METER_COLOURS.slice().reverse() : METER_COLOURS;
+  var shape = { segments: colours.map(function (colour, i) {
+    var from = i * 30 + 1.2, to = (i + 1) * 30 - 1.2;
+    return { colour: colour, d: "M" + at(from, 108) + "A108 108 0 0 1 " + at(to, 108)
+      + "L" + at(to, 84) + "A84 84 0 0 0 " + at(from, 84) + "Z" };
+  }), needle: null, mark: null };
+  if (typeof value === "number") {
+    var a = angleOf(value);
+    shape.needle = "M" + at(a - 90, 5) + "L" + at(a, 80) + "L" + at(a + 90, 5) + "Z";
+  }
+  if (typeof mark === "number") {
+    shape.mark = "M" + at(angleOf(mark), 78) + "L" + at(angleOf(mark), 113);
+  }
+  return shape;
+}
+
+function meter(title, unit, scale, value, under, mark, highIsGood, digits) {
+  function draw(tag, attrs, text) {
+    var node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    if (text !== undefined) { node.textContent = String(text); }
+    return node;
+  }
+  var box = el("div", "mt");
+  box.appendChild(el("div", "mt-name", title));
+  box.appendChild(el("div", "mt-unit", unit));
+  var known = scale && typeof scale[0] === "number" && typeof scale[1] === "number";
+  var svg = draw("svg", { viewBox: "0 0 260 146", role: "img",
+    "aria-label": title + ": " + boardNumber(value, digits) + " " + unit });
+  if (known) {
+    var shape = meterShape(scale[0], scale[1], value, mark, highIsGood);
+    shape.segments.forEach(function (s) {
+      svg.appendChild(draw("path", { fill: s.colour, d: s.d }));
+    });
+    if (shape.mark) { svg.appendChild(draw("path", { "class": "mt-mark", d: shape.mark })); }
+    if (shape.needle) { svg.appendChild(draw("path", { "class": "mt-needle", d: shape.needle })); }
+    svg.appendChild(draw("circle", { "class": "mt-hub", cx: 130, cy: 122, r: 9 }));
+    svg.appendChild(draw("text", { x: 34, y: 140 }, scale[0]));
+    svg.appendChild(draw("text", { x: 226, y: 140 }, scale[1]));
+  }
+  box.appendChild(svg);
+  box.appendChild(el("div", "mt-value", boardNumber(value, digits)));
+  box.appendChild(el("div", "mt-unit", under));
+  return box;
+}
+
+function duration(seconds) {
+  if (typeof seconds !== "number") { return "-"; }
+  var minutes = Math.round(seconds / 60);
+  return minutes < 60 ? minutes + " min"
+    : Math.floor(minutes / 60) + " h " + (minutes % 60) + " min";
+}
+
+function renderBoard(next, section) {
+  var board = section.board, running = board.running;
+  var tick = modelChoice.tick || null, task = currentTask(board);
+  var strip0 = el("div", "bd-tasks");
+  board.tasks.forEach(function (t) {
+    var pickTask = el("button", "bd-task", t.label);
+    pickTask.type = "button";
+    pickTask.setAttribute("data-md-task", t.id);
+    pickTask.setAttribute("aria-pressed", t === task ? "true" : "false");
+    strip0.appendChild(pickTask);
+  });
+  strip0.appendChild(el("span", "act-why", task.scored
+    ? "The bench gives the roles: best score first."
+    : "Roles chosen by the owner: no quality test exists for this task yet."));
+  next.appendChild(strip0);
+  function head(row, text, unit, attrs) {
+    var th = el("th", (attrs || {}).cls, text);
+    if (unit) { th.appendChild(el("small", null, unit)); }
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k !== "cls") { th.setAttribute(k, attrs[k]); }
+    });
+    row.appendChild(th);
+    return th;
+  }
+  function bar(name, program) {
+    var box = el("div", "bd-bar");
+    var mine = running && running.program === program;
+    if (mine) {
+      var fill = el("i");
+      fill.style.width = (typeof running.share === "number"
+        ? Math.round(running.share * 100) : 100) + "%";
+      if (typeof running.share !== "number") { fill.className = "bd-unknown"; }
+      box.appendChild(fill);
+    }
+    box.appendChild(el("b", null, name + ": " + (mine
+      ? running.model + ", " + running.text + (typeof running.share === "number"
+        ? ", " + Math.round(running.share * 100) + " %" : "")
+      : "waiting")));
+    return box;
+  }
+
+  var table = el("table", "bd");
+  var thead = el("thead");
+  var one = el("tr"), two = el("tr"), three = el("tr");
+  var corner = head(one, null, null, { rowspan: 3, cls: "bd-corner" });
+  var chosen = [];
+  ["optimizer", "bench"].forEach(function (program) {
+    var state = boardButton(program, section, tick);
+    var entry = state.id && actionById(state.id);
+    var button = el("button", "bd-button", state.text);
+    button.type = "button";
+    button.title = entry && !entry.available ? "unavailable here: " + entry.reason : state.why;
+    if (entry && entry.available) {
+      button.setAttribute("data-act-arm", state.id);
+      if (actionArmed[state.id] || actionRunning[state.id] || actionResult[state.id]) {
+        chosen.push(entry);
+      }
+    } else { button.disabled = true; }
+    corner.appendChild(button);
+  });
+  head(one, "Model", "local LLM", { rowspan: 3, cls: "bd-left" });
+  head(one, "GPU", null, { rowspan: 3, cls: "bd-left" });
+  head(one, "Best engine", null, { rowspan: 3, cls: "bd-left bd-group" });
+  head(one, null, null, { colspan: 8 }).appendChild(bar("Optimize", "optimizer"));
+  head(one, null, null, { colspan: 4, cls: "bd-group" }).appendChild(bar("Bench", "bench"));
+  head(one, "Select", null, { rowspan: 3, cls: "bd-group bd-pick" });
+  head(two, "Writing", "tok/s", { colspan: 2 });
+  head(two, "Prompt", "about 20,000 tokens", { colspan: 2 });
+  head(two, "Temperature", "C", { colspan: 2 });
+  head(two, "Power", "W", { colspan: 2 });
+  head(two, task.scored ? "Coding score" : "Score", null, { rowspan: 2, cls: "bd-group" });
+  head(two, "Latency", "short prompt, ms", { rowspan: 2 });
+  head(two, "Jitter", "ms", { rowspan: 2 });
+  head(two, "Energy", "J per token", { rowspan: 2 });
+  ["max", "mean"].forEach(function (x) { head(three, x); });
+  head(three, "reading", "tok/s");
+  head(three, "first answer", "s");
+  ["max", "mean", "max", "mean"].forEach(function (x) { head(three, x); });
+  [one, two, three].forEach(function (tr) { thead.appendChild(tr); });
+  table.appendChild(thead);
+
+  var body = el("tbody"), challengers = false;
+  var count = task.rows.filter(function (r) { return r.role === "challenger"; }).length;
+  task.rows.forEach(function (row) {
+    var tr = el("tr", (row.role === "challenger" ? "" : "bd-role")
+      + (row.testing ? " bd-testing" : ""));
+    if (row.role !== "challenger" || !challengers) {
+      var role = el("th", "bd-left bd-rolename", row.title);
+      role.scope = "row";
+      if (row.role === "challenger") { role.rowSpan = count; challengers = true; }
+      tr.appendChild(role);
+    }
+    var name = el("td", "bd-left bd-name", row.model || "none");
+    name.title = row.model || "";
+    if (row.audits) { name.appendChild(el("span", "bd-chip", "audits now")); }
+    tr.appendChild(name);
+    var where = el("td", "bd-left"), card = chosenCard(row);
+    if (card) {
+      var list = el("select", card.refused ? "bad" : null);
+      list.setAttribute("data-md-card", row.model);
+      list.setAttribute("aria-label", "GPU for " + row.model);
+      list.title = card.refused || card.name;
+      row.cards.forEach(function (c) {
+        var option = el("option", null, c.name);
+        option.value = c.name;
+        if (c === card) { option.setAttribute("selected", ""); }
+        list.appendChild(option);
+      });
+      where.appendChild(list);
+    } else { where.textContent = "-"; }
+    tr.appendChild(where);
+    tr.appendChild(el("td", "bd-left bd-group", row.engine || "-"));
+    boardCells(row, running).forEach(function (cell, i) {
+      tr.appendChild(el("td", (i === 8 ? "bd-group " : "") + (cell[1] ? "bd-live" : ""),
+                        cell[0]));
+    });
+    var last = el("td", "bd-group bd-tick bd-pick");
+    var box = el("input");
+    box.type = "checkbox";
+    box.value = row.model;
+    box.setAttribute("data-md", "tick");
+    box.setAttribute("aria-label", "select " + row.model);
+    if (row.model && row.model === tick) { box.setAttribute("checked", ""); }
+    if (!row.known) { box.disabled = true; box.title = row.refused.optimize; }
+    last.appendChild(box);
+    tr.appendChild(last);
+    (row.role === "challenger" ? body : thead).appendChild(tr);
+  });
+  table.appendChild(body);
+  var scroll = el("div", "bd-scroll");
+  scroll.appendChild(table);
+  next.appendChild(scroll);
+  var live = (running && running.live) || {}, now = live.now || {}, mean = live.mean || {};
+  var memory = board.scales.memory || [];
+  function average(value) { return "mean of 10 s: " + boardNumber(value, 0); }
+  function gib(value) { return typeof value === "number" ? value / 1024 : null; }
+  var strip = el("div", "bd-meters");
+  strip.appendChild(meter("Speed", "tokens per second, writing", board.scales.speed,
+    now.writing, average(mean.writing), null, true, 0));
+  strip.appendChild(meter("Power", "W", board.scales.power, now.power, average(mean.power),
+    board.marks.power, true, 0));
+  strip.appendChild(meter("Temperature", "C", board.scales.temperature, now.temp,
+    average(mean.temp), board.marks.temperature, false, 0));
+  strip.appendChild(meter("Card memory", "GiB", [gib(memory[0]), gib(memory[1])],
+    gib(now.vram_mib), "free: " + boardNumber(typeof now.vram_mib === "number"
+      && typeof memory[1] === "number" ? gib(memory[1] - now.vram_mib) : null, 1),
+    null, false, 1));
+  var facts = el("div", "bd-facts");
+  var limit = section.choices.limits.shared_mib;
+  [["Now", running ? running.text : "nothing runs"],
+   ["Model", live.phase || "-"],
+   ["Shared memory", typeof now.shared_mib === "number"
+     ? boardNumber(now.shared_mib, 0) + " MiB" + (now.shared_mib > limit ? ", too high" : ", ok")
+     : "-", now.shared_mib > limit],
+   ["Elapsed", duration(running && running.elapsed_s)],
+   ["Remaining, about", duration(running && running.remaining_s)]].forEach(function (f) {
+    var line = el("div", f[2] ? "bad" : null, f[0]);
+    line.appendChild(el("b", null, f[1]));
+    facts.appendChild(line);
+  });
+  strip.appendChild(facts);
+  next.appendChild(strip);
+  /* The reason of a refusal is written, not only shown on the greyed button. */
+  if (tick && !running) {
+    var refused = ["optimizer", "bench"].map(function (program) {
+      return boardButton(program, section, tick);
+    }).filter(function (state) { return !state.id; });
+    refused.forEach(function (state) {
+      next.appendChild(el("div", "act-why", state.text + " refused. " + state.why));
+    });
+  }
+  var choice = el("div", "bd-choice");
+  if (task.now) { choice.appendChild(el("div", "act-what", "Now: " + task.now)); }
+  var line = el("div", "act-row"), reasons = [];
+  choiceButtons(section, task, tick).forEach(function (state) {
+    var entry = state.id && actionById(state.id);
+    if (!entry) {
+      reasons.push(state.text + ": " + (state.why || "loading"));
+      /* A model added since the page was read: the server knows its button by now.
+         Asked once for each reading of the models, never in a loop. */
+      if (!state.why && ACTIONS.list.length && catalogueAsked !== section.collected_at) {
+        catalogueAsked = section.collected_at;
+        loadCatalogue();
+      }
+      return;
+    }
+    var button = el("button", "btn", state.text);
+    button.type = "button";
+    button.setAttribute("aria-pressed", state.on ? "true" : "false");
+    button.title = entry.available ? entry.what : "unavailable here: " + entry.reason;
+    if (state.on || !entry.available || running) { button.disabled = true; }
+    else { button.setAttribute("data-act-arm", entry.id); }
+    line.appendChild(button);
+    if (chosen.indexOf(entry) === -1
+        && (actionArmed[entry.id] || actionRunning[entry.id] || actionResult[entry.id])) {
+      chosen.push(entry);
+    }
+  });
+  choice.appendChild(line);
+  reasons.forEach(function (text) { choice.appendChild(el("div", "act-why", text)); });
+  if (task.note && (section.active || []).indexOf(task.back) === -1) {
+    choice.appendChild(el("div", "act-why", task.note));
+  }
+  if (task.back) { next.appendChild(choice); }
+  chosen.forEach(function (entry) { next.appendChild(actionEntry(entry)); });
+}
+
+function choiceButtons(section, task, tick) {
+  /* The choices of the ticked model, then the way back: {id, text, why, on}.
+     `on` is read from the files by the server, never remembered here. */
+  var active = section.active || [], out = [];
+  function add(id, text, why) {
+    out.push({ id: id, text: text, why: why || null, on: active.indexOf(id) !== -1 });
+  }
+  if (!task.back) { return out; }
+  var row = task.rows.filter(function (r) { return tick && r.model === tick; })[0];
+  ((row && row.use) || []).forEach(function (use) {
+    add(use.id, "Use " + tick + " as " + use.title, use.why);
+  });
+  var efforts = section.efforts || {};
+  if (task.id !== "coding" && (efforts.models || []).indexOf(tick) !== -1) {
+    (efforts.levels || []).forEach(function (level) {
+      add("effort." + tick + "." + level, "Thinking: " + level);
+    });
+  }
+  add(task.back, "Back to Ollama");
+  return out;
+}
+
+function renderSpeech(next, section) {
+  /* The speech model does not need the engines, so this part is always there. */
+  var speech = section.speech || {};
+  if (!(speech.choices || []).length) { return; }
+  var box = el("div");
+  box.appendChild(el("div", "mx-group-head", "Speech"));
+  if ((speech.rows || []).length) {
+    var table = el("table", "bd"), top = el("thead"), line = el("tr"), body = el("tbody");
+    ["Role", "Model", "Engine", "GPU"].forEach(function (title) {
+      line.appendChild(el("th", "bd-left", title));
+    });
+    top.appendChild(line);
+    speech.rows.forEach(function (row) {
+      var tr = el("tr", "bd-role"), role = el("th", "bd-left bd-rolename", row.role);
+      role.scope = "row";
+      tr.appendChild(role);
+      ["model", "engine", "gpu"].forEach(function (key) {
+        tr.appendChild(el("td", "bd-left", row[key] || "-"));
+      });
+      body.appendChild(tr);
+    });
+    table.appendChild(top);
+    table.appendChild(body);
+    box.appendChild(table);
+  }
+  var active = section.active || [];
+  speech.choices.map(function (name) { return "speech." + name.replace(":", "."); })
+    .concat(speech.cards || [], ["speech.default", "speech.bench", "stop.speech"]).forEach(function (id) {
+      var entry = actionById(id);
+      if (entry && active.indexOf(id) === -1) { box.appendChild(actionEntry(entry)); }
+    });
+  next.appendChild(box);
+}
+
+function renderModels(state) {
+  var host = document.getElementById("models");
+  if (!host) { return; }
+  var next = stage();
+  var section = state.models || { status: "collecting", reason: "first collection" };
+  if (section.status !== "ok") {
+    unavailable(next, "Models unavailable", section);
+    renderSpeech(next, section);
+    morph(host, next);
+    return;
+  }
+  var pick = currentChoice(section);
+  var limits = (section.choices || {}).limits;
+  function part(title) {
+    var box = el("div");
+    box.appendChild(el("div", "mx-group-head", title));
+    next.appendChild(box);
+    return box;
+  }
+  function act(box, id) {
+    var entry = actionById(id);
+    if (entry) { box.appendChild(actionEntry(entry)); }
+  }
+
+  renderBoard(next, section);
+
+  var now = part("Now");
+  Object.keys(section.runs || {}).forEach(function (name) {
+    now.appendChild(el("div", "act-what", runText(name, section.runs[name])));
+  });
+  now.appendChild(el("div", "act-what", "models in memory: "
+    + ((section.served || []).join(", ") || "none started from here")));
+
+  var run = part("Another test of a model on the " + section.choices.gpu);
+  var bar = el("div", "md-pick");
+  bar.appendChild(choiceList("Model", "model", section.choices.models.map(
+    function (m) { return m.name; }), pick.model));
+  bar.appendChild(choiceList("Engine", "engine", pick.engines, pick.engine));
+  bar.appendChild(choiceList("Level", "level", section.choices.levels.map(
+    function (l) { return l.id; }), pick.level));
+  run.appendChild(bar);
+  if (section.busy) {
+    run.appendChild(el("div", "act-why",
+      "one measurement at a time: the next one waits for the end of this one"));
+  } else {
+    act(run, "bench." + pick.level + "." + pick.model + "." + pick.engine);
+    act(run, "compare." + pick.model);
+  }
+  var comparison = (section.runs || {}).comparison;
+  if (comparison && comparison.state === "running") { act(run, "stop.comparison"); }
+
+  var rank = part("Coding bench, level " + pick.level);
+  var rows = (section.rankings || {})[pick.level] || [];
+  rank.appendChild(el("div", "act-what",
+    "Order: checks passed, then time. Models inside the spread of their runs "
+    + "share a place. The second opinion never changes the order."));
+  if (rows.length) {
+    rank.appendChild(benchTable("Place", rows, limits));
+  } else {
+    rank.appendChild(el("div", "act-why", "no result yet at this level"));
+  }
+
+  var sets = part("Models in memory");
+  var pair = el("div", "md-two");
+  section.choices.sets.forEach(function (item) { act(pair, "engine.start." + item.id); });
+  act(pair, "engine.stop");
+  sets.appendChild(pair);
+
+  var past = part("Last runs (" + (section.history || []).length + " of "
+                  + (section.history_total || 0) + ")");
+  if ((section.history || []).length) {
+    past.appendChild(benchTable("Date", section.history, limits));
+  } else {
+    past.appendChild(el("div", "act-why", "nothing measured yet"));
+  }
+  var tuned = part("Last optimizations");
+  (section.tuning_history || []).forEach(function (t) {
+    tuned.appendChild(el("div", "act-what", t.finished + "  " + t.model + ": "
+      + (t.accepted ? "settings accepted" : "settings refused")));
+  });
+  if (!(section.tuning_history || []).length) {
+    tuned.appendChild(el("div", "act-why", "none finished yet"));
+  }
+  if (section.history_database && section.history_database !== "ok"
+      && section.history_database !== "not configured") {
+    tuned.appendChild(el("div", "act-why", "kept in the file only: " + section.history_database));
+  }
+  renderSpeech(next, section);
+  morph(host, next);
+  /* The attribute does not move a box that was already clicked. */
+  Array.prototype.forEach.call(host.querySelectorAll("input[data-md=tick]"), function (box) {
+    box.checked = box.value === modelChoice.tick;
+  });
+}
+
+document.addEventListener("change", function (event) {
+  var model = event.target.getAttribute && event.target.getAttribute("data-md-card");
+  if (model) {
+    modelChoice.cards[model] = event.target.value;
+    if (lastState) { renderModels(lastState); }
+    return;
+  }
+  var key = event.target.getAttribute && event.target.getAttribute("data-md");
+  if (!key) { return; }
+  /* One tick at a time: the card runs one measurement at a time. */
+  modelChoice[key] = event.target.type === "checkbox" && !event.target.checked
+    ? null : event.target.value;
+  if (lastState) { renderModels(lastState); }
+});
+
+function renderActions(state) {
+  /* The two places that hold action buttons. */
+  renderRail(state);
+  renderModels(state);
 }
 
 function renderRail(state) {
@@ -5829,6 +6565,7 @@ function render(state) {
   renderFleet(state);
   renderLive(state);
   renderCanvas(state);
+  renderModels(state);
   renderFoot(state);
 }
 

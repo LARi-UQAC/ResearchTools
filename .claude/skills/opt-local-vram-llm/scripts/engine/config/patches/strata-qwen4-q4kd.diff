@@ -1,0 +1,66 @@
+diff --git a/engine/src/prefill/moe_fused_iq.cu b/engine/src/prefill/moe_fused_iq.cu
+index 5553adf..01d9aff 100644
+--- a/engine/src/prefill/moe_fused_iq.cu
++++ b/engine/src/prefill/moe_fused_iq.cu
+@@ -3278,6 +3278,10 @@ const DevInfo& dev_info() {
+                         d.occ_kqd5 = o5;
+                         d.occ_kqd6 = o6;
+                     }
++                    // STRATA_PF_FUSED_SM75_Q4KD=1 (opt-in, Turing only): the Q4_K down behind a Q4_K / Q5_K gate/up too (half the layers of a Q4_K_M pack, else on the int8 dp4a kernels). Its minimum
++                    // reads the code sums the K-quant gate/up epilogue stores, as the Q5_K down does. Its own occupancy.  Author: Martin J.-D. Otis, 2026-12-27. Co-author: Claude.
++                    const char* q4kdv = std::getenv("STRATA_PF_FUSED_SM75_Q4KD");
++                    if (int o7 = 1 << 20; kqd_on && q4kdv != nullptr && q4kdv[0] == '1' && setup_ww<T_Q4_K, false, 2>(o7)) { d.kqd4 = true; d.occ_kqd4 = o7; }
+                 }
+                 if (int o5 = 1 << 20; setup_ww<T_Q8_0, false, 2>(o5)) { d.kq8 = true; d.occ_kq8 = o5; }
+             }
+@@ -3735,7 +3739,7 @@ bool d_covered_on(int t, const DevInfo& d) {
+ // kKqDownGeo: the Q5_K / Q6_K downs behind a Q4_K / Q5_K gate/up, and the Q6_K down behind a Q6_K gate/up, when STRATA_PF_FUSED_KQD set them up - d.kqd)
+ bool t75_pair_ok(const DevInfo& d, int gu_type, int d_type) {
+     if (gu_type == T_Q2_0) return d_type == T_Q2_0;
+-    if (gu_type == T_Q4_K || gu_type == T_Q5_K) return d.kq && (d_type == T_Q5_1 || (d_type == T_Q8_0 && d.kq8) || ((d_type == T_Q5_K || d_type == T_Q6_K) && d.kqd));
++    if (gu_type == T_Q4_K || gu_type == T_Q5_K) return d.kq && (d_type == T_Q5_1 || (d_type == T_Q8_0 && d.kq8) || ((d_type == T_Q5_K || d_type == T_Q6_K) && d.kqd) || (kKqDownGeo && d_type == T_Q4_K && d.kqd4));
+     if (gu_type == T_Q6_K) return d.q6k && (d_type == T_Q8_0 || (d_type == T_Q6_K && d.kqd));
+     if (gu_type == T_Q8_0) return d.q8gu && d_type == T_Q8_0;
+     if (t75_bit(gu_type, true) == 0 || (d.t75_set & t75_bit(gu_type, true)) == 0) return false;
+@@ -4214,6 +4218,10 @@ bool native_supported(int gu_type, int d_type) {
+             const DevInfo& d = dev_info();
+             return d.ok && d.kq && d.kqd && (!d.t75 || d.kqd) && d.occ_nt <= 0 && !d.ws;
+         }
++        if ((gu_type == T_Q4_K || gu_type == T_Q5_K) && d_type == T_Q4_K) {   // Q4_K_M packs on Turing (STRATA_PF_FUSED_SM75_Q4KD=1); every other card: unchanged
++            const DevInfo& d = dev_info();
++            return d.t75 && d.ok && d.kq && d.kqd4 && d.occ_nt <= 0 && !d.ws;
++        }
+         if (gu_type == T_IQ4_XS && d_type == T_Q4_K) {   // UD-IQ4_XS: the i-quant gate/up writes the code sums the Q4_K down's minimum reads (kKqDownGeo, above); the card class is the K-quant set's (d.kq)
+             const DevInfo& d = dev_info();
+             return d.ok && d.kq && d.kqd4 && !d.t75 && d.occ_nt <= 0 && !d.ws;
+@@ -4533,7 +4541,7 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
+ #endif
+ #if !defined(__HIPCC__)
+     // (d_covered_on says nothing for a K-quant down by itself: behind an i-quant gate/up it has no code sums to read, native_supported only takes it behind Q4_K / Q5_K)
+-    const bool kqd_pair = kKqDownGeo && d.kqd && ((g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) && (g.d_type == T_Q5_K || g.d_type == T_Q6_K) || (g.gu_type == T_Q6_K && g.d_type == T_Q6_K && d.q6k) || (g.gu_type == T_IQ4_XS && g.d_type == T_Q4_K && d.kqd4));
++    const bool kqd_pair = kKqDownGeo && d.kqd && ((d.t75 && d.kqd4 && (g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) && g.d_type == T_Q4_K) || (g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) && (g.d_type == T_Q5_K || g.d_type == T_Q6_K) || (g.gu_type == T_Q6_K && g.d_type == T_Q6_K && d.q6k) || (g.gu_type == T_IQ4_XS && g.d_type == T_Q4_K && d.kqd4));
+ #else
+     constexpr bool kqd_pair = false;
+ #endif
+@@ -4962,7 +4970,7 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
+     if (g.gu_type == T_Q4_K || g.gu_type == T_Q5_K) {   // STRATA_PF_FUSED_KQ=1 (gu_covered / d_covered_on checked d.kq above); their own occupancy
+         const unsigned k_gu = (unsigned) std::min<int64_t>(tiles * (GU_ROWS_N / weight_rows(ww)), (int64_t) d.sms * d.occ_kq);
+         const unsigned k_d = (unsigned) std::min<int64_t>(tiles * (D_ROWS_N / weight_rows(ww)), (int64_t) d.sms * d.occ_kq);
+-        const bool kqd_down = kKqDownGeo && d.kqd && (g.d_type == T_Q5_K || g.d_type == T_Q6_K);   // the Q5_K / Q6_K down (STRATA_PF_FUSED_KQD)
++        const bool kqd_down = kKqDownGeo && d.kqd && (g.d_type == T_Q5_K || g.d_type == T_Q6_K || (d.t75 && d.kqd4 && g.d_type == T_Q4_K));   // the Q5_K / Q6_K down (STRATA_PF_FUSED_KQD), the Q4_K one on Turing (STRATA_PF_FUSED_SM75_Q4KD)
+         if (g.d_type != T_Q5_1 && !(g.d_type == T_Q8_0 && d.kq8) && !kqd_down) {
+             std::fprintf(stderr, "prefill fused experts (native): K-quant gate/up with down type %d is not covered here\n", g.d_type);
+             std::exit(1);
+@@ -4972,9 +4980,10 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
+         dbg_sync(s, "gate/up", b, g.gu_type, g.d_type, n, n_expert, ww, k_gu);
+         if constexpr (kKqDownGeo) {
+             if (kqd_down) {   // a K-quant down row is walked in 256-value super-blocks (two a row at K = 512), reading the code sums the gate/up epilogue stored in H's spare bytes
+-                const unsigned kk = (unsigned) std::min<int64_t>(tiles * (D_ROWS_N / weight_rows(ww)), (int64_t) d.sms * (g.d_type == T_Q5_K ? d.occ_kqd5 : d.occ_kqd6));
+-                const bool d16 = g_dm16_want && (g.d_type == T_Q5_K ? d.dm16_q5k : d.dm16_q6k);
++                const unsigned kk = (unsigned) std::min<int64_t>(tiles * (D_ROWS_N / weight_rows(ww)), (int64_t) d.sms * (g.d_type == T_Q5_K ? d.occ_kqd5 : g.d_type == T_Q4_K ? d.occ_kqd4 : d.occ_kqd6));
++                const bool d16 = g_dm16_want && (g.d_type == T_Q5_K ? d.dm16_q5k : g.d_type == T_Q4_K ? d.dm16_q4k : d.dm16_q6k);
+                 if (g.d_type == T_Q5_K) launch<T_Q5_K, false>(ww, kk, b, g, tb, ha, src, nullptr, dm, s, d16);
++                else if (g.d_type == T_Q4_K) launch<T_Q4_K, false>(ww, kk, b, g, tb, ha, src, nullptr, dm, s, d16);
+                 else launch<T_Q6_K, false>(ww, kk, b, g, tb, ha, src, nullptr, dm, s, d16);
+                 if (d16) g_dm16_used = true;
+                 dbg_sync(s, "down", b, g.gu_type, g.d_type, n, n_expert, ww, kk);

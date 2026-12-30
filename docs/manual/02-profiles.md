@@ -113,7 +113,7 @@ file, every requirements file it names, and the `import` statements of every `.p
 
 ### `.venv-skills`
 
-The interpreter every skill script, hook test and launcher uses. It holds fourteen requirements
+The interpreter every skill script, hook test and launcher uses. It holds seventeen requirements
 files (every skill file except `pdf2md`'s) plus `pip-audit`, which audits the requirements files of
 all three environments after the install.
 
@@ -127,14 +127,15 @@ all three environments after the install.
 | ☑ | `docling` | docling | 2.142.0 | extract-statistic `==2.142.0` | extract-statistic | yes | MIT licence; pulls torch and downloads layout models on first run |
 | ☑ | `faster-whisper` | faster_whisper | 1.2.1 | opt-local-stt-vram `==1.2.1`; rt-observe `==1.2.1` | opt-local-stt-vram, rt-observe | yes | pulls ctranslate2 |
 | ☑ | `folium` | folium | 0.20.0 | geolocalisation `==0.20.0` | geolocalisation | yes |  |
+| ☐ | `gguf` | gguf | - | none | opt-local-vram-llm | yes | not installed with pip: read from the llama.cpp sources, for one conversion |
 | ☑ | `google-genai` | google | 2.8.0 | scopus `==2.8.0` | scopus | yes | imported as google.genai |
-| ☑ | `Jinja2` | jinja2 | 3.1.6 | paper2talk `==3.1.6` | paper2talk | yes |  |
+| ☑ | `Jinja2` | jinja2 | 3.1.6 | paper2talk `==3.1.6`; opt-local-vram-llm `==3.1.6` | opt-local-vram-llm, paper2talk |  |  |
 | ☑ | `keyring` | keyring | 25.7.0 | scopus `==25.7.0` | scopus | yes |  |
 | ☑ | `lxml` | lxml | 6.1.3 | word2latex `==6.1.3` | word2latex |  |  |
 | ☑ | `markitdown` | markitdown | 0.1.6 | extract-statistic `[pdf]==0.1.6` | extract-statistic | yes | MIT licence |
 | ☑ | `MarkupSafe` | markupsafe | 3.0.3 | paper2talk `==3.0.3` | paper2talk | yes | a dependency of Jinja2, imported directly by talk_model.py |
 | ☑ | `matplotlib` | matplotlib | 3.9.2 | geolocalisation `==3.9.2` | geolocalisation | yes |  |
-| ☑ | `numpy` | numpy | 2.4.6 | word2latex `==2.4.6` | aider-setup, contributions-map, word2latex | yes | aider-setup also imports it, in aider's own interpreter |
+| ☑ | `numpy` | numpy | 2.4.6 | opt-local-vram-llm `==2.4.6`; word2latex `==2.4.6` | aider-setup, contributions-map, opt-local-vram-llm, word2latex | yes | aider-setup also imports it, in aider's own interpreter |
 | ☑ | `nvidia-cublas-cu12` | (none) | 12.9.2.10 | rt-observe `==12.9.2.10` | - | yes | never imported: stt_engine.py puts its DLL folder on PATH for GPU speech-to-text; Windows and Linux only |
 | ☑ | `nvidia-cuda-nvrtc-cu12` | (none) | 12.9.86 | rt-observe `==12.9.86` | - | yes | same, Windows and Linux only |
 | ☑ | `nvidia-cudnn-cu12` | (none) | 9.26.0.51 | rt-observe `==9.26.0.51` | - | yes | same, Windows and Linux only |
@@ -154,6 +155,7 @@ all three environments after the install.
 | ☑ | `PyYAML` | yaml | 6.0.3 | recommendation-letter `==6.0.3`; narrative-cv `==6.0.3`; wp-portfolio-sync `==6.0.3`; work-ugs-audit `==6.0.3` | narrative-cv, recommendation-letter, work-ugs-audit, wp-portfolio-sync |  | read with yaml.safe_load only |
 | ☑ | `requests` | requests | 2.34.2 | scopus `==2.34.2`; extract-statistic `==2.34.2`; form-service `==2.34.2`; wp-portfolio-sync `==2.34.2` | extract-statistic, form-service, scopus, wp-portfolio-sync |  |  |
 | ☑ | `tiktoken` | tiktoken | 0.14.0 | loop-engineer `==0.14.0` | aider-setup, loop-engineer | yes | aider-setup also uses the copy in aider's own interpreter |
+| ☑ | `tokenizers` | tokenizers | 0.23.3 | opt-local-vram-llm `==0.23.3` | opt-local-vram-llm |  |  |
 <!-- python-libs:end .venv-skills -->
 
 ### `.venv-docs`

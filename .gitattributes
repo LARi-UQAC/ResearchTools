@@ -20,3 +20,11 @@
 
 # cmd can misread goto labels in a batch file with LF line endings (report-ugs-correction, 2026-11-28)
 .claude/skills/work-ugs-audit/scripts/report-ugs-correction.bat text eol=crlf
+
+# Texts given to the models and patches with a pinned checksum: kept byte for byte, because another
+# line ending changes the measured prompts and the SHA-256 of engines.json (Issue #154, 2026-12-29).
+.claude/skills/opt-local-vram-llm/scripts/engine/bench/** -text
+.claude/skills/opt-local-vram-llm/scripts/engine/config/corpus/** -text
+.claude/skills/opt-local-vram-llm/scripts/engine/config/patches/** -text
+.claude/skills/opt-local-vram-llm/scripts/engine/Test/coding/** -text
+.claude/skills/opt-local-vram-llm/scripts/engine/Test/coding-hard/** -text

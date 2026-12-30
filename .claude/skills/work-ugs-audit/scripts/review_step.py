@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import figure_context
+import parallel_units
 import quote_match
 import review_checks
 import review_deductions
@@ -238,6 +239,16 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
     state["items"] = {key: unit for key, unit in state["items"].items() if key in reviewed_items}
     job_keys = {job["key"] for job in jobs}
     state["elements"] = {key: unit for key, unit in state["elements"].items() if key in job_keys}
+    together = parallel_units.workers()
+
+    def keep(part: str) -> Callable[[tuple, dict], None]:
+        """The writer of one part of the state: puts the answer of a unit (key, ...) in place and saves."""
+        def done(unit: tuple, answer: dict) -> None:
+            state[part][unit[0]] = answer
+            save(state)
+        return done
+
+    todo = []
     for item_id, record in sorted(records.items(), key=lambda pair: natural(pair[0])):  # phase A: the items
         entry = (sections.get("items") or {}).get(item_id)
         if not entry or entry.get("status") != "ok":
@@ -256,10 +267,17 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
                                        "fingerprint": item_stamp}
             save(state)
             continue
+        todo.append((item_id, record, chunks, item_pages, item_stamp))
+
+    def review_item(unit: tuple) -> dict:
+        """The review of one item, chunk after chunk."""
+        item_id, record, chunks, item_pages, item_stamp = unit
         results = [ugs_review.review_chunk(rubric_items[item_id], record, chunk, item_pages, calls["grader"], ctx, language, quote_settings,
                                            checks, _kinds_on(jobs, chunk), partial_weight) for chunk in chunks]
-        state["items"][item_id] = dict(ugs_review.merge_chunks(results), fingerprint=item_stamp)
-        save(state)
+        return dict(ugs_review.merge_chunks(results), fingerprint=item_stamp)
+
+    parallel_units.run(todo, review_item, keep("items"), together)
+    todo = []
     for job in jobs:  # phase B: the elements
         item_id = _item_of(job["page"], sections)
         unit_stamp = _stamp(job["label"], job["page"], job["content"], job["status"], job["passages"], job["image"],
@@ -268,10 +286,16 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
         saved_unit = state["elements"].get(job["key"]) or {}
         if saved_unit.get("status") == STATUS_DONE and saved_unit.get("fingerprint") == unit_stamp:
             continue
+        todo.append((job["key"], job, item_id, unit_stamp))
+
+    def review_job(unit: tuple) -> dict:
+        """The review of one element."""
+        _key, job, item_id, unit_stamp = unit
         result = ugs_review.review_element(job["kind"], job, job["passages"], item_elements.get(item_id, []), job["image"],
                                            calls["vision"], ctx, language, quote_settings, pages, checks)
-        state["elements"][job["key"]] = dict(result, item_id=item_id, fingerprint=unit_stamp, rect=job["rect"])
-        save(state)
+        return dict(result, item_id=item_id, fingerprint=unit_stamp, rect=job["rect"])
+
+    parallel_units.run(todo, review_job, keep("elements"), together)
     pool: Dict[str, List[dict]] = {}  # phase C: the wrong findings of each item, with those of its elements
     for item_id, review in state["items"].items():
         pool.setdefault(item_id, []).extend(ugs_review.wrong_findings(review.get("findings", [])))
@@ -288,14 +312,16 @@ def review_report(rubric: dict, pages: List[str], grade: dict, sections: dict, f
                     continue
                 pool.setdefault(review["item_id"], []).append(dict(finding, origin=key))
     state["confirmation"] = {key: unit for key, unit in state["confirmation"].items() if key in pool}  # none for a unit dropped above
+    todo = []
     for item_id, findings in sorted(pool.items(), key=lambda pair: natural(pair[0])):
         stamp = _fingerprint(findings)
         saved = state["confirmation"].get(item_id) or {}
         if saved.get("status") == STATUS_DONE and saved.get("fingerprint") == stamp:
             continue  # asked before on these very findings; new findings (an item rerun) are asked again
-        state["confirmation"][item_id] = dict(ugs_review.confirm_findings(findings, pages, calls["auditor"], ctx, language, settings["confirm_batch"]),
-                                              fingerprint=stamp)
-        save(state)
+        todo.append((item_id, findings, stamp))
+    parallel_units.run(todo, lambda unit: dict(ugs_review.confirm_findings(unit[1], pages, calls["auditor"], ctx, language,
+                                                                           settings["confirm_batch"]), fingerprint=unit[2]),
+                       keep("confirmation"), together)
     state["deductions"] = {}  # phase D: by script, so it is recomputed from the saved confirmation every time
     for item_id, confirmation in state["confirmation"].items():
         if item_id not in records:

@@ -40,6 +40,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$ownEngineHome = $env:RT_ENGINE_HOME
+$env:RT_ENGINE_HOME = ""   # the settings chosen in rt-dashboard on this computer are not those of the tests (R21)
+try {   # given back at the end: a variable of this window outlives the script
 # Resolved sibling-first: this file's own parent directory (the repo's
 # scripts/) holds the canonical driver once this suite runs from inside
 # ResearchTools. A student's installed copy has no such sibling - setup.ps1
@@ -79,7 +82,7 @@ if (-not (Test-Path -LiteralPath $core)) {
 if (-not (Test-Path -LiteralPath $core)) { throw "aider-plan-core.ps1 not found: $core" }
 . $core
 
-foreach ($required in @("Get-RunRecordDir", "Initialize-RunRecord", "Update-RunRecord", "Get-BlockReport", "Convert-TestLogToUtf8Bom", "Get-LogText", "Get-PlanReads", "Get-PathsInText", "Get-PlanText", "Get-AuditPlanBlock", "Get-ReopenReport", "Get-QualityPrompt", "Get-QualityScore", "Format-QualityReport", "Get-TestCounts", "Get-TestInterpreter", "Get-MarkCounts", "Get-KitConfigDir", "Resolve-ConfigPath", "Restart-WatchdogIfEnded")) {
+foreach ($required in @("Get-RunRecordDir", "Initialize-RunRecord", "Update-RunRecord", "Get-BlockReport", "Convert-TestLogToUtf8Bom", "Get-LogText", "Get-PlanReads", "Get-PathsInText", "Get-PlanText", "Remove-LicenceHeader", "Get-AuditPlanBlock", "Get-ReopenReport", "Get-QualityPrompt", "Get-QualityScore", "Format-QualityReport", "Get-TestCounts", "Get-TestInterpreter", "Get-MarkCounts", "Get-KitConfigDir", "Get-StaleChoice", "Clear-SecondServer", "Resolve-ConfigPath", "Restart-WatchdogIfEnded")) {
     if (-not (Get-Command $required -CommandType Function -ErrorAction SilentlyContinue)) {
         throw "$required is not defined by aider-plan-core.ps1"
     }
@@ -611,6 +614,21 @@ Check "the audit message carries the plan's text, without its front matter" {
     ($b -match 'THE PLAN THIS CODE IMPLEMENTS') -and ($b -match 'Build the world function') -and ($b -notmatch 'executor: aider')
 }
 
+$licence = "<!--`r`nSPDX-License-Identifier: X`r`n-->`r`n`r`n"
+Set-Content -LiteralPath (Join-Path $auditDir "plan3.md") -Encoding UTF8 -Value ("---`nexecutor: aider`n---`n" + $licence + "# Plan 3`n")
+Check "a licence comment at the top of a plan or a spec is not sent to the reviewer" {
+    ((Get-AuditPlanBlock $auditDir "plan3.md") -notmatch 'SPDX') -and
+    ((Remove-LicenceHeader ($licence + "# Spec")) -eq "# Spec") -and
+    ((Remove-LicenceHeader ("# Spec`n" + $licence + "Text")) -eq "# Spec`nText")
+}
+Check "NEGATIVE CONTROL: another comment, or code that carries its header, is sent as it is" {
+    $kept = @("<!-- keep the order -->`n# Plan", "# SPDX-License-Identifier: X`nx = 1", "# Plan`n`nText`n$licence")
+    @($kept | Where-Object { (Remove-LicenceHeader $_) -ne $_ }).Count -eq 0
+}
+Check "the driver removes it from the spec it puts in the review message" {
+    (Get-Content -LiteralPath $driver -Raw -Encoding UTF8) -match '\$specBody = Remove-LicenceHeader '
+}
+
 Check "NEGATIVE CONTROL: a plan that is not there gives no block, and no error" {
     (Get-AuditPlanBlock $auditDir "plan9.md") -eq ""
 }
@@ -679,6 +697,21 @@ Check "the score is counted from the reviewer's lines: full 1, partial 0.5, miss
     $t = "## quality plan1.md`n- [full] the world function - there`n- [full] the test file - there`n- [full] one more - ok`n- [partial] the config key - named differently`n- [partial] the exit code - 0 instead of 2`n- [missing] the logging - absent`n"
     $s = Get-QualityScore $t "plan1.md"
     $s.scored -and ($s.full -eq 3) -and ($s.partial -eq 2) -and ($s.missing -eq 1) -and ($s.percent -eq 67) -and ($s.lines.Count -eq 6)
+}
+
+Check "the tests of a plan run from the project folder: a program beside Test\ is found, a missing one fails, an endless one is stopped" {
+    $d = Join-Path ([IO.Path]::GetTempPath()) ("plan tests " + [guid]::NewGuid().ToString("N")); $null = New-Item -ItemType Directory -Path "$d\Test"
+    try {
+        $body = "import unittest`nimport {0}`n`n`nclass T(unittest.TestCase):`n    def test_a(self):`n        self.assertEqual({0}.f(), 1)`n`n    def test_b(self):`n        self.assertEqual({0}.f(), 2)`n"
+        Set-Content "$d\world.py" "def f():`n    return 1`n" -Encoding ascii
+        Set-Content "$d\Test\test_world.py" ($body -f "world") -Encoding ascii
+        Set-Content "$d\Test\test_absent.py" ($body -f "absent_module") -Encoding ascii
+        Set-Content "$d\Test\test_endless.py" "while True: pass`n" -Encoding ascii
+        $good = Measure-TestFile "python" "$d\Test\test_world.py" $d 60
+        $absent = Measure-TestFile "python" "$d\Test\test_absent.py" $d 60
+        $endless = Measure-TestFile "python" "$d\Test\test_endless.py" $d 3
+        ($good.total -eq 2) -and ($good.passed -eq 1) -and ($absent.passed -eq 0) -and ($absent.total -eq 1) -and ($endless.passed -eq 0) -and ($endless.total -eq 1)
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Check "only the lines under THIS plan's quality heading count, whatever the case of the status" {
@@ -770,6 +803,57 @@ Check "Get-KitConfigDir: an explicit -Config wins, then an explicit -BudgetFile"
     $viaBudget = Get-KitConfigDir "" (Join-Path $b "context-budget.json") "" ""
     Remove-Item $tmp -Recurse -Force
     ($viaConfig -eq (Resolve-Path -LiteralPath $a -ErrorAction SilentlyContinue).Path -or $viaConfig -like "*\a") -and ($viaBudget -like "*\b")
+}
+
+Check "Get-KitConfigDir: the settings chosen in rt-dashboard win over the kit's, and without them nothing changes" {
+    $tmp = Join-Path $env:TEMP ("kcd-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path (Join-Path $tmp "scripts"), (Join-Path $tmp "config"), (Join-Path $tmp "own\config\aider"), (Join-Path $tmp "none") -Force | Out-Null
+    foreach ($f in "config", "own\config\aider") { Set-Content -LiteralPath (Join-Path $tmp "$f\context-budget.json") "{}" }
+    try {
+        $env:RT_ENGINE_HOME = Join-Path $tmp "own";  $chosen = Get-KitConfigDir "" "" (Join-Path $tmp "scripts") (Join-Path $tmp "nohome")
+        $env:RT_ENGINE_HOME = Join-Path $tmp "none"; $kit = Get-KitConfigDir "" "" (Join-Path $tmp "scripts") (Join-Path $tmp "nohome")
+    } finally { $env:RT_ENGINE_HOME = ""; Remove-Item $tmp -Recurse -Force }
+    ($chosen -like "*\own\config\aider") -and ($kit -like "*\config" -and $kit -notlike "*own*")
+}
+
+Check "Get-StaleChoice: the settings chosen in rt-dashboard are refused by name once a source file has changed" {
+    $tmp = Join-Path $env:TEMP ("stc-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path (Join-Path $tmp "scripts"), (Join-Path $tmp "config\rtx8000"), (Join-Path $tmp "own"), (Join-Path $tmp "bin") -Force | Out-Null
+    foreach ($f in "rules.md", "rtx8000\a.yml") { Set-Content -LiteralPath (Join-Path $tmp "config\$f") "one" }
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $tmp "config\rules.md")).Hash.ToLower()
+    try {
+        $none = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "scripts"))   # no mark: not a choice of the dashboard
+        Set-Content -LiteralPath (Join-Path $tmp "own\choice.json") ('{"sources": {"rules.md": "' + $hash + '", "rtx8000/a.yml": "' + $hash + '"}}')
+        $same = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "scripts"))
+        $installed = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "own\scripts"))   # no config folder beside: nothing to compare
+        Set-Content -LiteralPath (Join-Path $tmp "config\rtx8000\a.yml") "two"
+        $old = @(Get-StaleChoice (Join-Path $tmp "own") (Join-Path $tmp "scripts"))
+    } finally { Remove-Item $tmp -Recurse -Force }
+    ($none.Count + $same.Count + $installed.Count) -eq 0 -and "$old" -eq "rtx8000/a.yml"
+}
+
+Check "Clear-SecondServer: nothing without its settings, the answer when a model left, an error when it stays" {
+    $tmp = Join-Path $env:TEMP ("sec-" + [guid]::NewGuid().ToString("N"))
+    $scripts = Join-Path $tmp ".claude\skills\aider-setup\scripts"; $tool = Join-Path $tmp ".claude\skills\loop-engineer\scripts\model_server.py"
+    New-Item -ItemType Directory -Path $scripts, (Split-Path $tool -Parent) -Force | Out-Null
+    try {
+        Set-Content -LiteralPath $tool -Encoding ASCII "import sys; print('unloaded: writer', sys.argv[3]); sys.exit(0)"
+        $none = Clear-SecondServer "http://127.0.0.1:11434" $scripts "python" 1 1 1
+        Set-Content -LiteralPath (Join-Path $tmp ".claude\local-model-servers.json") "{}"
+        $left = Clear-SecondServer "http://127.0.0.1:11434" $scripts "python" 1 1 1
+        Set-Content -LiteralPath $tool -Encoding ASCII "import sys; print('still on the card', file=sys.stderr); sys.exit(1)"
+        $error1 = ""; try { $null = Clear-SecondServer "http://127.0.0.1:11434" $scripts "python" 1 1 1 } catch { $error1 = "$_" }
+    } finally { Remove-Item $tmp -Recurse -Force }
+    $none -eq "" -and $left -eq "unloaded: writer http://127.0.0.1:11434" -and $error1 -match "still on the card"
+}
+
+Check "the settings of the kit stay on Ollama, and those of the RTX 8000 only change values" {
+    $dir = Join-Path $PSScriptRoot "..\..\config"
+    $kit = Get-Content -LiteralPath (Join-Path $dir "context-budget.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $rtx = Get-Content -LiteralPath (Join-Path $dir "rtx8000\context-budget.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $names = { param($o, $at) foreach ($p in $o.PSObject.Properties) { "$at.$($p.Name)"; if ($p.Value -is [pscustomobject]) { & $names $p.Value "$at.$($p.Name)" } } }
+    ($kit.ollama.api_base -eq "http://127.0.0.1:11434") -and (-not $kit.ollama.keep_models_loaded) -and ($rtx.ollama.api_base -ne $kit.ollama.api_base) -and
+    -not (Compare-Object @(& $names $kit "") @(& $names $rtx ""))
 }
 
 Check "Get-KitConfigDir: the config folder next to the scripts folder is used when it holds context-budget.json" {
@@ -910,4 +994,4 @@ Check "NEGATIVE CONTROL: the leak check can actually report" {
 Write-Host ""
 Write-Host ("passed {0}, failed {1}" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { "Red" } else { "Green" })
 exit $(if ($script:fail) { 1 } else { 0 })
-
+} finally { $env:RT_ENGINE_HOME = $ownEngineHome }

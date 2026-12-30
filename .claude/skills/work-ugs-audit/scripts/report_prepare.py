@@ -17,7 +17,6 @@ Exit codes: 0 done, 1 unexpected failure, 2 refusal.
 import argparse
 import dataclasses
 import json
-import os
 import shutil
 import sys
 import tempfile
@@ -32,6 +31,7 @@ for _folder in (SCRIPTS_DIR, FIGURE_REVIEW_DIR / "scripts"):
         sys.path.insert(0, str(_folder))
 
 import fitz  # noqa: E402
+import file_replace  # noqa: E402
 import element_labels  # noqa: E402
 import count_check  # noqa: E402
 import count_loop  # noqa: E402
@@ -1011,7 +1011,7 @@ def _write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+    file_replace.replace(temporary, path)
 
 
 def _route_library_messages() -> None:

@@ -1,0 +1,28 @@
+{
+  "note": "Written once from spec.md, the same for every model. weight: 3 correct result, 2 behaviour of the application, 1 quality of the code.",
+  "caps": { "doesNotStart": 50, "ownTestsFail": 80 },
+  "requirements": [
+    { "id": "grid", "weight": 3, "text": "Rust: the world is read from config.json, the obstacle is the centre block with its first column (cols - center_cols) / 2 rounded down, and a missing or invalid key gives an error that names it." },
+    { "id": "sight", "weight": 3, "text": "Rust: the line of sight uses whole numbers only and refuses a segment that enters or only touches an obstacle cell, corners included." },
+    { "id": "theta", "weight": 3, "text": "Rust: the planner is a real Theta*, a node takes the parent of its parent when there is a line of sight, and only the waypoints are returned." },
+    { "id": "ends", "weight": 3, "text": "Rust: a start or goal inside the obstacle or outside the grid is refused with an error, never moved silently." },
+    { "id": "trapezoid", "weight": 3, "text": "Rust: the velocity profile is a trapezoid, zero at both ends, and its integral is exactly the distance asked." },
+    { "id": "share", "weight": 3, "text": "Rust: the final time is the total of the whole path, shared between the segments in proportion to their straight length." },
+    { "id": "arc", "weight": 3, "text": "Rust: r and angle each follow their own trapezoid from the outer corner of cell (0,0), without angle unwrapping, and every sample of every arc is tested against the obstacle." },
+    { "id": "program", "weight": 3, "text": "Rust: the program writes one JSON object with every field of the specification; invalid input gives nothing on stdout, one line on stderr and exit code 2." },
+    { "id": "owner", "weight": 3, "text": "Go: one goroutine owns the state of the simulation and the others talk to it through channels; the ticks come from a channel given to the constructor." },
+    { "id": "viewers", "weight": 3, "text": "Go: a slow viewer never delays the clock nor the other viewers, and a viewer that arrives late receives the samples already played." },
+    { "id": "limits", "weight": 2, "text": "Go: the service listens on the host of config.json, limits the size of a request, and stops the core program after core_timeout_s." },
+    { "id": "record", "weight": 2, "text": "Go: the record holds the final time, the waypoints, the collisions and only the samples really sent." },
+    { "id": "states", "weight": 2, "text": "Stop halts the motion and leaves the picture, Start continues from there, and Start before Compute is refused with a message." },
+    { "id": "map", "weight": 2, "text": "TypeScript: the map shows the obstacle, the planned path and the growing trail with the colours of config.json, and the grid stays square at any size." },
+    { "id": "robot", "weight": 2, "text": "TypeScript: the robot is a triangle inside one cell, turned along its motion, with the current r and angle written near it." },
+    { "id": "curves", "weight": 2, "text": "TypeScript: three growing curves (dr/dt, d(angle)/dt and speed), each in its own scale, with their units in the legend." },
+    { "id": "collision", "weight": 2, "text": "A collision is written in the page and in the log of the service, never hidden." },
+    { "id": "check", "weight": 3, "text": "Python: the program recomputes the run from the specification with numpy, says which check fails with the largest difference, and does not only compare the record with itself." },
+    { "id": "contract", "weight": 3, "text": "The names of the JSON fields are the same in the Rust, Go, TypeScript and Python parts, as in the specification." },
+    { "id": "config", "weight": 1, "text": "Sizes, colours, times and limits are read from config.json, not written in the code." },
+    { "id": "libraries", "weight": 1, "text": "Only serde_json, numpy and matplotlib are used besides the standard libraries." },
+    { "id": "headers", "weight": 1, "text": "Every function has a header with purpose, inputs, outputs, and its errors." }
+  ]
+}
